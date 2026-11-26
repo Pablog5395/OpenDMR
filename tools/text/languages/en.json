@@ -365,6 +365,17 @@
     "TEXT_MENU_PLACES": "Keep menu places",
     "TEXT_UI_RX_MODE_HINT": "Switch to FM or DMR",
     "TEXT_TALKER_BEEP": "Talker beep",
+    "TEXT_SOUND_STYLE": "Sound style",
+    "TEXT_CLASSIC": "Classic",
+    "TEXT_CHIRP": "Chirp",
+    "TEXT_DMR_AIR_BEEP": "DMR air beep",
+    "TEXT_ROGER_STYLE": "Roger style",
+    "TEXT_ROGER_RISING": "Rising",
+    "TEXT_ROGER_HIGH": "High beep",
+    "TEXT_ROGER_850": "850 Hz",
+    "TEXT_ROGER_1150": "1150 Hz",
+    "TEXT_ROGER_1850": "1850 Hz",
+    "TEXT_ROGER_DOUBLE": "Double 1k",
     "TEXT_TALKER_BOTH_ENDS": "Talker+start",
     "TEXT_FM_TX_TONES": "FM Tx tones",
     "TEXT_AIR_START": "Air start",
@@ -485,8 +496,7 @@
     "TEXT_RF_NO_LOCK": "RF NO LOCK",
     "TEXT_UI_RF_NO_LOCK_HINT": "TX off: Firmware info",
     "TEXT_KEY_UNLOCK": "Unlock",
-    "TEXT_HIDE_FREQUENCY": "Hide freq",
     "TEXT_ADD_TO_ZONE": "Add to zone",
-    "TEXT_P25_TRUNK_FOLLOW": "P25 trunking"
+    "TEXT_HIDE_FREQUENCY": "Hide freq"
   }
 }

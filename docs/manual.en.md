@@ -194,17 +194,6 @@ comes the talk group, with the NAC on the right of its line (e.g. `NAC 293`).
   the CPS may change its NAC**.
 - Known issues and the technical details: [docs/p25.md](p25.md) (in Chinese).
 
-<a id="p25-trunk-following"></a>**P25 trunk following** (Phase 1, receive only): with Options → Radio options → P25 trunking on, set a P25
-channel to **RX only**, its frequency to the system's control channel, its talk group to the one to listen to and its
-NAC to the system's (`F7E` if unknown). On the control channel the radio reads the band plan and the voice channel
-grants; a grant for that talk group takes it to the voice channel, and at the end of the call (a terminator, or about
-0.4 s without voice) it goes back to the control channel. One talk group only; no registration, no affiliation and no
-transmitting on the system. Standard messages only (vendor grants such as Motorola's are not followed), no Phase 2
-(TDMA). Not while scanning or changing channels; turned off during a call, that call still ends on the control
-channel. Channels and the VFO both work. While the control channel is heard (control data decoded within the last
-second) `CC` shows before the NAC on the talk group line; no `CC`: the frequency or the NAC is wrong, or the signal is
-too weak. During a call followed, the status bar shows the voice channel's frequency (e.g. `432.5000`).
-
 **NXDN** (NXDN48, 6.25 kHz, conventional simplex voice, clear): the bottom bar shows `NXDN` and `6.25K`; below the
 frequency comes the target transmitted to (a group or an individual call), with the RAN on the right of its line
 (e.g. `RAN 1`).
@@ -264,7 +253,7 @@ comes the target, `ALL`, with the CAN on the right of its line (e.g. `CAN 0`).
 | Filter, DMR Filter, CC Scan, TS Filter | As in the channel menu |
 | VFO --> New Chan | Save the VFO as a new channel ("New channel N"); also appended to the zone in use, unless All Channels is selected |
 | Tone scan | Find the CTCSS / DCS tone the other station uses (any key stops on the tone found) |
-| Scan low = RX / Scan high = RX | OK or right: the receive frequency becomes the lower / upper limit of the VFO scan; left: cleared (None), the scan goes back to the whole band of the receive frequency |
+| Scan low = RX / Scan high = RX | The receive frequency becomes the lower / upper limit of the VFO scan |
 
 ---
 
@@ -523,11 +512,6 @@ Sky plot (GPS blue, BeiDou orange, filled when used), signal bars of the satelli
 satellites, altitude, UTC and local time. **The menu key switches the GPS on / off.** With a fix the clock is set from
 the GPS; APRS and the satellite screen can use the GPS location.
 
-**◀ / ▶** (the left and right arrows) open a second readout page: latitude and longitude in **degrees, minutes and
-seconds**, large and in colour, with the Maidenhead locator, the altitude, the UTC and local times and the satellites
-below it, to dictate the position to somebody else in the field. **◀ / ▶** or the back key return to the sky plot.
-Read only: the saved position and the settings are not changed.
-
 ---
 
 ## 11. Options
@@ -577,7 +561,6 @@ these settings.**
 | User Power | PA drive of the "user" power level (+W-), 0 - 4100 (steps of 10 with SK2 held) |
 | DMR crc | Off: DMR data CRC errors are ignored |
 | DMR SMS format | The format DMR messages are sent in, see [Messages](#messages) |
-| P25 trunking | Off by default. On: an RX-only P25 channel on a trunked system's control channel follows the calls of its talk group, see [P25 trunk following](#p25-trunk-following) |
 
 RAS repeaters need `DMR crc = Off`: their LC CRC is computed with a secret key, so the standard check fails on purpose.
 The FEC still runs; only the final CRC check is skipped.
@@ -627,6 +610,9 @@ each in the source (`src/graphics/themes/`).
 | Beep vol | Volume of the key beeps and other beeps |
 | DMR beep | DMR transmit start / stop beeps |
 | RX beep | Beeps on receive: None / Carrier (when it ends) / Talker (when a DMR talker ends) / Talker+start (when it starts too) / Both (carrier and talker) / All |
+| Sound style | Classic / Chirp: carrier, talker and PTT beeps on the speaker, including FM carrier begin/end; the key, error and boot sounds are unchanged |
+| DMR air beep | Off / Start / Stop (roger beep) / Both: send the air melody as native DMR tone frames so other radios hear it |
+| Roger style | Rising / High beep / 850 Hz / 1150 Hz / 1850 Hz / Double 1k: the melody sent at both the start and the end |
 | FM Tx tones | FM transmit tones (below) |
 | DMR mic / FM mic | Microphone gain of each mode |
 | VOX Thres. / VOX Tail | VOX: 0 = off, smaller is more sensitive; how long it keeps transmitting after you stop |
@@ -803,10 +789,10 @@ firmware: see the README.
 - No voice prompts (the radio has no voice data).
 - The calibration is read only: power and oscillator can't be changed.
 - Safe Pwr-On and Sat (Manual / Auto) have no effect yet.
-- P25: simplex group calls in clear only; trunked systems can only be followed and listened to (Phase 1, see P25
-  trunk following); known issues in [docs/p25.md](p25.md), section 6.
+- P25: simplex group calls in clear only; known issues in [docs/p25.md](p25.md), section 6.
 - NXDN: NXDN48 simplex in clear only (no NXDN96, trunking or encryption); a caller shows as its ID, there is no NXDN
   ID to callsign database yet.
-- M17: simplex voice and text messages only (no other packet data, no encryption), always to ALL; the voice is duller than DMR / NXDN (Codec 2 3200).
+- M17: simplex voice and text messages only (no other packet data, no encryption), always to ALL; the voice is duller than DMR / NXDN (Codec 2
 - YSF: DN (V/D mode 2) simplex voice only, always to ALL; VW (full rate) is shown, not played; no Wires-X, GPS, pictures or other data.
+  3200).
 - Not fully tested on the air yet: the hotspot's CW ID, satellite passes, talkaround, distance sort.
