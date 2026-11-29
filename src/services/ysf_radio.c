@@ -46,6 +46,7 @@
  * The receiver's state lives in the AMBE overlay's RAM after the vocoder's (ckcpu.ld .ysf_rx, as NXDN's).
  */
 
+#include <stdio.h>
 #include <string.h>
 
 #include "FreeRTOS.h"
@@ -62,6 +63,8 @@
 #include "ui.h"
 #include "voice_play.h"
 #include "afrx.h"
+#include "dmr_ids.h"
+#include "last_heard.h"
 
 #define PCM_FRAMES    16  // 320 ms of decoded voice
 #define PLAY_START    1   // frames queued before the playback starts, and the time from the first: the voice segments
@@ -105,10 +108,53 @@ static volatile bool heard;
 
 /* ---- the call ---- */
 
+static struct {
+    bool active;
+    char src[11];
+    uint8_t dgid;
+} published;
+
+static uint32_t ysf_call_id(void)
+{
+    uint32_t h = 2166136261u;
+
+    for (int i = 0; i < 10 && call.src[i] != '\0'; i++) {
+        h ^= (uint8_t)call.src[i];
+        h *= 16777619u;
+    }
+    if (h == 0) h = 1;
+    return h;
+}
+
 static void call_publish(void)
 {
-    ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_SIGNAL};
+    char text[LAST_HEARD_TEXT_SIZE];
+    bool src_changed = strncmp(call.src, published.src, sizeof(published.src)) != 0;
 
+    if ((call.active == published.active) && !src_changed && (call.dgid == published.dgid)) {
+        return;
+    }
+    if (call.active && call.src[0] != '\0' && (src_changed || !published.active)) {
+        uint32_t id = ysf_call_id();
+        bool numeric = true;
+        for (int i = 0; i < 10 && call.src[i] != '\0'; i++) {
+            if (call.src[i] < '0' || call.src[i] > '9') { numeric = false; break; }
+        }
+        text[0] = '\0';
+        if (numeric) {
+            uint32_t dmr_id = 0;
+            for (int i = 0; i < 10 && call.src[i] >= '0' && call.src[i] <= '9'; i++)
+                dmr_id = (dmr_id * 10) + (uint32_t)(call.src[i] - '0');
+            dmr_ids_caller_text(dmr_id, text, sizeof(text));
+        }
+        if (text[0] == '\0') snprintf(text, sizeof(text), "%s", call.src);
+        last_heard_add(id, call.dgid, LAST_HEARD_TS_YSF, text);
+    }
+    published.active = call.active;
+    memcpy(published.src, call.src, sizeof(published.src));
+    published.dgid = call.dgid;
+
+    ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_SIGNAL};
     ui_post(&ev);
 }
 

@@ -145,7 +145,9 @@ static void draw_row(int row, const last_heard_entry_t *e, bool selected, uint32
     int length;
 
     last_heard_format_caller(e, caller, sizeof(caller));
-    if ((e->tg_or_pc >> 24) == LAST_HEARD_PC_FLAG) {
+    if (e->timeslot == LAST_HEARD_TS_YSF) {
+        length = snprintf(sub, sizeof(sub), "DG-ID %lu", (unsigned long)(e->tg_or_pc & 0x7F));
+    } else if ((e->tg_or_pc >> 24) == LAST_HEARD_PC_FLAG) {
         if (called == own_id) {
             length = snprintf(sub, sizeof(sub), "%s %s", text(TEXT_PRIVATE_CALL), text(TEXT_UI_ME));
         } else {
