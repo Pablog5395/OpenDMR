@@ -57,10 +57,22 @@ FILES = {
     'LICENSE': 'LICENSE',
     'README.md': 'README.md',
     'README.en.md': 'README.en.md',
+    'README.es.md': 'README.es.md',
     'docs/installation.md': 'docs/installation.md',
     'docs/installation.en.md': 'docs/installation.en.md',
+    'docs/installation.es.md': 'docs/installation.es.md',
     'docs/manual.md': 'docs/manual.md',
     'docs/manual.en.md': 'docs/manual.en.md',
+    'docs/manual.es.md': 'docs/manual.es.md',
+    'docs/architecture.es.md': 'docs/architecture.es.md',
+    'docs/coding-style.es.md': 'docs/coding-style.es.md',
+    'docs/factory-calibration.es.md': 'docs/factory-calibration.es.md',
+    'docs/fd6818-registers.es.md': 'docs/fd6818-registers.es.md',
+    'docs/i18n.es.md': 'docs/i18n.es.md',
+    'docs/p25.es.md': 'docs/p25.es.md',
+    'docs/roadmap.es.md': 'docs/roadmap.es.md',
+    'docs/ui-design.es.md': 'docs/ui-design.es.md',
+    'docs/voice-delay.es.md': 'docs/voice-delay.es.md',
 }
 FOLDERS = {'docs/manual': 'docs/manual'}  # the screenshots of the manual
 
