@@ -54,6 +54,7 @@
 #define FC_DWELL_MS       30  // after the settle, move on if the squelch stayed shut
 #define FC_SETTLE_MS      30  // the FD6818 needs this after a retune (scan.c SETTLE_MS)
 #define FC_TONE_MS        200 // as the VFO's tone scan: one tone every 200 ms
+#define FC_CONFIRM_MS     250 // "effective and stable signal": the carrier must survive this long (one-touch search)
 #define FC_STEP_10HZ      2500 // 25 kHz, in the codeplug's 10 Hz units
 #define FC_STORED_SIZE    56  // codeplug.h: the bytes written to the flash channel
 #define FC_FLAG4_WIDE     0x02
@@ -62,6 +63,7 @@
 typedef enum {
     FC_IDLE,
     FC_FREQ,
+    FC_CONFIRM,
     FC_TONE,
     FC_FOUND
 } fc_state_t;
@@ -81,7 +83,9 @@ static fc_state_t state = FC_IDLE;
 static int band;
 static uint32_t frequency;
 static uint32_t step_ms;
+static uint32_t confirm_ms;
 static uint32_t tone_ms;
+static uint32_t candidate_frequency;
 static int tone_position;
 static uint16_t found_tone = CODEPLUG_CSS_NONE;
 static bool no_signal;
@@ -161,7 +165,7 @@ static void init(void)
 
 static void stop_scan(bool silent)
 {
-    if ((state != FC_FREQ) && (state != FC_TONE)) {
+    if ((state != FC_FREQ) && (state != FC_CONFIRM) && (state != FC_TONE)) {
         return;
     }
     ui_timer_stop();
@@ -243,7 +247,10 @@ static bool freq_tick(uint32_t now)
         return false;
     }
     if (radio_has_carrier()) {
-        start_tone_scan(); // ui_tune() applies the first tone after this event
+        // The one-touch search of the originals keeps only a signal that stays there, not a momentary carrier
+        candidate_frequency = frequency;
+        confirm_ms = now;
+        state = FC_CONFIRM;
         return true;
     }
     if ((now - step_ms) < FC_DWELL_MS) {
@@ -253,6 +260,25 @@ static bool freq_tick(uint32_t now)
     advance_frequency();
     ui_timer_start(FC_TICK_MS);
     return true; // show the frequency stepping
+}
+
+static bool confirm_tick(uint32_t now)
+{
+    if (radio_is_transmitting() || hotspot_active() || !radio_has_carrier()) {
+        // It was noise or a very short burst: carry on from the next frequency
+        state = FC_FREQ;
+        step_ms = now;
+        ui_timer_start(FC_TICK_MS);
+        return true;
+    }
+    if ((now - confirm_ms) < FC_CONFIRM_MS) {
+        ui_timer_start(FC_TICK_MS);
+        return false;
+    }
+    frequency = candidate_frequency;
+    build_probe(frequency); // back to the exact frequency where the carrier was first heard
+    start_tone_scan();
+    return true;
 }
 
 static bool tone_tick(uint32_t now)
@@ -311,9 +337,9 @@ static void copy_to_vfo(void)
     vfo_screen_show(); // home becomes the VFO screen and runs our leave()
 }
 
-static void step_band(int direction)
+static void step_band(int direction, bool force)
 {
-    if (state != FC_IDLE) {
+    if ((state != FC_IDLE) && !force) {
         return;
     }
     band = (band + direction + (int)(sizeof(fc_bands) / sizeof(fc_bands[0]))) %
@@ -349,6 +375,9 @@ static bool handle(const ui_event_t *ev)
         if (state == FC_FREQ) {
             return freq_tick(now);
         }
+        if (state == FC_CONFIRM) {
+            return confirm_tick(now);
+        }
         if (state == FC_TONE) {
             return tone_tick(now);
         }
@@ -358,12 +387,12 @@ static bool handle(const ui_event_t *ev)
         return true; // battery, time, signal
     }
     if (ev->type == UI_EVENT_ROTARY) {
-        step_band((ev->steps > 0) ? 1 : -1);
+        step_band((ev->steps > 0) ? 1 : -1, false);
         return true;
     }
     if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
         if ((ev->key == UI_KEY_LEFT) || (ev->key == UI_KEY_RIGHT)) {
-            step_band((ev->key == UI_KEY_RIGHT) ? 1 : -1);
+            step_band((ev->key == UI_KEY_RIGHT) ? 1 : -1, false);
             return true;
         }
     }
@@ -386,7 +415,10 @@ static bool handle(const ui_event_t *ev)
                 }
                 return true;
             case UI_KEY_HASH:
-                start_scan(); // rescan, including after a result has been found
+                // As the originals: # flips UHF/VHF even while searching, and the new band is searched at once
+                stop_scan(false);
+                step_band(1, true);
+                start_scan();
                 return true;
             default:
                 break;
@@ -405,7 +437,7 @@ static void draw(void)
     char tone_text[24];
     char hint[48];
     const char *status;
-    bool scanning = (state == FC_FREQ) || (state == FC_TONE);
+    bool scanning = (state == FC_FREQ) || (state == FC_CONFIRM) || (state == FC_TONE);
 
     bar.state = radio_is_receiving() ? STATUS_BAR_RECEIVING : STATUS_BAR_IDLE;
     bar.scanning = scanning;
@@ -427,7 +459,7 @@ static void draw(void)
         snprintf(tone_text, sizeof(tone_text), "--");
     }
 
-    if (state == FC_FREQ) {
+    if ((state == FC_FREQ) || (state == FC_CONFIRM)) {
         status = text(TEXT_FREQ_COPY_SEARCH);
     } else if (state == FC_TONE) {
         status = text(TEXT_TONE_SCAN);
@@ -461,12 +493,12 @@ static void draw(void)
     list_view_draw_row(3, &row);
 
     if (state == FC_FOUND) {
-        snprintf(hint, sizeof(hint), "* %s   # rescan", text(TEXT_FREQ_COPY_TO_VFO));
+        snprintf(hint, sizeof(hint), "* %s   # %s", text(TEXT_FREQ_COPY_TO_VFO), text(TEXT_FREQ_COPY_BAND));
         draw_text(WIDGET_MARGIN, LIST_VIEW_TOP + (4 * LIST_VIEW_ROW_HEIGHT) + 4, hint, &font_roboto17,
                   FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
     }
 
-    if (state == FC_FREQ || state == FC_TONE) {
+    if ((state == FC_FREQ) || (state == FC_CONFIRM) || (state == FC_TONE)) {
         bottom_bar_draw_soft_keys(text(TEXT_FREQ_COPY_STOP), text(TEXT_UI_BACK));
     } else {
         bottom_bar_draw_soft_keys(text((state == FC_FOUND) ? TEXT_UI_SAVE : TEXT_UI_START), text(TEXT_UI_BACK));
