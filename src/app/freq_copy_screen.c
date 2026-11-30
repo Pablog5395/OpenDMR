@@ -32,8 +32,9 @@
  * ui_tune() is a private FM probe, so the VFO, the zone scan and the dual watch keep their own state.
  *
  * Unlike a simple "stop at the first carrier" search, this one measures the signal strength while it sweeps and keeps
- * the strongest peaks. It tunes back to the best one, confirms it and only then runs the tone scan. A coarse sweep
- * keeps the wait reasonable; a 25 kHz sweep around the winning peak finds the exact channel frequency.
+ * the strongest peaks. It starts at the current VFO frequency and searches outwards on both sides at 25 kHz, so a
+ * nearby signal is found in seconds. It tunes back to the best peak, confirms it and only then runs the tone scan,
+ * trying the common CTCSS/DCS tones first.
  */
 
 #include <stdio.h>
@@ -56,14 +57,16 @@
 
 #define FC_TICK_MS        10  // like SCAN_TICK_MS: a responsive stop on a carrier
 #define FC_SETTLE_MS      30  // after a retune before the reading is believed (scan.c SETTLE_MS)
-#define FC_SWEEP_MS       50  // 30 ms settle + 20 ms reading, per 100 kHz step
+#define FC_SWEEP_MS       40  // 30 ms settle + 10 ms reading, per 25 kHz step
 #define FC_REFINE_MS      40  // 30 ms settle + 10 ms reading, per 25 kHz step
 #define FC_CONFIRM_MS     250 // an "effective and stable" signal, not a momentary carrier
-#define FC_TONE_MS        200 // as the VFO's tone scan: one tone every 200 ms
+#define FC_TONE_MS        350 // a tone is given this long; audio is checked continuously after FC_TONE_CHECK_MS
+#define FC_TONE_CHECK_MS  180 // the CTCSS/DCS gate needs a moment, and can drop for a few readings
 #define FC_STEP_10HZ      2500  // 25 kHz, in the codeplug's 10 Hz units
-#define FC_SWEEP_STEP     10000 // 100 kHz: a fast sweep; the exact frequency is found in the refine pass
-#define FC_REFINE_RANGE   10000 // +/- 100 kHz around the strongest peak, at 25 kHz
-#define FC_REFINE_STEPS   9
+#define FC_SWEEP_MAX_STEPS 400  // 0, +1, -1, +2, -2 ...: about 5 MHz on each side of the VFO, ~16 s
+#define FC_SWEEP_ALL_STEPS 1200 // keep going this long if nothing was found at all (~48 s)
+#define FC_REFINE_RANGE   5000  // +/- 50 kHz around the strongest peak, at 25 kHz
+#define FC_REFINE_STEPS   5
 #define FC_CANDIDATES     4
 #define FC_MIN_RSSI       85   // raw steps below this are noise (the scan's floor is around 76 - 82)
 #define FC_RISE           10   // a peak must clear the measured noise floor by this much
@@ -105,11 +108,15 @@ static uint8_t cand_rssi[FC_CANDIDATES];
 static int cand_count;
 static int cand_index;
 static uint32_t sweep_steps_done;
-static uint32_t sweep_steps_total;
+static uint32_t sweep_start;
+static int sweep_index;
 static int refine_steps_done;
 static uint32_t refine_best_freq;
 static uint8_t refine_best_rssi;
-static int tone_position;
+static int tone_order[256];
+static int tone_order_len;
+static int tone_index;
+static uint16_t tone_current;
 static uint16_t found_tone = CODEPLUG_CSS_NONE;
 static bool no_signal;
 static bool saved;
@@ -221,7 +228,7 @@ static void add_candidate(uint32_t freq, uint8_t rssi)
     for (i = 0; i < cand_count; i++) {
         uint32_t diff = (freq > cand_freq[i]) ? (freq - cand_freq[i]) : (cand_freq[i] - freq);
 
-        if (diff <= FC_SWEEP_STEP) { // the same signal on two neighbouring sweep steps: keep the higher reading
+        if (diff <= FC_STEP_10HZ) { // the same signal on two neighbouring sweep steps: keep the higher reading
             if (rssi <= cand_rssi[i]) {
                 return;
             }
@@ -284,10 +291,36 @@ static void finish_sweep(void)
     start_refine();
 }
 
+// 0, +25 kHz, -25 kHz, +50 kHz, -50 kHz ... around the current VFO, wrapping inside the band. The nearest signals
+// are visited first, so a handheld a few MHz away is found without sweeping the whole 120 MHz UHF band.
+static uint32_t sweep_frequency(int index)
+{
+    uint32_t min = fc_bands[band].min;
+    uint32_t max = fc_bands[band].max;
+    uint32_t span = (max - min) + FC_STEP_10HZ;
+    int64_t offset = 0;
+    int64_t freq;
+
+    if (index > 0) {
+        int n = (index + 1) / 2;
+
+        offset = ((index & 1) ? 1 : -1) * (int64_t)n * FC_STEP_10HZ;
+    }
+    freq = (int64_t)sweep_start + offset;
+    while (freq > (int64_t)max) {
+        freq -= span;
+    }
+    while (freq < (int64_t)min) {
+        freq += span;
+    }
+    return (uint32_t)freq;
+}
+
 static void start_sweep(void)
 {
     uint32_t min = fc_bands[band].min;
     uint32_t max = fc_bands[band].max;
+    uint32_t vfo_freq = vfo_screen_vfo(vfo_screen_current())->rx_freq;
 
     if (radio_is_transmitting() || hotspot_active()) {
         sound_play(SOUND_ERROR);
@@ -307,8 +340,9 @@ static void start_sweep(void)
     cand_index = 0;
     noise_floor = 0;
     sweep_steps_done = 0;
-    sweep_steps_total = (((max - min) / FC_SWEEP_STEP) + 1);
-    frequency = min;
+    sweep_index = 0;
+    sweep_start = ((vfo_freq >= min) && (vfo_freq <= max)) ? vfo_freq : min;
+    frequency = sweep_start;
     step_peak = 0;
     step_ms = systime_get_ms();
     build_probe(frequency);
@@ -338,11 +372,13 @@ static bool sweep_tick(uint32_t now)
     }
     add_candidate(frequency, step_peak);
     sweep_steps_done++;
-    if (sweep_steps_done >= sweep_steps_total) {
-        finish_sweep();
+    if (((cand_count > 0) && (sweep_steps_done >= FC_SWEEP_MAX_STEPS)) ||
+        (sweep_steps_done >= FC_SWEEP_ALL_STEPS)) {
+        finish_sweep(); // enough nearby peaks, or nothing anywhere: decide now
         return true;
     }
-    frequency += FC_SWEEP_STEP;
+    sweep_index++;
+    frequency = sweep_frequency(sweep_index);
     build_probe(frequency);
     step_peak = 0;
     step_ms = now;
@@ -428,9 +464,49 @@ static bool confirm_tick(uint32_t now)
     return true;
 }
 
+// A handy finds the common sub-tones in a second or two; the full list in frequency order can take a minute. Try the
+// usual CTCSS frequencies and DCS codes first, then everything else. "None" stays last: with no tone programmed the
+// speaker opens on any carrier, so it must never win before a real tone had its chance.
+static void tone_add_position(int pos, bool *seen)
+{
+    if ((pos <= 0) || (pos >= tones_count()) || seen[pos] ||
+        (tone_order_len >= (int)(sizeof(tone_order) / sizeof(tone_order[0])))) {
+        return;
+    }
+    seen[pos] = true;
+    tone_order[tone_order_len++] = pos;
+}
+
+static void tone_order_init(void)
+{
+    static const uint16_t common[] = {
+        1000, 1109, 1230, 1318, 1413, 1514, 1622, 1738, 1862, 2035, 1072, 1148, 1273, 1598, 1679, 1799, 1928,
+        2107, 2503, 854, 974, (TONES_DCS | 0x023), (TONES_DCS | 0x025), (TONES_DCS | 0x043), (TONES_DCS | 0x114),
+        (TONES_DCS | 0x131), (TONES_DCS | 0x205), (TONES_DCS | 0x243), (TONES_DCS | 0x331), (TONES_DCS | 0x432),
+        (TONES_DCS | 0x606), (TONES_DCS | 0x754), (TONES_DCS | TONES_DCS_INVERTED | 0x023),
+        (TONES_DCS | TONES_DCS_INVERTED | 0x025), (TONES_DCS | TONES_DCS_INVERTED | 0x043),
+        (TONES_DCS | TONES_DCS_INVERTED | 0x114), (TONES_DCS | TONES_DCS_INVERTED | 0x131),
+        (TONES_DCS | TONES_DCS_INVERTED | 0x205), (TONES_DCS | TONES_DCS_INVERTED | 0x243),
+        (TONES_DCS | TONES_DCS_INVERTED | 0x331), (TONES_DCS | TONES_DCS_INVERTED | 0x432),
+        (TONES_DCS | TONES_DCS_INVERTED | 0x606), (TONES_DCS | TONES_DCS_INVERTED | 0x754),
+    };
+    static bool seen[256];
+
+    if (tone_order_len != 0) {
+        return;
+    }
+    for (int i = 0; i < (int)(sizeof(common) / sizeof(common[0])); i++) {
+        tone_add_position(tones_position(common[i]), seen);
+    }
+    for (int p = 1; p < tones_count(); p++) {
+        tone_add_position(p, seen);
+    }
+}
+
 static void set_tone(void)
 {
-    probe.rx_tone = (tone_position < tones_count()) ? tones_at(tone_position) : CODEPLUG_CSS_NONE;
+    tone_current = tones_at(tone_order[tone_index]);
+    probe.rx_tone = tone_current;
     probe.tx_tone = CODEPLUG_CSS_NONE;
     tone_ms = systime_get_ms();
     ui_timer_start(FC_TICK_MS); // the screen's timer is one-shot: every state must arm the next tick
@@ -438,8 +514,9 @@ static void set_tone(void)
 
 static void start_tone_scan(void)
 {
+    tone_order_init();
     state = FC_TONE;
-    tone_position = 1; // tones_at(0) is "none": a bare carrier is accepted only after the whole list fails
+    tone_index = 0;
     set_tone();
 }
 
@@ -459,30 +536,31 @@ static void finish_found(uint16_t tone)
 
 static bool tone_tick(uint32_t now)
 {
-    uint32_t left;
+    uint32_t elapsed = now - tone_ms;
 
     if (radio_is_transmitting() || hotspot_active() ||
-        (((now - tone_ms) >= FC_SETTLE_MS) && !radio_has_carrier())) {
+        ((elapsed >= FC_SETTLE_MS) && !radio_has_carrier())) {
         cand_index++;
-        start_refine();
+        start_refine(); // the transmission ended before its tone was found: try the next peak
         return true;
     }
-    left = (now >= tone_ms) ? 0 : (FC_TONE_MS - (now - tone_ms));
-    if ((now - tone_ms) < FC_TONE_MS) {
-        ui_timer_start(left ? left : FC_TICK_MS);
-        return false;
-    }
-    if (radio_audio_heard()) {
-        finish_found(probe.rx_tone);
+    // Polling only at the end of a tone can miss a short opening of the CTCSS/DCS gate; check on every tick once the
+    // receiver has had time to switch and the previous tone's hold has expired.
+    if ((elapsed >= FC_TONE_CHECK_MS) && radio_audio_heard()) {
+        finish_found(tone_current);
         return true;
     }
-    tone_position++;
-    if (tone_position >= tones_count()) {
-        finish_found(CODEPLUG_CSS_NONE); // a carrier with no matching tone
+    if (elapsed >= FC_TONE_MS) {
+        tone_index++;
+        if (tone_index >= tone_order_len) {
+            finish_found(CODEPLUG_CSS_NONE); // a carrier with no matching tone
+            return true;
+        }
+        set_tone(); // ui_tune() programs it before the next timer event
         return true;
     }
-    set_tone(); // ui_tune() programs it before the next timer event
-    return true;
+    ui_timer_start(FC_TICK_MS);
+    return false;
 }
 
 static void save_new_channel(void)
@@ -616,7 +694,7 @@ static void draw(void)
     char freq_text[24];
     char tone_text[24];
     char hint[48];
-    char status[40];
+    char status[48];
     const char *label;
     uint8_t shown_rssi;
     int shown_dbm;
@@ -636,7 +714,7 @@ static void draw(void)
             snprintf(tone_text, sizeof(tone_text), "%s", text(TEXT_NONE));
         }
     } else if (state == FC_TONE) {
-        tones_format(probe.rx_tone, tone_text, sizeof(tone_text));
+        tones_format(tone_current, tone_text, sizeof(tone_text));
     } else {
         snprintf(tone_text, sizeof(tone_text), "--");
     }
@@ -644,7 +722,15 @@ static void draw(void)
     shown_rssi = (state == FC_SWEEP || state == FC_REFINE) ? step_peak : radio_signal_raw();
     shown_dbm = (int)shown_rssi - ((band == 0) ? 177 : 167);
 
-    if (is_scanning_state()) {
+    if (state == FC_SWEEP) {
+        unsigned percent = (unsigned)((sweep_steps_done * 100) / FC_SWEEP_MAX_STEPS);
+
+        if (percent > 100) {
+            percent = 100;
+        }
+        snprintf(status, sizeof(status), "%s %u%%  %d dBm", text(TEXT_FREQ_COPY_SEARCH), percent, shown_dbm);
+        label = status;
+    } else if (is_scanning_state()) {
         if (shown_rssi != 0) {
             snprintf(status, sizeof(status), "%s  %d dBm", text(TEXT_FREQ_COPY_SEARCH), shown_dbm);
             label = status;
