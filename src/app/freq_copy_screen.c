@@ -62,6 +62,7 @@
 #define FC_CONFIRM_MS     250 // an "effective and stable" signal, not a momentary carrier
 #define FC_TONE_MS        350 // a tone is given this long; audio is checked continuously after FC_TONE_CHECK_MS
 #define FC_TONE_CHECK_MS  180 // the CTCSS/DCS gate needs a moment, and can drop for a few readings
+#define FC_TONE_MAX_MS    12000 // do not sit for a minute trying every tone: report None and let the user retry
 #define FC_STEP_10HZ      2500  // 25 kHz, in the codeplug's 10 Hz units
 #define FC_SWEEP_MAX_STEPS 400  // 0, +1, -1, +2, -2 ...: about 5 MHz on each side of the VFO, ~16 s
 #define FC_SWEEP_ALL_STEPS 1200 // keep going this long if nothing was found at all (~48 s)
@@ -101,6 +102,7 @@ static uint32_t frequency;
 static uint32_t step_ms;
 static uint32_t confirm_ms;
 static uint32_t tone_ms;
+static uint32_t tone_scan_ms;
 static uint8_t step_peak;
 static uint8_t noise_floor;
 static uint32_t cand_freq[FC_CANDIDATES];
@@ -341,7 +343,10 @@ static void start_sweep(void)
     noise_floor = 0;
     sweep_steps_done = 0;
     sweep_index = 0;
-    sweep_start = ((vfo_freq >= min) && (vfo_freq <= max)) ? vfo_freq : min;
+    // A VHF VFO tells us nothing about where to start on UHF: the middle of the band (460 MHz) is much closer to the
+    // usual channel-radio frequencies than 400 MHz, so the outward search reaches them in a few seconds.
+    sweep_start = ((vfo_freq >= min) && (vfo_freq <= max)) ? vfo_freq : (min + max) / 2;
+    sweep_start -= (sweep_start - min) % FC_STEP_10HZ;
     frequency = sweep_start;
     step_peak = 0;
     step_ms = systime_get_ms();
@@ -517,6 +522,7 @@ static void start_tone_scan(void)
     tone_order_init();
     state = FC_TONE;
     tone_index = 0;
+    tone_scan_ms = systime_get_ms();
     set_tone();
 }
 
@@ -550,6 +556,10 @@ static bool tone_tick(uint32_t now)
         finish_found(tone_current);
         return true;
     }
+    if ((now - tone_scan_ms) >= FC_TONE_MAX_MS) {
+        finish_found(CODEPLUG_CSS_NONE); // no common tone matched: do not keep the user waiting forever
+        return true;
+    }
     if (elapsed >= FC_TONE_MS) {
         tone_index++;
         if (tone_index >= tone_order_len) {
@@ -563,6 +573,17 @@ static bool tone_tick(uint32_t now)
     return false;
 }
 
+// Keep the found frequency in the VFO as well: on exit the radio then stays on it instead of dropping back to the
+// old VHF channel. The VFO keeps its name, as in the channel --> VFO quick-menu action.
+static void keep_vfo_frequency(void)
+{
+    codeplug_channel_t *vfo = vfo_screen_vfo(vfo_screen_current());
+
+    memcpy((uint8_t *)vfo + CODEPLUG_NAME_LENGTH, (uint8_t *)&result + CODEPLUG_NAME_LENGTH,
+           FC_STORED_SIZE - CODEPLUG_NAME_LENGTH);
+    vfo_screen_save(vfo_screen_current());
+}
+
 static void save_new_channel(void)
 {
     int number = codeplug_write_new_channel(&result);
@@ -574,6 +595,7 @@ static void save_new_channel(void)
     // codeplug_write_new_channel() only finds the slot: add it to the zone unless "all channels" is selected
     if ((settings.current_zone >= (codeplug_zone_count() - 1)) ||
         codeplug_add_channel_to_zone(settings.current_zone, number)) {
+        keep_vfo_frequency();
         saved = true;
         sound_play(SOUND_ACK);
     } else {
@@ -583,12 +605,7 @@ static void save_new_channel(void)
 
 static void copy_to_vfo(void)
 {
-    codeplug_channel_t *vfo = vfo_screen_vfo(vfo_screen_current());
-
-    // The VFO keeps its name, as in the channel --> VFO quick-menu action
-    memcpy((uint8_t *)vfo + CODEPLUG_NAME_LENGTH, (uint8_t *)&result + CODEPLUG_NAME_LENGTH,
-           FC_STORED_SIZE - CODEPLUG_NAME_LENGTH);
-    vfo_screen_save(vfo_screen_current());
+    keep_vfo_frequency();
     vfo_screen_show(); // home becomes the VFO screen and runs our leave()
 }
 
@@ -729,6 +746,10 @@ static void draw(void)
             percent = 100;
         }
         snprintf(status, sizeof(status), "%s %u%%  %d dBm", text(TEXT_FREQ_COPY_SEARCH), percent, shown_dbm);
+        label = status;
+    } else if (state == FC_TONE) {
+        snprintf(status, sizeof(status), "%s %d/%d  %d dBm", text(TEXT_TONE_SCAN), tone_index + 1, tone_order_len,
+                 shown_dbm);
         label = status;
     } else if (is_scanning_state()) {
         if (shown_rssi != 0) {
