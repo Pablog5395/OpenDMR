@@ -1063,16 +1063,8 @@ void squelch_check(void)
         fd68xx_am_agc(dbm, rs.channel.rx_freq);
     }
 
-    if (by_noise) {
-        // a few readings in a row (interference dips the noise for one, a loud word lifts it), at once when it jumps
-        // far over (the carrier gone); held open (SQUELCH_OPEN) over any noise
-        open_reads = (noise < level) ? (uint8_t)((open_reads < SQUELCH_OPEN_READS) ? (open_reads + 1) : open_reads) : 0;
-        close_reads = (noise > (level + SQUELCH_HYSTERESIS))
-                          ? (uint8_t)((close_reads < SQUELCH_CLOSE_READS) ? (close_reads + 1) : close_reads)
-                          : 0;
-        open = (open_reads >= SQUELCH_OPEN_READS) || (level == SQUELCH_OPEN);
-        close = (close_reads >= SQUELCH_CLOSE_READS) || (noise > (level + SQUELCH_HYSTERESIS + SQUELCH_FAST_CLOSE));
-    } else if (fm) {
+    if (fm) {
+
         open = (noise < level);
         close = (noise > (level + SQUELCH_HYSTERESIS));
     } else {
@@ -1088,6 +1080,14 @@ void squelch_check(void)
         }
         close = (signal_low >= hold);
     }
+
+    // AM: the FD6818's AGC needs help with the RF front-end gain on strong and weak carriers (see trx_fd68xx.c).
+    // Only adapt while a carrier opens the squelch: otherwise the noise floor would pump the gain.
+    if (!fm && (rs.channel.mode == CODEPLUG_MODE_AM)) {
+        int16_t dbm = (int16_t)signal - ((rs.channel.rx_freq >= UHF_FROM) ? 167 : 177);
+        fd68xx_am_agc(dbm, rs.channel.rx_freq, open);
+    }
+
     if (!rs.has_carrier && open && ((int32_t)(xTaskGetTickCount() - settled_at) >= 0)) {
         rs.has_carrier = true;
         css_missing = 0;

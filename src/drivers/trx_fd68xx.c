@@ -202,7 +202,7 @@ void fd68xx_set_volume(uint8_t rx_volume)
 }
 
 // AM test build: the chip's AGC alone saturates on a strong carrier and leaves a weak one buried in noise. Adapt the
-// RF front-end gain (REG_13) from the RSSI, as the UV-K5 "am_fix" does: aim for about -89 dBm at the demodulator, drop
+// RF front-end gain (REG_13) from the RSSI, as the UV-K5 "am_fix" does: aim for about -93 dBm (S5) at the demodulator, drop
 // the gain quickly on a strong signal, raise it slowly on a weak one. reg is the LNA short / LNA / mixer / PGA word;
 // gain_dB is the resulting front-end attenuation (index 0 is the UV-K5 original, kept as the reference).
 typedef struct {
@@ -221,7 +221,7 @@ static const am_gain_t am_gain_table[] = {
 };
 #define AM_AGC_LAST   ((sizeof(am_gain_table) / sizeof(am_gain_table[0])) - 1u)
 #define AM_AGC_START  37u  // 0x037E, the value the FM / power-on tables already use
-#define AM_AGC_TARGET (-89) // dBm at the AM demodulator, where it stops clipping
+#define AM_AGC_TARGET (-93) // dBm at the AM demodulator (S5), below the reported distortion
 #define AM_AGC_HOLD   12u   // 12 radio ticks (25 ms) = 300 ms before the gain is raised again
 
 static uint8_t  am_gain_index   = AM_AGC_START;
@@ -231,7 +231,7 @@ static uint8_t  am_hold         = 0;
 static uint32_t am_last_freq    = 0;
 static bool     am_agc_active   = false;
 
-void fd68xx_am_agc(int16_t rssi_dbm, uint32_t frequency)
+void fd68xx_am_agc(int16_t rssi_dbm, uint32_t frequency, bool carrier)
 {
     if (!am_agc_active || (frequency != am_last_freq)) {
         am_agc_active = true;
@@ -242,42 +242,50 @@ void fd68xx_am_agc(int16_t rssi_dbm, uint32_t frequency)
         am_hold = 0;
     }
 
-    // average with the previous reading: the AM envelope makes the RSSI jump on each modulation dip
-    int16_t rssi = (am_prev_rssi > 0) ? (int16_t)((am_prev_rssi + rssi_dbm) / 2) : rssi_dbm;
-    am_prev_rssi = rssi_dbm;
-    if (am_hold > 0) {
-        am_hold--;
-    }
+    if (!carrier) {
+        // no carrier: the reading is the noise floor. Don't chase it up (the squelch would pump); go back to the
+        // front-end gain the FM / power-on tables use, ready for the next carrier at its natural strength
+        am_gain_index = AM_AGC_START;
+        am_prev_rssi = rssi_dbm;
+        am_hold = 0;
+    } else {
+        // average with the previous reading: the AM envelope makes the RSSI jump on each modulation dip
+        int16_t rssi = (am_prev_rssi > 0) ? (int16_t)((am_prev_rssi + rssi_dbm) / 2) : rssi_dbm;
+        am_prev_rssi = rssi_dbm;
+        if (am_hold > 0) {
+            am_hold--;
+        }
 
-    int16_t diff = rssi - AM_AGC_TARGET; // positive: too strong, reduce the gain
-    uint8_t index = am_gain_index;
+        int16_t diff = rssi - AM_AGC_TARGET; // positive: too strong, reduce the gain
+        uint8_t index = am_gain_index;
 
-    if (diff > 0) {
-        if (diff >= 10) {
-            // jump straight down, leaving 8 dB of margin against a peak
-            int16_t wanted = am_gain_table[index].gain_dB - diff + 8;
-            while (index > 1) {
-                if (am_gain_table[--index].gain_dB <= wanted) {
-                    break;
+        if (diff > 0) {
+            if (diff >= 10) {
+                // jump straight down, leaving 8 dB of margin against a peak
+                int16_t wanted = am_gain_table[index].gain_dB - diff + 8;
+                while (index > 1) {
+                    if (am_gain_table[--index].gain_dB <= wanted) {
+                        break;
+                    }
                 }
+            } else if (index > 1) {
+                index--; // otherwise one step at a time
             }
-        } else if (index > 1) {
-            index--; // otherwise one step at a time
+            if (index < 1) {
+                index = 1;
+            }
+            if (index != am_gain_index) {
+                am_gain_index = index;
+                am_hold = AM_AGC_HOLD;
+            }
         }
-        if (index < 1) {
-            index = 1;
+        if (diff >= -6) {
+            am_hold = AM_AGC_HOLD; // hysteresis: don't pump the gain while the signal is near the target
         }
-        if (index != am_gain_index) {
-            am_gain_index = index;
-            am_hold = AM_AGC_HOLD;
+        if (am_hold == 0) {
+            index = (uint8_t)(am_gain_index + 1);
+            am_gain_index = (index > AM_AGC_LAST) ? (uint8_t)AM_AGC_LAST : index;
         }
-    }
-    if (diff >= -6) {
-        am_hold = AM_AGC_HOLD; // hysteresis: don't pump the gain while the signal is near the target
-    }
-    if (am_hold == 0) {
-        index = (uint8_t)(am_gain_index + 1);
-        am_gain_index = (index > AM_AGC_LAST) ? (uint8_t)AM_AGC_LAST : index;
     }
 
     if (am_gain_index != am_gain_applied) {

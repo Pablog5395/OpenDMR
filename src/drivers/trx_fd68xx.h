@@ -68,7 +68,7 @@ void fd68xx_note_defaults(void); // after the post init table: 0x3D and 0x2F as 
 void fd68xx_set_demod(trx_demod_t demod); // the demodulator registers all FD68xx chips share (then the chip's own)
 void fd68xx_afc_digital(void);           // after a chip's DMR table: the AFC on (550 Hz) for the digital modes
 void fd68xx_set_rx_tone(uint16_t tone);   // the receive tone (after the chip's own registers for it)
-void fd68xx_am_agc(int16_t rssi_dbm, uint32_t frequency); // AM only: adaptive RF gain from the RSSI (test build)
+void fd68xx_am_agc(int16_t rssi_dbm, uint32_t frequency, bool carrier); // AM only: adaptive RF gain from the RSSI (test build)
 
 /* Steps (trx_driver.h) as they are */
 
