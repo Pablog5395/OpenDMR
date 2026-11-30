@@ -64,13 +64,10 @@
 #define FC_TONE_CHECK_MS  180 // the CTCSS/DCS gate needs a moment, and can drop for a few readings
 #define FC_TONE_MAX_MS    12000 // do not sit for a minute trying every tone: report None and let the user retry
 #define FC_STEP_10HZ      2500  // 25 kHz, in the codeplug's 10 Hz units
-#define FC_SWEEP_MAX_STEPS 400  // 0, +1, -1, +2, -2 ...: about 5 MHz on each side of the VFO, ~16 s
-#define FC_SWEEP_ALL_STEPS 1200 // keep going this long if nothing was found at all (~48 s)
+#define FC_SWEEP_MAX_STEPS 400  // 0, +1, -1, +2, -2 ...: about 5 MHz on each side of the start, ~16 s
 #define FC_REFINE_RANGE   5000  // +/- 50 kHz around the strongest peak, at 25 kHz
 #define FC_REFINE_STEPS   5
 #define FC_CANDIDATES     4
-#define FC_MIN_RSSI       85   // raw steps below this are noise (the scan's floor is around 76 - 82)
-#define FC_RISE           10   // a peak must clear the measured noise floor by this much
 #define FC_MIN_SQUELCH    12   // stricter than the user's normal squelch: no weak/noise bursts
 #define FC_STORED_SIZE    56   // codeplug.h: the bytes written to the flash channel
 #define FC_FLAG4_WIDE     0x02
@@ -104,7 +101,7 @@ static uint32_t confirm_ms;
 static uint32_t tone_ms;
 static uint32_t tone_scan_ms;
 static uint8_t step_peak;
-static uint8_t noise_floor;
+static bool step_carrier;
 static uint32_t cand_freq[FC_CANDIDATES];
 static uint8_t cand_rssi[FC_CANDIDATES];
 static int cand_count;
@@ -211,22 +208,12 @@ static void stop_scan(bool silent)
     restore_context();
 }
 
-// The threshold moves with the band's noise: an absolute value alone would be too sensitive on a quiet band and
-// would miss a real signal on a noisy one. The scan service uses the same "peak over the floor" idea (scan.c).
-static uint8_t peak_threshold(void)
-{
-    uint8_t threshold = (uint8_t)(noise_floor + FC_RISE);
-
-    return (threshold > FC_MIN_RSSI) ? threshold : FC_MIN_RSSI;
-}
-
+// The candidate is found by the FM squelch (radio_has_carrier()), which is what the working VFO scan uses. The RSSI
+// only decides which of the carriers found is strongest; a fixed RSSI gate used to reject real signals on UHF.
 static void add_candidate(uint32_t freq, uint8_t rssi)
 {
     int i;
 
-    if (rssi < FC_MIN_RSSI) {
-        return;
-    }
     for (i = 0; i < cand_count; i++) {
         uint32_t diff = (freq > cand_freq[i]) ? (freq - cand_freq[i]) : (cand_freq[i] - freq);
 
@@ -270,27 +257,8 @@ static void start_tone_scan(void);
 
 static void finish_sweep(void)
 {
-    int i;
-
-    for (i = cand_count - 1; i >= 0; i--) {
-        if (cand_rssi[i] < peak_threshold()) {
-            cand_rssi[i] = 0;
-            cand_freq[i] = 0;
-        }
-    }
-    for (i = 0; i < cand_count; i++) {
-        while ((i < cand_count) && (cand_rssi[i] == 0)) {
-            int j;
-
-            for (j = i; j < (cand_count - 1); j++) {
-                cand_rssi[j] = cand_rssi[j + 1];
-                cand_freq[j] = cand_freq[j + 1];
-            }
-            cand_count--;
-        }
-    }
     cand_index = 0;
-    start_refine();
+    start_refine(); // no candidates: this stops with "No signal"
 }
 
 // 0, +25 kHz, -25 kHz, +50 kHz, -50 kHz ... around the current VFO, wrapping inside the band. The nearest signals
@@ -340,7 +308,6 @@ static void start_sweep(void)
     found_tone = CODEPLUG_CSS_NONE;
     cand_count = 0;
     cand_index = 0;
-    noise_floor = 0;
     sweep_steps_done = 0;
     sweep_index = 0;
     // A VHF VFO tells us nothing about where to start on UHF: the middle of the band (460 MHz) is much closer to the
@@ -349,6 +316,7 @@ static void start_sweep(void)
     sweep_start -= (sweep_start - min) % FC_STEP_10HZ;
     frequency = sweep_start;
     step_peak = 0;
+    step_carrier = false;
     step_ms = systime_get_ms();
     build_probe(frequency);
     state = FC_SWEEP;
@@ -367,19 +335,20 @@ static bool sweep_tick(uint32_t now)
         if (rssi > step_peak) {
             step_peak = rssi;
         }
+        if (radio_has_carrier()) {
+            step_carrier = true; // the squelch opened on this frequency at some point during the step
+        }
     }
     if ((now - step_ms) < FC_SWEEP_MS) {
         ui_timer_start(FC_TICK_MS);
         return false;
     }
-    if ((noise_floor == 0) || (step_peak < noise_floor)) {
-        noise_floor = step_peak;
+    if (step_carrier) {
+        add_candidate(frequency, step_peak);
     }
-    add_candidate(frequency, step_peak);
     sweep_steps_done++;
-    if (((cand_count > 0) && (sweep_steps_done >= FC_SWEEP_MAX_STEPS)) ||
-        (sweep_steps_done >= FC_SWEEP_ALL_STEPS)) {
-        finish_sweep(); // enough nearby peaks, or nothing anywhere: decide now
+    if (sweep_steps_done >= FC_SWEEP_MAX_STEPS) {
+        finish_sweep(); // the local search always ends, found something or not
         return true;
     }
     sweep_index++;
@@ -455,18 +424,18 @@ static bool confirm_tick(uint32_t now)
     // The retune to the exact frequency needs a moment before the carrier and the RSSI mean anything
     bool settled = elapsed >= FC_SETTLE_MS;
 
-    if (radio_is_transmitting() || hotspot_active() ||
-        (settled && (!radio_has_carrier() || (radio_signal_raw() < peak_threshold())))) {
+    if (radio_is_transmitting() || hotspot_active() || (settled && !radio_has_carrier())) {
         cand_index++;
-        start_refine(); // noise or a short burst: try the next strongest peak
+        start_refine(); // the peak did not hold a carrier: try the next strongest one
         return true;
     }
-    if (elapsed < (FC_SETTLE_MS + FC_CONFIRM_MS)) {
-        ui_timer_start(FC_TICK_MS);
-        return false;
+    // One monotonic, stable carrier is enough; a fading signal would not stay audible long enough to copy anyway.
+    if (elapsed >= (FC_SETTLE_MS + FC_CONFIRM_MS)) {
+        start_tone_scan();
+        return true;
     }
-    start_tone_scan();
-    return true;
+    ui_timer_start(FC_TICK_MS);
+    return false;
 }
 
 // A handy finds the common sub-tones in a second or two; the full list in frequency order can take a minute. Try the
