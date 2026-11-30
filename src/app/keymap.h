@@ -65,6 +65,7 @@ typedef enum {
     KEYMAP_APRS_SEND,          // SK1 + 3: an APRS beacon now (2 is in SK1's column, SK2 + 2 a quick key)
     KEYMAP_LOCK,               // SK1 + #: the keypad lock (as * in the main menu)
     KEYMAP_UNLOCK,             // SK1 + # while locked: unlocked (only there: the same keys as the lock can be set)
+    KEYMAP_FREQ_COPY,          // SK1 + 4: scan a band for a signal and copy its frequency and tone
     KEYMAP_ACTIONS
 } keymap_action_t;
 
