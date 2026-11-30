@@ -1120,7 +1120,9 @@ static void draw(void)
             bool match = p25 ? (recent_entry.timeslot == LAST_HEARD_TS_UNKNOWN)
                         : ysf ? (recent_entry.timeslot == LAST_HEARD_TS_YSF)
                               : (recent_entry.timeslot <= 1);
-            if (!match) continue;
+            if (!match) {
+                continue;
+            }
             last_heard_format_caller(&recent_entry, recent_name[panel.recent_count],
                                      sizeof(recent_name[panel.recent_count]));
             last_heard_format_elapsed(&recent_entry, now, recent_when[panel.recent_count],

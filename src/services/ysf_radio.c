@@ -122,7 +122,9 @@ static uint32_t ysf_call_id(void)
         h ^= (uint8_t)call.src[i];
         h *= 16777619u;
     }
-    if (h == 0) h = 1;
+    if (h == 0) {
+        h = 1;
+    }
     return h;
 }
 
