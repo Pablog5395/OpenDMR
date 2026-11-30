@@ -471,6 +471,7 @@ static void enter(void *arg)
     int current = (settings_valid() && (settings.current_zone >= 0)) ? settings.current_zone : 0;
 
     (void)arg;
+    ysf_hash_cancel();
     green_down = false;
     red_down = false;
     direct_channel = 0;

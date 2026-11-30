@@ -627,6 +627,7 @@ static void change_squelch(int direction)
 static void enter(void *arg)
 {
     (void)arg;
+    ysf_hash_cancel();
     set_home_mode(true);
     green_down = red_down = false;
     held = 0;
@@ -635,6 +636,7 @@ static void enter(void *arg)
 
 static void leave(void)
 {
+    ysf_hash_cancel();
     scan_stop(&scan);
     digit_entry_stop(&entry);
 }
