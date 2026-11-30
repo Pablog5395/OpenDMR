@@ -201,6 +201,91 @@ void fd68xx_set_volume(uint8_t rx_volume)
     trx_spi_write(REG_VOLUME, 0x31E0 | (rx_volume & 0x0F));
 }
 
+// AM test build: the chip's AGC alone saturates on a strong carrier and leaves a weak one buried in noise. Adapt the
+// RF front-end gain (REG_13) from the RSSI, as the UV-K5 "am_fix" does: aim for about -89 dBm at the demodulator, drop
+// the gain quickly on a strong signal, raise it slowly on a weak one. reg is the LNA short / LNA / mixer / PGA word;
+// gain_dB is the resulting front-end attenuation (index 0 is the UV-K5 original, kept as the reference).
+typedef struct {
+    uint16_t reg;
+    int8_t   gain_dB;
+} am_gain_t;
+
+static const am_gain_t am_gain_table[] = {
+    {0x03BE,  -7}, {0x0000, -93}, {0x0008, -91}, {0x0010, -88}, {0x0001, -87}, {0x0009, -85}, {0x0011, -82},
+    {0x0002, -81}, {0x000A, -79}, {0x0012, -76}, {0x0003, -75}, {0x000B, -73}, {0x0013, -70}, {0x0004, -69},
+    {0x000C, -67}, {0x000D, -64}, {0x001C, -61}, {0x001D, -58}, {0x001E, -55}, {0x001F, -52}, {0x003E, -50},
+    {0x003F, -47}, {0x005E, -45}, {0x005F, -42}, {0x007E, -40}, {0x007F, -37}, {0x009F, -34}, {0x00BF, -32},
+    {0x00DF, -30}, {0x00FF, -28}, {0x01DF, -26}, {0x01FF, -24}, {0x02BF, -23}, {0x02DF, -21}, {0x02FF, -19},
+    {0x035E, -17}, {0x035F, -14}, {0x037E, -12}, {0x037F,  -9}, {0x038F,  -6}, {0x03BF,  -4}, {0x03DF,  -2},
+    {0x03FF,   0},
+};
+#define AM_AGC_LAST   ((sizeof(am_gain_table) / sizeof(am_gain_table[0])) - 1u)
+#define AM_AGC_START  37u  // 0x037E, the value the FM / power-on tables already use
+#define AM_AGC_TARGET (-89) // dBm at the AM demodulator, where it stops clipping
+#define AM_AGC_HOLD   12u   // 12 radio ticks (25 ms) = 300 ms before the gain is raised again
+
+static uint8_t  am_gain_index   = AM_AGC_START;
+static uint8_t  am_gain_applied = 0xFF;
+static int16_t  am_prev_rssi    = 0;
+static uint8_t  am_hold         = 0;
+static uint32_t am_last_freq    = 0;
+static bool     am_agc_active   = false;
+
+void fd68xx_am_agc(int16_t rssi_dbm, uint32_t frequency)
+{
+    if (!am_agc_active || (frequency != am_last_freq)) {
+        am_agc_active = true;
+        am_last_freq  = frequency;
+        am_gain_index = AM_AGC_START;
+        am_gain_applied = 0xFF; // write the table value on the first pass
+        am_prev_rssi = 0;
+        am_hold = 0;
+    }
+
+    // average with the previous reading: the AM envelope makes the RSSI jump on each modulation dip
+    int16_t rssi = (am_prev_rssi > 0) ? (int16_t)((am_prev_rssi + rssi_dbm) / 2) : rssi_dbm;
+    am_prev_rssi = rssi_dbm;
+    if (am_hold > 0) {
+        am_hold--;
+    }
+
+    int16_t diff = rssi - AM_AGC_TARGET; // positive: too strong, reduce the gain
+    uint8_t index = am_gain_index;
+
+    if (diff > 0) {
+        if (diff >= 10) {
+            // jump straight down, leaving 8 dB of margin against a peak
+            int16_t wanted = am_gain_table[index].gain_dB - diff + 8;
+            while (index > 1) {
+                if (am_gain_table[--index].gain_dB <= wanted) {
+                    break;
+                }
+            }
+        } else if (index > 1) {
+            index--; // otherwise one step at a time
+        }
+        if (index < 1) {
+            index = 1;
+        }
+        if (index != am_gain_index) {
+            am_gain_index = index;
+            am_hold = AM_AGC_HOLD;
+        }
+    }
+    if (diff >= -6) {
+        am_hold = AM_AGC_HOLD; // hysteresis: don't pump the gain while the signal is near the target
+    }
+    if (am_hold == 0) {
+        index = (uint8_t)(am_gain_index + 1);
+        am_gain_index = (index > AM_AGC_LAST) ? (uint8_t)AM_AGC_LAST : index;
+    }
+
+    if (am_gain_index != am_gain_applied) {
+        am_gain_applied = am_gain_index;
+        trx_spi_write(0x13, am_gain_table[am_gain_index].reg);
+    }
+}
+
 // AM as the UV-K5 firmwares with the "AM fix" registers (armel/uv-k1-k5v3-firmware-custom PR 15, fagci's hawk5): the
 // AM AGC, 0x31 bit 0, the noise gate times, the 300 Hz high pass off; FM back to the FM table's values. The chip's own
 // registers (the AGC, 0x2A, 0x42) in its driver
@@ -221,6 +306,7 @@ void fd68xx_set_demod(trx_demod_t new_demod)
 {
     bool am = (new_demod == TRX_DEMOD_AM);
 
+    am_agc_active = false; // entering (or leaving) AM: start the adaptive front-end gain over
     af_on = (uint16_t)(AF_MUTED | ((am ? AF_AM : ((new_demod == TRX_DEMOD_SSB) ? AF_SSB : AF_FM)) << 8));
     trx_spi_write(REG_AF, AF_MUTED);
     trx_spi_write(REG_IF, (new_demod == TRX_DEMOD_SSB) ? 0 : if_default);

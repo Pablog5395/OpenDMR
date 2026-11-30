@@ -45,6 +45,7 @@
 #include "leds.h"
 #include "extra_options.h"
 #include "trx.h"
+#include "trx_fd68xx.h"
 #include "modem.h"
 #include "settings.h"
 #include "factory_cal.h"
@@ -1056,6 +1057,12 @@ void squelch_check(void)
         aprs_gate(noise);
     }
 
+    // AM: the FD6818's AGC needs help with the RF front-end gain on strong and weak carriers (see trx_fd68xx.c)
+    if (!fm && (rs.channel.mode == CODEPLUG_MODE_AM)) {
+        int16_t dbm = (int16_t)signal - ((rs.channel.rx_freq >= UHF_FROM) ? 167 : 177);
+        fd68xx_am_agc(dbm, rs.channel.rx_freq);
+    }
+
     if (by_noise) {
         // a few readings in a row (interference dips the noise for one, a loud word lifts it), at once when it jumps
         // far over (the carrier gone); held open (SQUELCH_OPEN) over any noise
@@ -1065,6 +1072,9 @@ void squelch_check(void)
                           : 0;
         open = (open_reads >= SQUELCH_OPEN_READS) || (level == SQUELCH_OPEN);
         close = (close_reads >= SQUELCH_CLOSE_READS) || (noise > (level + SQUELCH_HYSTERESIS + SQUELCH_FAST_CLOSE));
+    } else if (fm) {
+        open = (noise < level);
+        close = (noise > (level + SQUELCH_HYSTERESIS));
     } else {
         // 3 dB under the opening level, and for the hold time in a row: a moment under it (a dip of the modulation, a
         // pause between words) doesn't close it
