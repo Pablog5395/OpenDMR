@@ -30,7 +30,8 @@
  * OpenDMR, screen: GPS (uiGPS.c, the DM-32 GPS screen; docs/manual gps.png): a sky plot of the
  * satellites (GPS in the accent colour, BeiDou in the warning colour, filled when received), their signal, the
  * position, the satellites, the height, the UTC and local times. The left key turns the GPS on / off (settings.gps,
- * as the general options), the right key goes back. Redrawn once a second (the seconds of the times).
+ * as the general options), the right key goes back, ◀ / ▶ open the DMS readout page. Redrawn once a second (the
+ * seconds of the times).
  *
  * The data come from services/gps.c, whose driver is not written yet: no fix, no satellites.
  */
@@ -46,6 +47,7 @@
 #include "gps.h"
 #include "list_screen.h"
 #include "gps_screen.h"
+#include "gps_readout_screen.h"
 
 #define SKY_CX       120
 #define SKY_CY       100
@@ -139,6 +141,11 @@ static bool handle(const ui_event_t *ev)
         settings_changed();
         settings_save_if_changed();
         gps_set_enabled(gps_is_on());
+        return true;
+    }
+    // ◀ / ▶: the second GPS page (the position in DMS, to read out loud)
+    if ((ev->type == UI_EVENT_KEY_PRESS) && ((ev->key == UI_KEY_LEFT) || (ev->key == UI_KEY_RIGHT))) {
+        ui_push(&gps_readout_screen, NULL);
         return true;
     }
     list_handle_back(ev);
@@ -293,7 +300,7 @@ static void draw(void)
     format_time(buffer, sizeof(buffer), datetime_local_offset(datetime_now()));
     draw_info(COL2_X, INFO_Y + (2 * INFO_LINE), text(TEXT_LOCAL), buffer);
 
-    snprintf(buffer, sizeof(buffer), "GPS %s", text(on ? TEXT_ON : TEXT_OFF));
+    snprintf(buffer, sizeof(buffer), "GPS %s  <>", text(on ? TEXT_ON : TEXT_OFF));
     bottom_bar_draw_soft_keys(buffer, text(TEXT_UI_BACK));
 }
 
