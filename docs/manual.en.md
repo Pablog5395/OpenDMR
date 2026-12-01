@@ -523,6 +523,11 @@ Sky plot (GPS blue, BeiDou orange, filled when used), signal bars of the satelli
 satellites, altitude, UTC and local time. **The menu key switches the GPS on / off.** With a fix the clock is set from
 the GPS; APRS and the satellite screen can use the GPS location.
 
+**◀ / ▶** (the left and right arrows) open a second readout page: latitude and longitude in **degrees, minutes and
+seconds**, large and in colour, with the Maidenhead locator, the altitude, the UTC and local times and the satellites
+below it, to dictate the position to somebody else in the field. **◀ / ▶** or the back key return to the sky plot.
+Read only: the saved position and the settings are not changed.
+
 ---
 
 ## 11. Options
