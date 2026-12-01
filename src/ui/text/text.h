@@ -502,6 +502,7 @@ typedef enum {
     TEXT_KEY_UNLOCK,
     TEXT_ADD_TO_ZONE,
     TEXT_HIDE_FREQUENCY,
+    TEXT_YSF_VIEW_ONLY,
     TEXT_COUNT
 } text_id_t;
 

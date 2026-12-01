@@ -1129,18 +1129,22 @@ static void draw(void)
         }
     }
 
-    // The last heard callers, only on DMR and P25 channels and only of that protocol (a P25 entry has no timeslot).
-    // The line above is the channel's TX contact, so each row carries the caller's own TG (or PC).
+    // The last heard callers, on DMR, P25 and YSF channels and only of that protocol.
     if (!extra_option(EXTRA_OPTION_HIDE_RECENT_CALLERS) &&
-        ((channel.mode == CODEPLUG_MODE_DMR) || (channel.mode == CODEPLUG_MODE_P25))) {
+        ((channel.mode == CODEPLUG_MODE_DMR) || (channel.mode == CODEPLUG_MODE_P25) ||
+         (channel.mode == CODEPLUG_MODE_YSF))) {
         bool p25 = (channel.mode == CODEPLUG_MODE_P25);
+        bool ysf = (channel.mode == CODEPLUG_MODE_YSF);
 
         for (int i = 0; (i < last_heard_count()) && (panel.recent_count < CHANNEL_PANEL_RECENT); i++) {
             if (!last_heard_get(i, &recent_entry)) {
                 break;
             }
-            if (p25 ? (recent_entry.timeslot != LAST_HEARD_TS_UNKNOWN) : (recent_entry.timeslot > 1)) {
-                continue; // only the callers of the channel's protocol (DMR: a timeslot; not NXDN's)
+            bool match = p25 ? (recent_entry.timeslot == LAST_HEARD_TS_UNKNOWN)
+                        : ysf ? (recent_entry.timeslot == LAST_HEARD_TS_YSF)
+                              : (recent_entry.timeslot <= 1);
+            if (!match) {
+                continue;
             }
             last_heard_format_caller(&recent_entry, recent_name[panel.recent_count],
                                      sizeof(recent_name[panel.recent_count]));
@@ -1149,6 +1153,9 @@ static void draw(void)
             if ((recent_entry.tg_or_pc >> 24) == LAST_HEARD_PC_FLAG) {
                 snprintf(recent_detail[panel.recent_count], sizeof(recent_detail[panel.recent_count]), "%s",
                          text(TEXT_PC));
+            } else if (ysf) {
+                snprintf(recent_detail[panel.recent_count], sizeof(recent_detail[panel.recent_count]), "DG-ID %lu",
+                         (unsigned long)(recent_entry.tg_or_pc & 0x7F));
             } else {
                 snprintf(recent_detail[panel.recent_count], sizeof(recent_detail[panel.recent_count]), "%s %lu",
                          text(TEXT_TG), (unsigned long)(recent_entry.tg_or_pc & CODEPLUG_CONTACT_ID_MAX));

@@ -31,8 +31,9 @@
  * the caller ("callsign first name"), under it the talk group or the private call and the timeslot, on the right how
  * long ago. A caller whose call carried a position shows the distance and direction from ours after the timeslot
  * (position.c). UP / DOWN move (with SK2: to the first / the last), the left key transmits to that talk group from now
- * on (with SK2: a private call to the caller), # held clears the list. Again once a minute (the times) and when the
- * list changes (UI_DATA_LAST_HEARD). Nothing is heard until the DMR receive comes: "List empty".
+ * on (with SK2: a private call to the caller), # held clears the list. YSF rows have no DMR ID: they are view-only.
+ * Again once a minute (the times) and when the list changes (UI_DATA_LAST_HEARD). Nothing is heard until a call comes:
+ * "List empty".
  */
 
 #include <stdio.h>
@@ -81,6 +82,11 @@ static void enter(void *arg)
 static void select_for_tx(int32_t selected, bool private_call)
 {
     if (!last_heard_get(selected, &entry)) {
+        return;
+    }
+    if (entry.timeslot == LAST_HEARD_TS_YSF) {
+        ui_key_beep(SOUND_ERROR);
+        ui_notify_text(TEXT_LAST_HEARD, text(TEXT_YSF_VIEW_ONLY), UI_NOTICE_ERROR, 3000);
         return;
     }
 
@@ -145,7 +151,9 @@ static void draw_row(int row, const last_heard_entry_t *e, bool selected, uint32
     int length;
 
     last_heard_format_caller(e, caller, sizeof(caller));
-    if ((e->tg_or_pc >> 24) == LAST_HEARD_PC_FLAG) {
+    if (e->timeslot == LAST_HEARD_TS_YSF) {
+        length = snprintf(sub, sizeof(sub), "DG-ID %lu", (unsigned long)(e->tg_or_pc & 0x7F));
+    } else if ((e->tg_or_pc >> 24) == LAST_HEARD_PC_FLAG) {
         if (called == own_id) {
             length = snprintf(sub, sizeof(sub), "%s %s", text(TEXT_PRIVATE_CALL), text(TEXT_UI_ME));
         } else {
