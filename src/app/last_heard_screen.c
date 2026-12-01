@@ -46,6 +46,7 @@
 #include "contacts.h"
 #include "position.h"
 #include "last_heard_screen.h"
+#include "sound.h"
 
 #define REFRESH_MS      60000 // the times are in minutes
 #define CALLER_SIZE     48
