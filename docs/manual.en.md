@@ -509,8 +509,10 @@ with CPS".
 <img src="manual/en/gps.png" alt="GPS">
 
 Sky plot (GPS blue, BeiDou orange, filled when used), signal bars of the satellites, latitude and longitude,
-satellites, altitude, UTC and local time. **The menu key switches the GPS on / off.** With a fix the clock is set from
-the GPS; APRS and the satellite screen can use the GPS location.
+satellites, altitude, UTC and local time, and the Maidenhead locator of the fix in the top left corner. **The menu key
+switches the GPS on / off.** **◀ / ▶** switch the latitude and longitude between decimal degrees (43.6532°N) and
+degrees, minutes, seconds (43°39'12"N); the screen opens in decimal degrees. With a fix the clock is set from the GPS;
+APRS and the satellite screen can use the GPS location.
 
 **◀ / ▶** (the left and right arrows) open a second readout page: latitude and longitude in **degrees, minutes and
 seconds**, large and in colour, with the Maidenhead locator, the altitude, the UTC and local times and the satellites
@@ -582,8 +584,9 @@ for good).
 Brightness (day), Nite bright, Min bright (the backlight when "off"); Mode (Auto / Squelch / Manual / Buttons),
 Timeout; Auto night; LEDs; Timezone (an hour a step, a quarter with SK2 held); Time shown in UTC or local time;
 Caller's place (the city and state of a DMR caller on the receive screen; the country always shows); Recent callers
-(the last two callers under the talk group line on a DMR or P25 channel, on by default); Hide freq (the channel screen
-shows the channel name and the rest of the panel, without the RX / TX frequencies; the VFO still shows its frequency);
+(the last two callers under the talk group line on a DMR or P25 channel, on by default); Hide freq (Off / Dual Watch / All:
+channels shown with their name and the rest of the panel, without the RX / TX frequencies, in dual watch only or on the
+channel screen too; the name takes their room; the VFO still shows its frequency);
 Theme (the whole look, colours and bands):
 
 | Theme | |
@@ -672,8 +675,8 @@ Once the stock sector is back (a backup written back, for example), it is used a
   PTT (the beacon goes out on the channel after each transmission). A channel opts in by naming a configuration: one
   without it never beacons, and a receive-only channel never beacons either. With no beacon frequency, an FM channel
   beacons on its own frequency; a DMR, P25, NXDN, AM or USB channel never beacons. PTT mode beacons only on FM
-  channels. The radio's channel editor offers the APRS configuration only on FM channels; on a DMR, P25 or NXDN channel
-  it can only be set with the CPS. While the beacon goes out the radio tunes FM to that frequency for the frame and
+  channels. The configuration is chosen in the CPS or on the radio (Channel details, APRS), on a channel of any mode.
+  While the beacon goes out the radio tunes FM to that frequency for the frame and
   comes back: the channel you had selected is left as it was, and a call being received holds the beacon for the next
   round.
 - "Transmit QSY" (in the APRS configuration, in the CPS): the beacon's comment begins with the channel's voice
