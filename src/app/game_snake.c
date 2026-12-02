@@ -28,9 +28,9 @@
 
 /*
  * OpenDMR, screen: Snake game. Classic snake on a grid; arrow keys change
- * direction, food grows the snake and speeds it up. Green key returns to the
- * menu. Reimplemented from scratch for the OpenDMR UI framework (no GPL code
- * copied; the Snake concept is public domain).
+ * direction, food grows the snake and speeds it up. Green (OK) or Red (BACK)
+ * returns to the menu. Reimplemented from scratch for the OpenDMR UI framework
+ * (no GPL code copied; the Snake concept is public domain).
  */
 
 #include <stdio.h>
@@ -47,10 +47,10 @@
 #define GRID_W          20
 #define GRID_H          12
 #define BLOCK_W         (FB_WIDTH / GRID_W)   // 12 px
-#define BLOCK_H         ((FB_HEIGHT - 60) / GRID_H) // ~21 px
+#define BLOCK_H         ((FB_HEIGHT - 60) / GRID_H) // 21 px
 #define GRID_X          ((FB_WIDTH - (GRID_W * BLOCK_W)) / 2)
-#define GRID_Y          40
-#define SCORE_Y         (GRID_Y + (GRID_H * BLOCK_H) + 12)
+#define GRID_Y          16
+#define SCORE_Y         (GRID_Y + (GRID_H * BLOCK_H) + 8)
 #define INITIAL_SPEED   220  // ms per step
 #define MIN_SPEED       80
 #define SPEED_STEP      8    // ms faster per food
@@ -131,10 +131,11 @@ static void enter(void *arg)
 static bool handle(const ui_event_t *ev)
 {
     if (ev->type == UI_EVENT_KEY_PRESS) {
-        if (ev->key == UI_KEY_GREEN) {
+        if ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_RED)) {
             sound_play(SOUND_KEY);
+            ui_timer_stop();
             ui_pop();
-            return false;
+            return true;
         }
         if (game_over) {
             // Any arrow restarts
