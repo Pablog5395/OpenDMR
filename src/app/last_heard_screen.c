@@ -85,8 +85,10 @@ static void select_for_tx(int32_t selected, bool private_call)
         return;
     }
     if (entry.timeslot == LAST_HEARD_TS_YSF) {
-        ui_key_beep(SOUND_ERROR);
-        ui_notify_text(TEXT_LAST_HEARD, text(TEXT_YSF_VIEW_ONLY), UI_NOTICE_ERROR, 3000);
+        // YSF rows are view-only: no DMR ID / transmit path from last heard.
+        // Just an info notice, no error beep: nothing is broken, YSF can't be
+        // redialled from this list.
+        ui_notify_text(TEXT_LAST_HEARD, text(TEXT_YSF_VIEW_ONLY), UI_NOTICE_INFO, 3000);
         return;
     }
 
