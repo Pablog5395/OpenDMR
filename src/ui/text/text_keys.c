@@ -123,6 +123,7 @@ const uint32_t text_key_hashes[TEXT_COUNT] = {
     0x3B59B435u, // TEXT_SCAN_LOCKOUTS
     0x3B61F4EBu, // TEXT_N_A
     0x3B892E10u, // TEXT_BANDWIDTH
+    0x3BE60781u, // TEXT_GAME
     0x3C79EE4Au, // TEXT_UI_LATITUDE
     0x3CADA6C8u, // TEXT_PWR
     0x3CC2A6ACu, // TEXT_UI_OK
@@ -622,6 +623,7 @@ const uint16_t text_key_ids[TEXT_COUNT] = {
     TEXT_SCAN_LOCKOUTS,
     TEXT_N_A,
     TEXT_BANDWIDTH,
+    TEXT_GAME,
     TEXT_UI_LATITUDE,
     TEXT_PWR,
     TEXT_UI_OK,

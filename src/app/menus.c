@@ -45,6 +45,7 @@
 #include "rssi_screen.h"
 #include "fm_radio.h"
 #include "gps_screen.h"
+#include "game_snake.h"
 #include "satellite_screen.h"
 #include "calibration.h"
 #include "lock_screen.h"
@@ -385,6 +386,7 @@ static const ui_item_t main_menu_items[] = {
     {TEXT_RADIO_INFO, ICONS_RADIO_INFO, UI_ITEM_SCREEN, &radio_info_screen, NULL},
     {TEXT_SATELLITE, ICONS_SATELLITE, UI_ITEM_SCREEN, &satellite_screen, NULL},
     {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
+    {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_snake_screen, NULL},
     {TEXT_SCAN_LOCKOUTS, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen, (void *)&lockouts_list},
 };
 
