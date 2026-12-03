@@ -56,6 +56,7 @@
 #define LOW_BATTERY_MS      (5 * 60 * 1000) // LOW_BATTERY_INTERVAL: the low battery beep again after this
 #define CHECK_MS            1000 // the idle task looks at the battery this often
 
+#define CUSTOM_DATA_TYPE_BEEP 2   // the boot melody of the codeplug: (note, length) byte pairs, ended by a 0 length
 #define BOOT_NOTES_MAX        255 // soundCreateSong()
 #define BOOT_NOTE_MS          27  // a length unit
 
@@ -97,10 +98,12 @@ static const int16_t *const style_melodies[SOUND_STYLES][SOUND_EVENTS] = {
     {CHIRP_RX_BEGIN, CHIRP_RX_END, CHIRP_TALKER_BEGIN, CHIRP_TALKER_END, CHIRP_TX_START, CHIRP_TX_STOP},
 };
 
-// Our settings use their own "DT" blocks (9, 11, 12); upstream's FM tones use CUSTOM_DATA_TYPE_TX_TONES.
-#define SOUND_STYLE_DATA_TYPE   0x44540009 // ("DT", 9): the sound style byte
-#define SOUND_DMR_AIR_DATA_TYPE 0x4454000B // ("DT", 11): DMR over-the-air chirp mode
-#define SOUND_AIR_PATTERN_TYPE  0x4454000C // ("DT", 12): the DMR air melody
+// Unique "DT" blocks: 2 is the keymap, 3 the FM radio, 4 the old language code, 5 scan, 6 NXDN ID, 7 the theme, 8 the
+// language choice. Our settings use 9, 11 and 12 so none of them can be read back as another feature's settings.
+#define SOUND_TX_TONES_DATA_TYPE 0x44540001 // ("DT", 1): the FM transmit tones
+#define SOUND_STYLE_DATA_TYPE    0x44540009 // ("DT", 9): the sound style byte
+#define SOUND_DMR_AIR_DATA_TYPE  0x4454000B // ("DT", 11): DMR over-the-air chirp mode
+#define SOUND_AIR_PATTERN_TYPE   0x4454000C // ("DT", 12): the DMR air melody
 
 // These settings change in the menu but are written only when it is left, or at power off
 enum {
@@ -376,7 +379,7 @@ void sound_start(void)
     sound_tx_tones_t stored;
     uint8_t stored_style, stored_air, stored_pattern;
 
-    if (custom_data_read(CUSTOM_DATA_TYPE_TX_TONES, (uint8_t *)&stored, sizeof(stored))) {
+    if (custom_data_read(SOUND_TX_TONES_DATA_TYPE, (uint8_t *)&stored, sizeof(stored))) {
         sound_tx_tones = stored;
     }
     if (custom_data_read(SOUND_STYLE_DATA_TYPE, &stored_style, sizeof(stored_style)) &&
@@ -480,7 +483,7 @@ void sound_tx_tones_changed(void)
 void sound_tx_tones_save(void)
 {
     if (tx_tones_changed &&
-        custom_data_write(CUSTOM_DATA_TYPE_TX_TONES, (const uint8_t *)&sound_tx_tones, sizeof(sound_tx_tones))) {
+        custom_data_write(SOUND_TX_TONES_DATA_TYPE, (const uint8_t *)&sound_tx_tones, sizeof(sound_tx_tones))) {
         tx_tones_changed = false;
     }
 }
@@ -493,11 +496,6 @@ const int16_t *sound_event_melody(uint8_t event)
     return style_melodies[style][item];
 }
 
-void sound_event_play(uint8_t event)
-{
-    sound_play(sound_event_melody(event));
-}
-
 /* DMR over-the-air chirp. A sine pushed through AMBE's speech encoder sounds like a duck: the codec models a vocal
    tract, not a pure tone. AMBE has a native tone frame instead (TIA-102.BABA-1, the 1031 Hz test vector in vocoder.c):
    six ones, a 7-bit log amplitude, and the frequency index repeated four times. The decoder regenerates a clean sine,
@@ -506,7 +504,7 @@ void sound_event_play(uint8_t event)
 
    The air path has its own short patterns, authored here as (Hz, ms) pairs: a rising three-note alert, a single high
    beep, three single tones and a double 1 kHz beep. No audio is stored. They are only what goes out over DMR; the
-   speaker keeps the stock beeps. */
+   speaker still plays the selected style's own melody. */
 #define SOUND_DMR_AIR_AMP 104 // about -16 dBFS; 127 would be full scale
 #define SOUND_DMR_AIR_FADE 20 // softer first and last frame of a note: no click at the start or end
 
@@ -628,7 +626,6 @@ void sound_dmr_air_pattern_set(uint8_t pat)
 
 void sound_settings_save(void)
 {
-    sound_tx_tones_save();
     if ((sound_options_dirty & SOUND_DIRTY_STYLE) &&
         custom_data_write(SOUND_STYLE_DATA_TYPE, &sound_style, sizeof(sound_style))) {
         sound_options_dirty &= (uint8_t)~SOUND_DIRTY_STYLE;
@@ -641,15 +638,6 @@ void sound_settings_save(void)
         custom_data_write(SOUND_AIR_PATTERN_TYPE, &dmr_air_pattern, sizeof(dmr_air_pattern))) {
         sound_options_dirty &= (uint8_t)~SOUND_DIRTY_PATTERN;
     }
-}
-
-void sound_style_set(uint8_t style)
-{
-    if ((style >= SOUND_STYLES) || (style == sound_style)) {
-        return;
-    }
-    sound_style = style;
-    sound_options_dirty |= SOUND_DIRTY_STYLE;
 }
 
 void sound_dmr_air_preview(void)
@@ -730,6 +718,20 @@ void sound_dmr_air_cancel(void)
     air.note_frames = 0;
     air_busy = false;
     taskEXIT_CRITICAL();
+}
+
+void sound_event_play(uint8_t event)
+{
+    sound_play(sound_event_melody(event));
+}
+
+void sound_style_set(uint8_t style)
+{
+    if ((style >= SOUND_STYLES) || (style == sound_style)) {
+        return;
+    }
+    sound_style = style;
+    sound_options_dirty |= SOUND_DIRTY_STYLE;
 }
 
 bool sound_is_playing(void)
