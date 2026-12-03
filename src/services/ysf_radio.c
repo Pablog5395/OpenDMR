@@ -417,6 +417,11 @@ static uint8_t dtmf_seq[CODEPLUG_DTMF_CODE_LENGTH];
 static uint8_t dtmf_len;
 static volatile bool dtmf_pending;
 
+/* A Wires-X command, sent as a one-shot data transmission through the afrx task (like the DTMF):
+   the receiver has to be stopped before p25_phy_tx_begin(), or it returns -1 and nothing goes out. */
+static uint8_t wx_cmd[20];
+static volatile bool wx_cmd_pending;
+
 // The gateway needs the same symbol in at least three consecutive slices (CDTMF::decodeVDMode2Slice()) and a
 // symbol-free frame between digits to release the previous one. Four 100 ms frames per digit and one silence frame
 // between them also survive a frame lost on the air; about 3 seconds for the six-digit command.
@@ -443,8 +448,15 @@ static void dtmf_put_frame(const uint8_t *dibits)
     p25_phy_tx_put(dibits, YSF_FRAME_DIBITS);
 }
 
+static void wx_cmd_send(void);
+
 static void dtmf_data(void)
 {
+    if (wx_cmd_pending) {
+        wx_cmd_send();
+        return;
+    }
+
     uint8_t length = dtmf_len;
 
     if (length == 0) {
@@ -532,22 +544,31 @@ done:
 
 bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
 {
-    if (data == NULL || len == 0 || len > 17 || afrx_transmitting()) {
+    if (data == NULL || len == 0 || len > 17 ||
+        wx_cmd_pending || dtmf_pending || afrx_transmitting() || !afrx_running(&ops)) {
         return false;
     }
 
     /* Wrap the command the way a Yaesu radio does. */
-    uint8_t cmd[20];
-    memset(cmd, ' ', sizeof(cmd));
-    cmd[0] = 0x00; // sequence byte
-    memcpy(cmd + 1, data, len);
-    cmd[len + 1] = 0x03; // end of data marker
+    memset(wx_cmd, ' ', sizeof(wx_cmd));
+    wx_cmd[0] = 0x00; // sequence byte
+    memcpy(wx_cmd + 1, data, len);
+    wx_cmd[len + 1] = 0x03; // end of data marker
     uint8_t crc = 0;
     for (uint8_t i = 0; i <= (uint8_t)(len + 1); i++) {
-        crc = (uint8_t)(crc + cmd[i]);
+        crc = (uint8_t)(crc + wx_cmd[i]);
     }
-    cmd[len + 2] = crc;
+    wx_cmd[len + 2] = crc;
 
+    /* Queue it: afrx_data() makes the receiver's task stop RX, send, and restart RX. */
+    wx_cmd_pending = true;
+    afrx_data();
+    return true;
+}
+
+/* Runs in the afrx task (through dtmf_data), with the receiver already stopped. */
+static void wx_cmd_send(void)
+{
     afrx_fifo_prepare(ysf_tx_dev);
 
     char src[16];
@@ -577,30 +598,30 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
     p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
 
     bool started = afrx_fifo_key(ysf_tx_low_power != 0);
-    if (!started) {
-        return false;
-    }
+    if (started) {
+        /* One command frame: fn=1, ft=1. The gateway reads the command from DCH-2. */
+        f.fn = 1;
+        f.ft = 1;
+        ysf_tx_dfr(&f, NULL, wx_cmd, tx_dibits);
+        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
 
-    /* One command frame: fn=1, ft=1. The gateway reads the command from DCH-2. */
-    f.fn = 1;
-    f.ft = 1;
-    ysf_tx_dfr(&f, NULL, cmd, tx_dibits);
-    while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
-        vTaskDelay(pdMS_TO_TICKS(2));
+        /* Terminator. */
+        f.fn = 0;
+        ysf_tx_hc_tc(&f, YSF_FI_TC, dst, src, tx_dibits);
+        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
     }
-    p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
-
-    /* Terminator. */
-    f.fn = 0;
-    ysf_tx_hc_tc(&f, YSF_FI_TC, dst, src, tx_dibits);
-    while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
-        vTaskDelay(pdMS_TO_TICKS(2));
-    }
-    p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
 
     uint32_t underruns = afrx_fifo_finish(started);
-    ysf_tx_stats[3] = underruns;
-    return true;
+    if (started) {
+        ysf_tx_stats[3] = underruns;
+    }
+    wx_cmd_pending = false;
 }
 
 bool ysf_radio_send_dtmf(const uint8_t *code)
@@ -613,7 +634,8 @@ bool ysf_radio_send_dtmf(const uint8_t *code)
     while ((length < CODEPLUG_DTMF_CODE_LENGTH) && (code[length] != 0xFF)) {
         length++;
     }
-    if ((length == 0) || dtmf_pending || afrx_transmitting() || !afrx_running(&ops)) {
+    if ((length == 0) || dtmf_pending || wx_cmd_pending || afrx_transmitting() ||
+        !afrx_running(&ops)) {
         return false;
     }
     for (uint8_t i = 0; i < length; i++) {

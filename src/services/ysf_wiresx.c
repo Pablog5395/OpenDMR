@@ -192,6 +192,14 @@ bool ysf_wiresx_dx(void)
 bool ysf_wiresx_list_request(void)
 {
     if (wx_busy()) return false;
+
+    uint8_t page = 0;
+    uint8_t buf[20];
+    uint8_t len = wx_build_all(buf, &page);
+    if (!ysf_radio_send_wx_command(buf, len)) {
+        return false;
+    }
+
     wx_view_t tmp = wx;
     tmp.list_page = 0;
     tmp.list_count = 0;
@@ -202,32 +210,39 @@ bool ysf_wiresx_list_request(void)
     tmp.rx_len = 0;
     tmp.rx_all = true;
     wx = tmp;
-
-    uint8_t page = 0;
-    uint8_t buf[20];
-    uint8_t len = wx_build_all(buf, &page);
-    return ysf_radio_send_wx_command(buf, len);
+    return true;
 }
 
 bool ysf_wiresx_list_next(void)
 {
     if (wx.state != WX_LIST || wx_busy()) return false;
+
+    uint8_t page = (uint8_t)(wx.list_page + 1);
+    uint8_t buf[20];
+    uint8_t len = wx_build_all(buf, &page);
+    if (!ysf_radio_send_wx_command(buf, len)) {
+        return false;
+    }
+
     wx_view_t tmp = wx;
-    tmp.list_page = (uint8_t)(tmp.list_page + 1);
+    tmp.list_page = page;
     tmp.started_ms = systime_get_ms();
     tmp.rx_len = 0;
     tmp.rx_all = true;
     wx = tmp;
-
-    uint8_t page = wx.list_page;
-    uint8_t buf[20];
-    uint8_t len = wx_build_all(buf, &page);
-    return ysf_radio_send_wx_command(buf, len);
+    return true;
 }
 
 bool ysf_wiresx_connect(const uint8_t room_id[5])
 {
     if (wx_busy()) return false;
+
+    uint8_t buf[20];
+    uint8_t len = wx_build_connect(buf, (void *)room_id);
+    if (!ysf_radio_send_wx_command(buf, len)) {
+        return false;
+    }
+
     wx_view_t tmp = wx;
     memcpy(tmp.room_id, room_id, WX_ROOM_ID_LEN);
     tmp.state = WX_CONNECTING;
@@ -235,25 +250,26 @@ bool ysf_wiresx_connect(const uint8_t room_id[5])
     tmp.rx_len = 0;
     tmp.rx_all = true;
     wx = tmp;
-
-    uint8_t buf[20];
-    uint8_t len = wx_build_connect(buf, (void *)room_id);
-    return ysf_radio_send_wx_command(buf, len);
+    return true;
 }
 
 bool ysf_wiresx_disconnect(void)
 {
     if (wx_busy()) return false;
+
+    uint8_t buf[20];
+    uint8_t len = wx_build_disconnect(buf, NULL);
+    if (!ysf_radio_send_wx_command(buf, len)) {
+        return false;
+    }
+
     wx_view_t tmp = wx;
     tmp.state = WX_DISCONNECTING;
     tmp.started_ms = systime_get_ms();
     tmp.rx_len = 0;
     tmp.rx_all = true;
     wx = tmp;
-
-    uint8_t buf[20];
-    uint8_t len = wx_build_disconnect(buf, NULL);
-    return ysf_radio_send_wx_command(buf, len);
+    return true;
 }
 
 void ysf_wiresx_tick(uint32_t now_ms)

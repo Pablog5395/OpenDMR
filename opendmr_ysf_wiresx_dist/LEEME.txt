@@ -2,7 +2,7 @@
    OpenDMR DM-32 - Firmware con soporte WIRES-X / YSF (rama feature/ysf-wiresx-menu)
 ================================================================================
 
-Fecha: 03/12/2026
+Fecha: 03/12/2026 (recompilado 06:51 UTC)
 Rama git: feature/ysf-wiresx-menu (desde integracion/10.4-extra)
 
 --------------------------------------------------------------------------------
@@ -84,5 +84,9 @@ NOTAS
 - Este firmware es una implementación propia de OpenDMR y no usa código de
   Yaesu ni de MMDVMHost directamente. Se basa en el protocolo Documentado
   de YSFGateway (g4klx/YSFClients).
+- Corrección 03/12 06:51: el comando WIRES-X ahora se encola en la tarea de
+  recepción (afrx), que detiene la RX antes de keyear el transmisor. Antes se
+  intentaba transmitir con el receptor activo, p25_phy_tx_begin() devolvía -1
+  y el comando nunca salía al aire (por eso la lista quedaba vacía).
 
 ================================================================================
