@@ -38,6 +38,7 @@
 #define EXTRA_OPTION_HIDE_RECENT_CALLERS (1UL << 2) // the channel screen's last two callers (off: shown)
 #define EXTRA_OPTION_AUTO_TIMEZONE       (1UL << 3)
 #define EXTRA_OPTION_HIDE_FREQUENCY      (1UL << 4) // the channel screen's RX / TX frequencies (off: shown)
+#define EXTRA_OPTION_HIDE_FREQUENCY_DW   (1UL << 5) // hide frequencies only in dual watch
 
 // APRS "Send via": bits 1..2 of the same block, a 2 bit value (0: AFSK, 1: DMR, 2: both)
 #define APRS_VIA_AFSK 0u
@@ -57,6 +58,7 @@ typedef struct {
     uint8_t theme;           // 0xFF: none chosen (a block written before it)
     uint8_t aprs_gateway[3]; // 24 bit DMR ID, big endian; 0 / 0xFFFFFF: use the default
     uint8_t sms_format;      // the DMR text messages' format (dmr_sms.h); another value (a block before it): Motorola
+    uint8_t aprs_via;        // APRS "send via": AFSK / DMR / BOTH
 } extra_options_block_t;
 
 void extra_options_load(void); // after flash_init()
