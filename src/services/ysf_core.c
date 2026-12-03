@@ -615,17 +615,21 @@ void ysf_tx_vd2_dtmf(const ysf_fich_t *f, const uint8_t dch[10], uint8_t symbol,
     }
 }
 
-/* A Data FR frame: FICH (fi=CC, dt=DTR) + 20 raw bytes in the first DCH. Used for Wires-X commands. */
-void ysf_tx_dfr(const ysf_fich_t *f, const uint8_t data[20], uint8_t out[YSF_FRAME_DIBITS])
+/* A Data FR frame: FICH (fi=CC, dt=DFR) + up to 40 raw bytes (20 in DCH-1, 20 in DCH-2). Used for Wires-X
+   commands. YSFGateway reads the first command frame (fn=1) from DCH-2 and later frames from both channels. */
+void ysf_tx_dfr(const ysf_fich_t *f, const uint8_t *dch1, const uint8_t *dch2,
+                uint8_t out[YSF_FRAME_DIBITS])
 {
+    static const uint8_t spaces[20] = {' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
+                                       ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
     ysf_fich_t h = *f;
     h.fi = YSF_FI_CC;
     h.dt = YSF_DT_DFR;
     memset(out, 0, YSF_FRAME_DIBITS);
     put_sync(out);
     fich_put(&h, out);
-    dch_put(data, 20, 0, out);
-    // second DCH (k=1) left as zeros: the gateway reads the first 20 bytes
+    dch_put(dch1 ? dch1 : spaces, 20, 0, out);
+    dch_put(dch2 ? dch2 : spaces, 20, 1, out);
 }
 
 void ysf_vd2_dch(int fn, const char *dst, const char *src, const char *radio_id, uint8_t out[10])

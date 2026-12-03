@@ -519,16 +519,35 @@ done:
 }
 
 /* ---- Wires-X command as Data FR frames ----
-   Sends the raw command bytes (e.g. {0x5D,0x23,0x5F,'0','0','0','1','4'}) as one or more
-   Data FR frames (FI=CC, DT=DATA_FR), each carrying up to 20 bytes in its data channel.
-   Preamble + header + data frame(s) + terminator are sent; the transmitter is keyed once
-   for the whole command. */
+   The radio sends the same layout a Yaesu transceiver does, as decoded by YSFGateway's CWiresX::process():
+
+     m_command[0]      = sequence byte (ignored by the gateway)
+     m_command[1..]    = the command, starting with 5D <cmd> 5F (ALL/CONNECT/DISCONNECT/DX)
+     ...               = command payload
+     m_command[last-1] = 0x03 end marker
+     m_command[last]   = 8-bit sum of every preceding byte (CCRC::addCRC)
+
+   The first data frame is fn=1 and carries m_command[0..19] in DCH-2 (DCH-1 is the CSD3 field). The gateway
+   ignores the header and terminator for command decoding. */
 
 bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
 {
-    if (data == NULL || len == 0 || len > 200 || afrx_transmitting()) {
+    if (data == NULL || len == 0 || len > 17 || afrx_transmitting()) {
         return false;
     }
+
+    /* Wrap the command the way a Yaesu radio does. */
+    uint8_t cmd[20];
+    memset(cmd, ' ', sizeof(cmd));
+    cmd[0] = 0x00; // sequence byte
+    memcpy(cmd + 1, data, len);
+    cmd[len + 1] = 0x03; // end of data marker
+    uint8_t crc = 0;
+    for (uint8_t i = 0; i <= (uint8_t)(len + 1); i++) {
+        crc = (uint8_t)(crc + cmd[i]);
+    }
+    cmd[len + 2] = crc;
+
     afrx_fifo_prepare(ysf_tx_dev);
 
     char src[16];
@@ -536,7 +555,7 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
     src[YSF_CALL_LEN] = 0;
     const char *dst = "**********"; // ALL, as the voice calls
     ysf_fich_t f = {.fi = YSF_FI_HC, .cs = 2, .cm = 0, .dev = 0, .dt = YSF_DT_DFR,
-                    .sc = (uint8_t)(tx_dgid & 0x7F)};
+                    .ft = 1, .sc = (uint8_t)(tx_dgid & 0x7F)};
 
     uint32_t lead = (ysf_tx_lead > TX_LEAD_MAX) ? TX_LEAD_MAX : ysf_tx_lead;
     while (lead > 0) {
@@ -549,7 +568,8 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
         lead -= k;
     }
 
-    f.ft = (uint8_t)((len + 19) / 20); // total data frames
+    /* Header: FI=HC, fn=0, ft=1. */
+    f.fn = 0;
     ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
     while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
         vTaskDelay(pdMS_TO_TICKS(2));
@@ -561,31 +581,17 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
         return false;
     }
 
-    uint8_t offset = 0;
-    uint8_t fn = 0;
-    while (offset < len) {
-        uint8_t chunk[20];
-        memset(chunk, 0, sizeof(chunk));
-        uint8_t chunk_len = (len - offset > 20) ? 20 : (len - offset);
-        memcpy(chunk, data + offset, chunk_len);
-
-        f.fn = fn;
-        f.fi = YSF_FI_CC; // data frames are CC
-        ysf_tx_dfr(&f, chunk, tx_dibits);
-
-        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
-            vTaskDelay(pdMS_TO_TICKS(2));
-        }
-        p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
-
-        offset += chunk_len;
-        fn++;
+    /* One command frame: fn=1, ft=1. The gateway reads the command from DCH-2. */
+    f.fn = 1;
+    f.ft = 1;
+    ysf_tx_dfr(&f, NULL, cmd, tx_dibits);
+    while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+        vTaskDelay(pdMS_TO_TICKS(2));
     }
+    p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
 
-    // Terminator
+    /* Terminator. */
     f.fn = 0;
-    f.fi = YSF_FI_TC;
-    f.dt = YSF_DT_DFR;
     ysf_tx_hc_tc(&f, YSF_FI_TC, dst, src, tx_dibits);
     while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
         vTaskDelay(pdMS_TO_TICKS(2));

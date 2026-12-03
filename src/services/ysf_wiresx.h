@@ -20,9 +20,9 @@ typedef enum {
 } wx_state_t;
 
 typedef struct {
-    uint8_t id[WX_ROOM_ID_LEN];   // "00014" (sin NUL, usar WX_ROOM_ID_LEN)
+    uint8_t id[WX_ROOM_ID_LEN + 1];   // "00014" + NUL
     char    name[WX_ROOM_NAME_LEN + 1];
-    uint8_t activity[3];          // "000" ..
+    uint8_t activity[4];              // "000" + NUL
 } wx_host_t;
 
 typedef struct {
@@ -32,7 +32,7 @@ typedef struct {
     char     room_name[WX_ROOM_NAME_LEN + 1];
     // lista ALL
     uint8_t  list_page;           // 0, 1, 2 ..
-    uint8_t  list_total;          // total de hosts (max 999)
+    uint16_t list_total;          // total de hosts (hasta 999)
     uint8_t  list_count;          // cuantos hay en esta pagina
     wx_host_t list[WX_LIST_PER_PAGE];
     // reensamblado de respuesta ALL (multi-frame de 20 bytes)
@@ -60,8 +60,8 @@ bool ysf_wiresx_connect(const uint8_t room_id[5]);
 bool ysf_wiresx_disconnect(void);
 
 /* Procesa una trama Data FR recibida del aire: true si fue un comando Wires-X consumido. */
-/* dch1: primeros 20 bytes del canal de datos 1; dch2: siguientes 20 bytes (puede ser NULL) */
-/* fich: FICH del frame (para saber fn/ft del reensamblado multi-frame) */
+/* dch1: canal de datos 1 (20 bytes); dch2: canal de datos 2 (20 bytes, puede ser NULL) */
+/* fich: FICH del frame (fi/fn/ft/bn/bt para el reensamblado multi-frame) */
 bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int len2, const ysf_fich_t *fich);
 
 /* Tick periodico (llamar cada ~100 ms): gestiona timeouts. */

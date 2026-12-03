@@ -52,11 +52,12 @@ Dentro del menú WIRES-X:
 
   Estado                  -> Desconectado / Conectado / Conectando ...
   Lista de hosts          -> ~10 filas por pantalla con scroll
-  UP / DOWN               -> Navega entre los hosts de la página actual
-  LEFT / RIGHT            -> Pide la página anterior / siguiente al gateway
-  GREEN (izquierda bajo pantalla) -> Conecta al host seleccionado
-                                   (o desconecta si ya estás linked)
+  SK1 / SK2 (laterales)   -> Navega arriba / abajo por la lista
+  Tecla 1                 -> Conecta al host seleccionado (o desconecta si ya
+                             estás conectado; o pide la lista si está vacía)
+  Tecla 3                 -> Vuelve a la pantalla anterior (como RED)
   RED (derecha bajo pantalla)   -> Vuelve a la pantalla anterior
+  LEFT / RIGHT            -> Pide la página anterior / siguiente al gateway
 
 Flujo por el aire:
 
@@ -64,18 +65,22 @@ Flujo por el aire:
      al YSFGateway. El gateway responde con hasta 20 hosts por página (ID de 5
      dígitos, nombre y actividad).
 
-  2. Al seleccionar un host y pulsar GREEN, el radio envía un comando CONNECT
+  2. Al seleccionar un host y pulsar 1, el radio envía un comando CONNECT
      con el ID de 5 dígitos de la sala. YSFGateway responde si la conexión
      tuvo éxito.
 
-  3. Para desconectar, pulsar GREEN estando conectado envía DISCONNECT.
+  3. Para desconectar, pulsar 1 estando conectado envía DISCONNECT.
 
 --------------------------------------------------------------------------------
 NOTAS
 --------------------------------------------------------------------------------
 
 - La respuesta ALL con 20 hosts ocupa aproximadamente 1 KB y viaja en varios
-  frames Data FR. El firmware actual procesa un frame de 20 bytes por vez.
+  frames Data FR (bloques BT/BN de 260/259 bytes). El firmware reensambla la
+  respuesta completa antes de parsear la lista.
+- Los comandos se envían como frames Data FR con el mismo formato que un
+  transceptor Yaesu: byte de secuencia, comando 5D xx 5F, marcador 0x03 y CRC
+  de suma de 8 bits; el primer frame de datos (fn=1) lleva el comando en DCH-2.
 - Este firmware es una implementación propia de OpenDMR y no usa código de
   Yaesu ni de MMDVMHost directamente. Se basa en el protocolo Documentado
   de YSFGateway (g4klx/YSFClients).
