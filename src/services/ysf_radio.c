@@ -542,6 +542,10 @@ done:
    The first data frame is fn=1 and carries m_command[0..19] in DCH-2 (DCH-1 is the CSD3 field). The gateway
    ignores the header and terminator for command decoding. */
 
+volatile uint8_t ysf_wx_tx_ok;   // commands put on the air
+volatile uint8_t ysf_wx_tx_fail; // transmissions that could not key
+volatile uint8_t ysf_wx_underruns;
+
 const char *ysf_radio_wx_block_reason(void)
 {
     if (!afrx_running(&ops)) return "YSF no activo";
@@ -592,7 +596,11 @@ static void wx_cmd_send(void)
     ysf_fich_t f = {.fi = YSF_FI_HC, .cs = 2, .cm = 0, .dev = 0, .dt = YSF_DT_DFR,
                     .ft = 1, .sc = (uint8_t)(tx_dgid & 0x7F)};
 
-    uint32_t lead = (ysf_tx_lead > TX_LEAD_MAX) ? TX_LEAD_MAX : ysf_tx_lead;
+    /* Preamble and header. More preamble and three header frames so the hotspot's
+       modem has time to lock sync on the first frame (Data FR has no late entry;
+       if the first HC is missed, nothing is decoded). MMDVMHost ignores the
+       repeated headers. */
+    uint32_t lead = TX_LEAD_MAX;   /* 480 dibits ~ 100 ms, like a real Yaesu radio */
     while (lead > 0) {
         uint32_t k = (lead > YSF_FRAME_DIBITS) ? YSF_FRAME_DIBITS : lead;
         while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
@@ -603,7 +611,6 @@ static void wx_cmd_send(void)
         lead -= k;
     }
 
-    /* Header: FI=HC, fn=0, ft=1. */
     f.fn = 0;
     ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
     while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
@@ -613,6 +620,17 @@ static void wx_cmd_send(void)
 
     bool started = afrx_fifo_key(ysf_tx_low_power != 0);
     if (started) {
+        /* Repeat the header twice more: the hotspot may miss the first one while
+           locking sync. */
+        for (int i = 0; i < 2; i++) {
+            f.fn = 0;
+            ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
+            while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+                vTaskDelay(pdMS_TO_TICKS(2));
+            }
+            p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
+        }
+
         /* One command frame: fn=1, ft=1. The gateway reads the command from DCH-2. */
         f.fn = 1;
         f.ft = 1;
@@ -633,7 +651,10 @@ static void wx_cmd_send(void)
 
     uint32_t underruns = afrx_fifo_finish(started);
     if (started) {
-        ysf_tx_stats[3] = underruns;
+        ysf_wx_tx_ok++;
+        ysf_wx_underruns = (uint8_t)underruns;
+    } else {
+        ysf_wx_tx_fail++;
     }
     wx_cmd_pending = false;
 }

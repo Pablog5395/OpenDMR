@@ -65,6 +65,9 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len);
 // receiver (the afrx task) is the one running.
 const char *ysf_radio_wx_block_reason(void);
 bool ysf_radio_running(void);
+// Wires-X commands put on the air, transmissions that could not key, and the
+// underruns of the last one (0: it went out whole).
+extern volatile uint8_t ysf_wx_tx_ok, ysf_wx_tx_fail, ysf_wx_underruns;
 
 // counters, read over the cable
 typedef struct {
