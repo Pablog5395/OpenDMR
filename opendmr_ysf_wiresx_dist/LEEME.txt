@@ -1,0 +1,83 @@
+================================================================================
+   OpenDMR DM-32 - Firmware con soporte WIRES-X / YSF (rama feature/ysf-wiresx-menu)
+================================================================================
+
+Fecha: 03/12/2026
+Rama git: feature/ysf-wiresx-menu (desde integracion/10.4-extra)
+
+--------------------------------------------------------------------------------
+ARCHIVOS INCLUIDOS
+--------------------------------------------------------------------------------
+
+  opendmr.bin          -> Firmware para flashear por cable de programación
+  opendmr_BFUV32.bin   -> Firmware para actualización por modo stock (PTT+SK1)
+  opendmr.elf          -> Archivo con símbolos (para depuración)
+
+--------------------------------------------------------------------------------
+INSTALACIÓN
+--------------------------------------------------------------------------------
+
+Opción A: Flasheo por cable de programación (recomendado para desarrollo)
+
+  1. Conecta el cable de programación al DM-32 y al PC.
+  2. Ejecuta desde la carpeta src/ del repositorio:
+
+     python ../tools/debug/fw_update.py build/opendmr.bin
+
+     O desde esta carpeta de distribución, apunta al .bin correspondiente.
+
+Opción B: Actualización por modo stock (PTT + SK1)
+
+  1. Apaga el radio.
+  2. Mantén presionadas PTT + SK1 mientras enciendes.
+  3. El radio entrará en modo de actualización del bootloader stock.
+  4. Usa el archivo opendmr_BFUV32.bin como archivo de actualización.
+
+--------------------------------------------------------------------------------
+USO DEL SOPORTE WIRES-X / YSF
+--------------------------------------------------------------------------------
+
+Requisitos:
+  - Un canal o VFO configurado en modo YSF (System Fusion).
+  - Un hotspot MMDVM con YSFGateway activo (Pi-Star, WPSD, o standalone).
+  - El radio sintonizado a la frecuencia del hotspot.
+
+Controles en una pantalla VFO o Canal en modo YSF:
+
+  Tecla # (un toque)     -> Abre el picker de DG-ID (0 - 99)
+  Tecla # (doble toque rápido, < 400 ms) -> Abre la entrada de sala DTMF (#12345)
+  Tecla * (asterisco)    -> Abre el menú WIRES-X (lista de hosts)
+
+Dentro del menú WIRES-X:
+
+  Estado                  -> Desconectado / Conectado / Conectando ...
+  Lista de hosts          -> ~10 filas por pantalla con scroll
+  UP / DOWN               -> Navega entre los hosts de la página actual
+  LEFT / RIGHT            -> Pide la página anterior / siguiente al gateway
+  GREEN (izquierda bajo pantalla) -> Conecta al host seleccionado
+                                   (o desconecta si ya estás linked)
+  RED (derecha bajo pantalla)   -> Vuelve a la pantalla anterior
+
+Flujo por el aire:
+
+  1. Al entrar al menú (*), el radio pide la lista de hosts (comando ALL)
+     al YSFGateway. El gateway responde con hasta 20 hosts por página (ID de 5
+     dígitos, nombre y actividad).
+
+  2. Al seleccionar un host y pulsar GREEN, el radio envía un comando CONNECT
+     con el ID de 5 dígitos de la sala. YSFGateway responde si la conexión
+     tuvo éxito.
+
+  3. Para desconectar, pulsar GREEN estando conectado envía DISCONNECT.
+
+--------------------------------------------------------------------------------
+NOTAS
+--------------------------------------------------------------------------------
+
+- La respuesta ALL con 20 hosts ocupa aproximadamente 1 KB y viaja en varios
+  frames Data FR. El firmware actual procesa un frame de 20 bytes por vez.
+- Este firmware es una implementación propia de OpenDMR y no usa código de
+  Yaesu ni de MMDVMHost directamente. Se basa en el protocolo Documentado
+  de YSFGateway (g4klx/YSFClients).
+
+================================================================================

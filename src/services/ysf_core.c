@@ -615,6 +615,19 @@ void ysf_tx_vd2_dtmf(const ysf_fich_t *f, const uint8_t dch[10], uint8_t symbol,
     }
 }
 
+/* A Data FR frame: FICH (fi=CC, dt=DTR) + 20 raw bytes in the first DCH. Used for Wires-X commands. */
+void ysf_tx_dfr(const ysf_fich_t *f, const uint8_t data[20], uint8_t out[YSF_FRAME_DIBITS])
+{
+    ysf_fich_t h = *f;
+    h.fi = YSF_FI_CC;
+    h.dt = YSF_DT_DFR;
+    memset(out, 0, YSF_FRAME_DIBITS);
+    put_sync(out);
+    fich_put(&h, out);
+    dch_put(data, 20, 0, out);
+    // second DCH (k=1) left as zeros: the gateway reads the first 20 bytes
+}
+
 void ysf_vd2_dch(int fn, const char *dst, const char *src, const char *radio_id, uint8_t out[10])
 {
     switch (fn) {

@@ -499,6 +499,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_HIDE_FREQUENCY] = "Hide freq",
     [TEXT_P25_TRUNK_FOLLOW] = "P25 trunking",
     [TEXT_YSF_VIEW_ONLY] = "YSF stations are shown only: no calls or messages",
+    [TEXT_KEY_YSF_MENU] = "YSF / WIRES-X menu",
     [TEXT_UI_GRID] = "Grid",
     [TEXT_GAME] = "Snake",
 };

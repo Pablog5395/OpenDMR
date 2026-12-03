@@ -70,6 +70,7 @@
 #include "channel_screen.h"
 #include "hotspot.h"
 #include "hotspot_screen.h"
+#include "ysf_wiresx.h"
 #include "cps_screen.h"
 #include "security.h"
 #include "extra_options.h"
@@ -134,6 +135,7 @@ int main(void)
     systime_init();
     debug_log_start(); // the version, the clock, the last reset into the debug log
     hotspot_init();
+    ysf_wiresx_init();
     debug_app_command = test_link_command; // the test interface (tools/debug/radio.py)
     cable_link_init();
     input_start();

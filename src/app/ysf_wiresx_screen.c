@@ -1,0 +1,292 @@
+/*
+ * Pantalla extra de YSF / WIRES-X.
+ * Accesible con doble toque de * (KEYMAP_YSF_MENU) en una pantalla VFO/Canal en modo YSF.
+ * Muestra estado, lista de hosts (solo las que entran en pantalla, aprox 10) y permite
+ * conectar/desconectar. LEFT/RIGHT piden la pagina anterior/siguiente al gateway.
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include "widgets.h"
+#include "draw.h"
+#include "fonts.h"
+#include "text.h"
+#include "ysf_wiresx.h"
+#include "ysf_wiresx_screen.h"
+#include "systime.h"
+
+#define TITLE_Y   44
+#define STATUS_Y  78
+#define LIST_Y    110
+#define ROW_H     22
+#define HINT_Y    218
+
+/* Cuantas filas entran en pantalla: espacio entre LIST_Y y HINT_Y, menos margen */
+#define ROWS_ON_SCREEN  ((HINT_Y - LIST_Y) / ROW_H)   /* ~10 filas */
+
+static int selected = 0;          /* fila seleccionada relativa a la pantalla (0..rows-1) */
+static int scroll_offset = 0;     /* indice del primer host mostrado en pantalla */
+static bool shown = false;
+static uint32_t last_redraw_ms = 0;
+static char status_msg[48];       /* mensaje de feedback temporal (conectando, ok, error) */
+static uint32_t status_msg_ms = 0; /* tiempo del mensaje */
+
+static const char *state_text(wx_state_t s)
+{
+    switch (s) {
+        case WX_IDLE:         return "Desconectado";
+        case WX_LINKED:       return "Conectado";
+        case WX_CONNECTING:   return "Conectando ...";
+        case WX_DISCONNECTING:return "Desconectando ...";
+        case WX_LIST:         return "Lista de hosts";
+        case WX_TIMEOUT:      return "Tiempo agotado";
+        case WX_REFUSED:      return "Rechazado";
+        default:              return "?";
+    }
+}
+
+/* Numero de filas realmente visibles en pantalla */
+static int visible_rows(void)
+{
+    int n = ROWS_ON_SCREEN;
+    if (n <= 0) n = 1;
+    if (n > WX_LIST_PER_PAGE) n = WX_LIST_PER_PAGE;
+    return n;
+}
+
+static void enter(void *arg)
+{
+    shown = true;
+    selected = 0;
+    scroll_offset = 0;
+    last_redraw_ms = 0;
+    /* Siempre pedimos la lista de hosts al entrar al menu, salvo que ya
+       tengamos una lista valida (WX_LIST con datos). Si quedamos en
+       TIMEOUT/REFUSED de una sesion anterior, volvemos a pedirla. */
+    wx_state_t st = ysf_wiresx_state();
+    if (st != WX_LIST || wx.list_count == 0) {
+        ysf_wiresx_list_request();
+    }
+}
+
+static void leave(void)
+{
+    shown = false;
+}
+
+/* Baja la seleccion una fila; si llegamos al final de lo visible, pedimos pagina siguiente */
+static void scroll_down(void)
+{
+    int rows = visible_rows();
+    int last_index = scroll_offset + rows - 1;
+    if (last_index >= wx.list_count - 1) {
+        /* ya estamos al final de esta pagina: pedir siguiente */
+        ysf_wiresx_list_next();
+        scroll_offset = 0;
+        selected = 0;
+        return;
+    }
+    if (selected < rows - 1) {
+        selected++;
+    } else {
+        scroll_offset++;
+        /* selected se mantiene en la ultima fila visible */
+    }
+}
+
+/* Sube la seleccion una fila; si llegamos al principio, pedimos pagina anterior */
+static void scroll_up(void)
+{
+    if (selected > 0) {
+        selected--;
+    } else if (scroll_offset > 0) {
+        scroll_offset--;
+    } else {
+        /* ya estamos al principio: pedir pagina anterior */
+        wx.list_page = 0;
+        ysf_wiresx_list_request();
+        scroll_offset = 0;
+        selected = 0;
+    }
+}
+
+static bool handle(const ui_event_t *ev)
+{
+    ysf_wiresx_tick(systime_get_ms());
+
+    if (ev->type == UI_EVENT_KEY_RELEASE) {
+        /* SK1 / SK2 (botones laterales): navegacion arriba / abajo */
+        if (ev->key == UI_KEY_SK1) {
+            scroll_up();
+            return true;
+        }
+        if (ev->key == UI_KEY_SK2) {
+            scroll_down();
+            return true;
+        }
+        /* Tecla 1 = hace lo mismo que GREEN (conectar / desconectar / pedir lista) */
+        if (ev->key == UI_KEY_1) {
+            wx_state_t st = ysf_wiresx_state();
+            bool ok = false;
+            if (st == WX_LIST && wx.list_count > 0) {
+                int real_index = scroll_offset + selected;
+                if (real_index < wx.list_count) {
+                    uint8_t room_id[WX_ROOM_ID_LEN];
+                    memcpy(room_id, wx.list[real_index].id, WX_ROOM_ID_LEN);
+                    ok = ysf_wiresx_connect(room_id);
+                    if (ok) {
+                        snprintf(status_msg, sizeof(status_msg), "Conectando ...");
+                    } else {
+                        snprintf(status_msg, sizeof(status_msg), "Error: ocupado");
+                    }
+                } else {
+                    snprintf(status_msg, sizeof(status_msg), "Error: sin sala");
+                }
+            } else if (st == WX_LINKED) {
+                ok = ysf_wiresx_disconnect();
+                if (ok) {
+                    snprintf(status_msg, sizeof(status_msg), "Desconectando ...");
+                } else {
+                    snprintf(status_msg, sizeof(status_msg), "Error: ocupado");
+                }
+            } else if (st == WX_IDLE || st == WX_TIMEOUT || st == WX_REFUSED) {
+                ok = ysf_wiresx_list_request();
+                if (ok) {
+                    snprintf(status_msg, sizeof(status_msg), "Solicitando hosts ...");
+                } else {
+                    snprintf(status_msg, sizeof(status_msg), "Error: ocupado");
+                }
+            } else {
+                snprintf(status_msg, sizeof(status_msg), "Seleccione una sala");
+            }
+            status_msg_ms = systime_get_ms();
+            return true;
+        }
+        /* Tecla 3 = hace lo mismo que RED (volver atras) */
+        if (ev->key == UI_KEY_3) {
+            ui_pop();
+            return true;
+        }
+        if (ev->key == UI_KEY_UP) {
+            scroll_up();
+            return true;
+        }
+        if (ev->key == UI_KEY_DOWN) {
+            scroll_down();
+            return true;
+        }
+        if (ev->key == UI_KEY_RIGHT) {
+            ysf_wiresx_list_next();
+            scroll_offset = 0;
+            selected = 0;
+            return true;
+        }
+        if (ev->key == UI_KEY_LEFT) {
+            wx.list_page = 0;
+            ysf_wiresx_list_request();
+            scroll_offset = 0;
+            selected = 0;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void draw_host_row(int y, int list_index, bool sel)
+{
+    if (list_index >= wx.list_count) return;
+    wx_host_t h;
+    memcpy(&h, &wx.list[list_index], sizeof(h));
+    char id_str[16];
+    snprintf(id_str, sizeof(id_str), "%.*s", WX_ROOM_ID_LEN, (const char *)h.id);
+
+    int32_t x = WIDGET_MARGIN + (sel ? 10 : 0);
+    draw_text(x, y, id_str,
+              sel ? &font_roboto17_bold : &font_roboto17,
+              FONT_ALIGN_LEFT, sel ? THEME_COLOUR_WHITE : THEME_COLOUR_TEXT);
+
+    draw_text(WIDGET_MARGIN + 70 + (sel ? 10 : 0), y, h.name,
+              sel ? &font_roboto17_bold : &font_roboto17,
+              FONT_ALIGN_LEFT, sel ? THEME_COLOUR_WHITE : THEME_COLOUR_TEXT);
+
+    char act[8];
+    snprintf(act, sizeof(act), "act:%.*s", 3, (const char *)h.activity);
+    draw_text(FB_WIDTH - WIDGET_MARGIN - 60, y, act,
+              &font_roboto17, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_SECOND);
+
+    if (sel) {
+        draw_fill_rect(WIDGET_MARGIN, y - 2, 4, ROW_H, THEME_COLOUR_ACCENT);
+    }
+}
+
+static void draw(void)
+{
+    uint32_t now = systime_get_ms();
+    if (now - last_redraw_ms < 100) return;  /* evita parpadeo */
+    last_redraw_ms = now;
+
+    status_bar_data_t bar = {0};
+    bar.state = STATUS_BAR_IDLE;
+    status_bar_draw(&bar);
+
+    wx_state_t st = ysf_wiresx_state();
+
+    draw_text(WIDGET_MARGIN, TITLE_Y, text(TEXT_KEY_YSF_MENU),
+              &font_roboto17_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
+
+    char buffer[96];
+    snprintf(buffer, sizeof(buffer), "Estado: %s", state_text(st));
+    draw_text(WIDGET_MARGIN, STATUS_Y, buffer,
+              &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
+
+    /* Mensaje de feedback temporal (conectando, ok, error) */
+    if (status_msg[0] != '\0' && (now - status_msg_ms) < 2000U) {
+        draw_text(WIDGET_MARGIN, STATUS_Y + 24, status_msg,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    } else {
+        status_msg[0] = '\0';
+    }
+
+    if (st == WX_LINKED) {
+        snprintf(buffer, sizeof(buffer), "Sala: %.*s", WX_ROOM_ID_LEN, (const char *)wx.room_id);
+        draw_text(WIDGET_MARGIN, STATUS_Y + 24, buffer,
+                  &font_roboto17_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
+        snprintf(buffer, sizeof(buffer), "Nombre: %s", wx.room_name);
+        draw_text(WIDGET_MARGIN, STATUS_Y + 48, buffer,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    }
+
+    if (st == WX_LIST) {
+        int rows = visible_rows();
+        int y = LIST_Y;
+        for (int i = 0; i < rows; i++, y += ROW_H) {
+            int list_index = scroll_offset + i;
+            bool sel = (i == selected);
+            draw_host_row(y, list_index, sel);
+        }
+        snprintf(buffer, sizeof(buffer), "Pagina %u  (totales: %u)", wx.list_page + 1, wx.list_total);
+        draw_text(WIDGET_MARGIN, HINT_Y, buffer,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    } else if (st == WX_TIMEOUT || st == WX_REFUSED) {
+        draw_text(WIDGET_MARGIN, LIST_Y, "Reintenta con 1",
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    }
+
+    draw_hline(WIDGET_MARGIN, HINT_Y + 22, FB_WIDTH - 2 * WIDGET_MARGIN, THEME_COLOUR_LINE);
+    if (st == WX_LIST) {
+        draw_text(WIDGET_MARGIN, HINT_Y + 32,
+                  "SK1/SK2=Navegar  1=Conectar  3=Desconectar",
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    } else {
+        draw_text(WIDGET_MARGIN, HINT_Y + 32,
+                  "1=Lista hosts  3=Volver",
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    }
+}
+
+const ui_screen_t ysf_wiresx_screen = {
+    .enter = enter,
+    .leave = leave,
+    .handle = handle,
+    .draw = draw,
+};
