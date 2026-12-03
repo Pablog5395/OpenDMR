@@ -2,7 +2,7 @@
    OpenDMR DM-32 - Firmware con soporte WIRES-X / YSF (rama feature/ysf-wiresx-menu)
 ================================================================================
 
-Fecha: 03/12/2026 (recompilado 06:51 UTC)
+Fecha: 03/12/2026 (recompilado 06:57 UTC)
 Rama git: feature/ysf-wiresx-menu (desde integracion/10.4-extra)
 
 --------------------------------------------------------------------------------

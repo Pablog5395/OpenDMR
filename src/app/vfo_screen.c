@@ -892,6 +892,12 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
     }
+    // * abre el menu WIRES-X (nuevo) en modo YSF
+    if ((ev->type == UI_EVENT_KEY_RELEASE) && (vfo()->mode == CODEPLUG_MODE_YSF) &&
+        (ev->key == UI_KEY_STAR)) {
+        ui_push(&ysf_wiresx_screen, NULL);
+        return true;
+    }
     ysf_wiresx_tick(systime_get_ms());
     if (tone_scan.active && ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_ROTARY))) {
         tone_scan.active = false; // a key stops it, on the tone it was at
