@@ -39,6 +39,9 @@ typedef struct {
     uint8_t  rx_buf[1100];        // buffer para respuesta ALL completa
     uint16_t rx_len;              // bytes recibidos del ALL
     bool     rx_all;              // estamos recibiendo una respuesta ALL
+    // diagnostico: ultima respuesta ALL recibida directamente (frame VD2)
+    uint8_t  rx_direct[20];       // ultimos 20 bytes de respuesta directa
+    bool     rx_direct_ok;        // se recibio una respuesta ALL directa
 } wx_view_t;
 
 extern volatile wx_view_t wx;
@@ -63,6 +66,10 @@ bool ysf_wiresx_disconnect(void);
 /* dch1: canal de datos 1 (20 bytes); dch2: canal de datos 2 (20 bytes, puede ser NULL) */
 /* fich: FICH del frame (fi/fn/ft/bn/bt para el reensamblado multi-frame) */
 bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int len2, const ysf_fich_t *fich);
+
+/* Procesa una respuesta WIRES-X recibida en un frame YSF normal (VD2) cuyo DCH-1(fn=0)
+   empieza con 0x5D. dch1: 20 bytes de datos del DCH-1. */
+bool ysf_wiresx_rx_vd2(const uint8_t *dch1, int len1);
 
 /* Tick periodico (llamar cada ~100 ms): gestiona timeouts. */
 void ysf_wiresx_tick(uint32_t now_ms);

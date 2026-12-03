@@ -248,6 +248,13 @@ static void on_end(void)
                            (rx.dch_ok[1]) ? 20 : 0,
                            f);
     }
+    // Wires-X reply in a normal YSF frame (VD2): the gateway sends the ALL/CONNECT
+    // reply as network data and MMDVMHost retransmits it as a VD2 frame whose
+    // DCH-1(fn=0) starts with 0x5D. Detect it and feed it to the WIRES-X service.
+    if (f->dt == YSF_DT_VD2 && f->fn == 0 && rx.dch_ok[0] &&
+        (rx.dch[0][0] == 0x5D || rx.dch[0][1] == 0x5D)) {
+        ysf_wiresx_rx_vd2(rx.dch[0], 20);
+    }
     if (!call.active || !rx.dch_ok[0] || ((f->fi != YSF_FI_HC) && !taken)) {
         return;
     }

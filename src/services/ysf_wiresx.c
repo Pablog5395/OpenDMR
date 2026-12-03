@@ -92,33 +92,71 @@ static uint8_t wx_build_disconnect(uint8_t *out, void *arg)
 
 static bool wx_parse_all_reply(const uint8_t *data, uint16_t len)
 {
-    if (len < 40) return false; /* too short for a valid ALL response */
+    if (len < 8) return false; /* at least sequence + marker + total digits */
 
-    /* data[0] = sequence byte; data[1..4] = 5D 46 5F 26 (ALL reply), so 0x46 is at data[2] */
-    if (data[2] != WX_RESP_ALL) return false;
-
-    /* data[22..24] = entries on page ("020"); data[25..27] = total hosts */
-    if (data[25] < '0' || data[25] > '9' || data[26] < '0' || data[26] > '9' ||
-        data[27] < '0' || data[27] > '9') {
+    /* data[0] = sequence byte; data[1..4] = 5D 46 5F 26 (ALL reply) */
+    if (data[1] != 0x5D || data[2] != WX_RESP_ALL || data[3] != 0x5F || data[4] != 0x26) {
         return false;
     }
-    wx.list_total = (uint16_t)((data[25] - '0') * 100 + (data[26] - '0') * 10 + (data[27] - '0'));
+
+    /* Total hosts: try gateway format (data[5..7]) first, then legacy (data[25..27]). */
+    uint16_t total = 0;
+    int total_off = -1;
+    if (data[5] >= '0' && data[5] <= '9' && data[6] >= '0' && data[6] <= '9' &&
+        data[7] >= '0' && data[7] <= '9') {
+        total = (uint16_t)((data[5] - '0') * 100 + (data[6] - '0') * 10 + (data[7] - '0'));
+        total_off = 8;
+    } else if (len >= 28 && data[25] >= '0' && data[25] <= '9' &&
+               data[26] >= '0' && data[26] <= '9' && data[27] >= '0' && data[27] <= '9') {
+        total = (uint16_t)((data[25] - '0') * 100 + (data[26] - '0') * 10 + (data[27] - '0'));
+        total_off = 29;
+    } else {
+        return false;
+    }
+    wx.list_total = total;
 
     wx.list_count = 0;
-    int offset = 29;
-    for (int i = 0; i < WX_LIST_PER_PAGE && offset + 50 <= (int)len; i++, offset += 50) {
-        /* Real entries start with '5' (ALL) or '1' (SEARCH); padding is spaces. */
-        if (data[offset] != '5' && data[offset] != '1') {
-            break;
+
+    /* Entries: gateway format separates them with 0x0D (CR). Legacy format uses
+       fixed 50-byte blocks starting at offset 29. Try gateway first. */
+    if (total_off == 8) {
+        int off = 8;
+        while (off < (int)len && wx.list_count < WX_LIST_PER_PAGE) {
+            /* Skip to the next entry start (after a 0x0D separator). */
+            while (off < (int)len && data[off] == 0x0D) off++;
+            if (off >= (int)len) break;
+            /* Entry starts with '5' (ALL) or '1' (SEARCH); padding is spaces. */
+            if (data[off] != '5' && data[off] != '1') break;
+            wx_host_t *h = &wx.list[wx.list_count];
+            memcpy(h->id, &data[off + 1], WX_ROOM_ID_LEN);
+            h->id[WX_ROOM_ID_LEN] = '\0';
+            memcpy(h->name, &data[off + 6], WX_ROOM_NAME_LEN);
+            h->name[WX_ROOM_NAME_LEN] = '\0';
+            memcpy(h->activity, &data[off + 22], 3);
+            h->activity[3] = '\0';
+            wx.list_count++;
+            /* Advance to the end of this entry: search for next 0x0D or skip 50 bytes. */
+            int nl = off;
+            while (nl < (int)len && data[nl] != 0x0D) nl++;
+            if (nl < (int)len) {
+                off = nl + 1; // skip past the 0x0D
+            } else {
+                off = nl; // end of data
+            }
         }
-        wx_host_t *h = &wx.list[wx.list_count];
-        memcpy(h->id, &data[offset + 1], WX_ROOM_ID_LEN);
-        h->id[WX_ROOM_ID_LEN] = '\0';
-        memcpy(h->name, &data[offset + 6], WX_ROOM_NAME_LEN);
-        h->name[WX_ROOM_NAME_LEN] = '\0';
-        memcpy(h->activity, &data[offset + 22], 3);
-        h->activity[3] = '\0';
-        wx.list_count++;
+    } else {
+        int offset = total_off;
+        for (int i = 0; i < WX_LIST_PER_PAGE && offset + 50 <= (int)len; i++, offset += 50) {
+            if (data[offset] != '5' && data[offset] != '1') break;
+            wx_host_t *h = &wx.list[wx.list_count];
+            memcpy(h->id, &data[offset + 1], WX_ROOM_ID_LEN);
+            h->id[WX_ROOM_ID_LEN] = '\0';
+            memcpy(h->name, &data[offset + 6], WX_ROOM_NAME_LEN);
+            h->name[WX_ROOM_NAME_LEN] = '\0';
+            memcpy(h->activity, &data[offset + 22], 3);
+            h->activity[3] = '\0';
+            wx.list_count++;
+        }
     }
     wx.state = WX_LIST;
     return true;
@@ -170,6 +208,38 @@ void ysf_wiresx_init(void)
     wx.state = WX_IDLE;
 }
 
+/* Procesa una respuesta WIRES-X que llega en un frame YSF normal (VD2) en lugar
+   de Data FR. El gateway envia la respuesta ALL como datos de red y MMDVMHost la
+   retransmite por RF como un frame VD2 cuyo DCH-1(fn=0) empieza con 0x5D. */
+bool ysf_wiresx_rx_vd2(const uint8_t *dch1, int len1)
+{
+    if (!dch1 || len1 < 20 || !wx.rx_all) return false;
+    /* Only frames whose DCH-1 starts with the Wires-X marker 0x5D belong to us. */
+    if (dch1[0] != 0x5D && dch1[1] != 0x5D) return false;
+
+    /* Copia los datos al buffer de reensamblado (como un bloque CC fn=1). */
+    if (wx.rx_len + (uint16_t)len1 <= (uint16_t)sizeof(wx.rx_buf)) {
+        memcpy(wx.rx_buf + wx.rx_len, dch1, (uint16_t)len1);
+        wx.rx_len += (uint16_t)len1;
+    }
+
+    /* Guarda copia para diagnostico. */
+    memcpy(wx.rx_direct, dch1, (len1 > 20) ? 20 : (uint16_t)len1);
+    wx.rx_direct_ok = true;
+
+    /* Si ya tenemos datos suficientes, intenta parsear la respuesta. Un
+       bloque VD2 lleva 20 bytes; la respuesta ALL completa puede ocupar varios
+       frames. Si el primer bloque ya tiene el marcador y el total, parseamos. */
+    if (wx.rx_len >= 8 && wx.rx_buf[2] == WX_RESP_ALL) {
+        if (wx_parse_reply(wx.rx_buf, wx.rx_len)) {
+            wx.rx_len = 0;
+            wx.rx_all = false;
+            return true;
+        }
+    }
+    return true;
+}
+
 bool ysf_wiresx_active(void)
 {
     return wx.state != WX_IDLE;
@@ -191,7 +261,16 @@ bool ysf_wiresx_dx(void)
 
 bool ysf_wiresx_list_request(void)
 {
-    if (wx_busy()) return false;
+    /* A request still waiting for its reply can be repeated after a couple of
+       seconds (the gateway may have missed the command); connecting or
+       disconnecting is not interrupted. */
+    if ((wx.state == WX_CONNECTING) || (wx.state == WX_DISCONNECTING)) {
+        return false;
+    }
+    if ((wx.state == WX_LIST) && wx.rx_all &&
+        ((systime_get_ms() - wx.started_ms) < 2000U)) {
+        return false;
+    }
 
     uint8_t page = 0;
     uint8_t buf[20];
@@ -209,6 +288,7 @@ bool ysf_wiresx_list_request(void)
     // prepare reassembly buffer
     tmp.rx_len = 0;
     tmp.rx_all = true;
+    tmp.rx_direct_ok = false;
     wx = tmp;
     return true;
 }
@@ -229,6 +309,7 @@ bool ysf_wiresx_list_next(void)
     tmp.started_ms = systime_get_ms();
     tmp.rx_len = 0;
     tmp.rx_all = true;
+    tmp.rx_direct_ok = false;
     wx = tmp;
     return true;
 }
@@ -296,7 +377,10 @@ void ysf_wiresx_tick(uint32_t now_ms)
 
 bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int len2, const ysf_fich_t *fich)
 {
-    if (!fich || fich->dt != YSF_DT_DFR) return false;
+    if (!fich) return false;
+    /* Data FR frames are always accepted. VD2 frames are accepted only while we
+       are waiting for an ALL reply (the gateway sends the answer as VD2 data). */
+    if (fich->dt != YSF_DT_DFR && !(fich->dt == YSF_DT_VD2 && wx.rx_all)) return false;
 
     /* Header: if we are waiting for a reply, this starts a new one. */
     if (fich->fi == YSF_FI_HC) {
@@ -325,8 +409,11 @@ bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int 
     uint8_t fn = fich->fn;
     uint8_t bn = fich->bn;
 
-    /* fn=0 is the CSD1/CSD2 frame at the start of every block: no command data. */
+    /* fn=0: for VD2, DCH-1 carries the destination/first data bytes. */
     if (fn == 0) {
+        if (fich->dt == YSF_DT_VD2 && dch1 && len1 >= 20) {
+            ysf_wiresx_rx_vd2(dch1, len1);
+        }
         return true;
     }
 

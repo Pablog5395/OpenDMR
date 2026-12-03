@@ -253,10 +253,25 @@ static void draw(void)
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     } else {
         status_msg[0] = '\0';
-        /* Diagnostico temporal: por que no se puede enviar un comando WIRES-X */
+        /* Diagnostico temporal: por que no se puede enviar un comando WIRES-X,
+           y cuantos comandos salieron (ok) y cuantos no pudieron keyear (err). */
         const char *why = ysf_radio_wx_block_reason();
-        snprintf(buffer, sizeof(buffer), "TX: %s", why ? why : "libre");
+        if (why) {
+            snprintf(buffer, sizeof(buffer), "TX: %s", why);
+        } else {
+            snprintf(buffer, sizeof(buffer), "TX libre  ok:%u err:%u",
+                     (unsigned)ysf_wx_tx_ok, (unsigned)ysf_wx_tx_fail);
+        }
         draw_text(WIDGET_MARGIN, STATUS_Y + 24, buffer,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+        /* Diagnostico de recepcion: respuesta ALL recibida del gateway */
+        if (wx.rx_direct_ok) {
+            snprintf(buffer, sizeof(buffer), "RX ALL ok  hosts:%u",
+                     (unsigned)wx.list_total);
+        } else {
+            snprintf(buffer, sizeof(buffer), "RX ALL: --");
+        }
+        draw_text(WIDGET_MARGIN, STATUS_Y + 48, buffer,
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     }
 
