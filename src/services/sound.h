@@ -79,8 +79,7 @@ void sound_style_set(uint8_t style);              // change it; sound_settings_s
 void sound_settings_save(void);                   // write the changed settings (menu leave / power off)
 
 // DMR over-the-air chirps: native AMBE tone frames (TIA-102.BABA-1), so any DMR radio hears a clean tone instead of a
-// sine pushed through the speech encoder. The pattern has its own menu row, separate from the speaker's sound style.
-// Off by default.
+// sine pushed through the speech encoder. The pattern has its own menu row. Off by default.
 enum {
     SOUND_DMR_AIR_OFF,
     SOUND_DMR_AIR_START,
@@ -121,7 +120,7 @@ enum {
 
 // The FM transmit start and end tones (our own, the main firmware has none in FM): on the air (the FD6818's tone
 // generator, radio.c) and on our speaker only (the prompt path), each off or one of the patterns; the air level and the
-// local volume their own. Stored as a custom data block of the codeplug (SOUND_TX_TONES_DATA_TYPE).
+// local volume their own. Stored as a custom data block of the codeplug (CUSTOM_DATA_TYPE_TX_TONES).
 enum {
     SOUND_TX_TONE_OFF,
     SOUND_TX_TONE_BEEP,

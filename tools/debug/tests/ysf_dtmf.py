@@ -26,9 +26,8 @@ SYM = {
     '#': [0x00, 0x22, 0x00, 0x20, 0x11, 0x11, 0x10, 0x00, 0x22, 0x62, 0x04],
 }
 
-FRAMES_PER_DIGIT = 4  # ysf_radio.c: DTMF_FRAMES_PER_DIGIT / DTMF_GAP_FRAMES / DTMF_LEAD_FRAMES
+FRAMES_PER_DIGIT = 4  # ysf_radio.c: DTMF_FRAMES_PER_DIGIT / DTMF_GAP_FRAMES
 GAP_FRAMES = 1
-LEAD_FRAMES = 10
 
 def symbol_bytes(char):
     """The raw 13 bytes written by dtmf_vd2_symbol() into each voice channel."""
@@ -102,7 +101,7 @@ class GatewayDTMF:
 def frames_for(command):
     """The VD2 frames ysf_radio.c's dtmf_data() queues, as the five slices the gateway sees."""
     silence = bytes([0] * 13)
-    frames = [[silence] * 5] * LEAD_FRAMES  # silence after the header, before the first digit
+    frames = []
     for i, char in enumerate(command):
         slices = [symbol_bytes(char)] * 5
         frames += [slices] * FRAMES_PER_DIGIT
