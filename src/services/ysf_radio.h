@@ -61,6 +61,10 @@ bool ysf_radio_send_dtmf(const uint8_t *code);
 // '0','0','0','1','4'} for connect to room 00014). Transmits preamble + header + data frame(s) + terminator.
 // false if another transmission is in progress or the command is empty/too long.
 bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len);
+// Diagnostics for the Wires-X screen: why a command cannot be queued now (NULL: it can), and whether the YSF
+// receiver (the afrx task) is the one running.
+const char *ysf_radio_wx_block_reason(void);
+bool ysf_radio_running(void);
 
 // counters, read over the cable
 typedef struct {

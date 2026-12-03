@@ -542,6 +542,20 @@ done:
    The first data frame is fn=1 and carries m_command[0..19] in DCH-2 (DCH-1 is the CSD3 field). The gateway
    ignores the header and terminator for command decoding. */
 
+const char *ysf_radio_wx_block_reason(void)
+{
+    if (!afrx_running(&ops)) return "YSF no activo";
+    if (afrx_transmitting()) return "TX ocupado";
+    if (wx_cmd_pending) return "comando pendiente";
+    if (dtmf_pending) return "DTMF pendiente";
+    return NULL;
+}
+
+bool ysf_radio_running(void)
+{
+    return afrx_running(&ops);
+}
+
 bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
 {
     if (data == NULL || len == 0 || len > 17 ||

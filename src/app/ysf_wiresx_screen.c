@@ -13,6 +13,7 @@
 #include "text.h"
 #include "ysf_wiresx.h"
 #include "ysf_wiresx_screen.h"
+#include "ysf_radio.h"
 #include "systime.h"
 
 #define TITLE_Y   44
@@ -54,6 +55,17 @@ static int visible_rows(void)
     return n;
 }
 
+static void show_send_result(bool ok)
+{
+    if (ok) {
+        snprintf(status_msg, sizeof(status_msg), "Solicitando hosts ...");
+    } else {
+        const char *why = ysf_radio_wx_block_reason();
+        snprintf(status_msg, sizeof(status_msg), "Error: %s", why ? why : "no se pudo");
+    }
+    status_msg_ms = systime_get_ms();
+}
+
 static void enter(void *arg)
 {
     shown = true;
@@ -65,7 +77,7 @@ static void enter(void *arg)
        TIMEOUT/REFUSED de una sesion anterior, volvemos a pedirla. */
     wx_state_t st = ysf_wiresx_state();
     if (st != WX_LIST || wx.list_count == 0) {
-        ysf_wiresx_list_request();
+        show_send_result(ysf_wiresx_list_request());
     }
 }
 
@@ -149,13 +161,9 @@ static bool handle(const ui_event_t *ev)
                 } else {
                     snprintf(status_msg, sizeof(status_msg), "Error: ocupado");
                 }
-            } else if (st == WX_IDLE || st == WX_TIMEOUT || st == WX_REFUSED) {
-                ok = ysf_wiresx_list_request();
-                if (ok) {
-                    snprintf(status_msg, sizeof(status_msg), "Solicitando hosts ...");
-                } else {
-                    snprintf(status_msg, sizeof(status_msg), "Error: ocupado");
-                }
+            } else if (st == WX_IDLE || st == WX_TIMEOUT || st == WX_REFUSED ||
+                       (st == WX_LIST && wx.list_count == 0)) {
+                show_send_result(ysf_wiresx_list_request());
             } else {
                 snprintf(status_msg, sizeof(status_msg), "Seleccione una sala");
             }
@@ -240,11 +248,16 @@ static void draw(void)
               &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
 
     /* Mensaje de feedback temporal (conectando, ok, error) */
-    if (status_msg[0] != '\0' && (now - status_msg_ms) < 2000U) {
+    if (status_msg[0] != '\0' && (now - status_msg_ms) < 4000U) {
         draw_text(WIDGET_MARGIN, STATUS_Y + 24, status_msg,
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     } else {
         status_msg[0] = '\0';
+        /* Diagnostico temporal: por que no se puede enviar un comando WIRES-X */
+        const char *why = ysf_radio_wx_block_reason();
+        snprintf(buffer, sizeof(buffer), "TX: %s", why ? why : "libre");
+        draw_text(WIDGET_MARGIN, STATUS_Y + 24, buffer,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     }
 
     if (st == WX_LINKED) {
