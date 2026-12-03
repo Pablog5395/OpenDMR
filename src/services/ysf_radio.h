@@ -63,6 +63,10 @@ bool ysf_radio_transmitting(void);
 // task). code: 0 - 15 ("0123456789ABCD*#"), 0xFF after the last one; e.g. {15, 1, 2, 3, 4, 5, 0xFF} for "#12345".
 // The DG-ID of the call is not changed. false: no YSF receiver running, nothing pending, or an empty code.
 bool ysf_radio_send_dtmf(const uint8_t *code);
+// Send a Wires-X command as Data FR frames (FI=CC, DT=DATA_FR): the raw command bytes (e.g. {0x5D,0x23,0x5F,
+// '0','0','0','1','4'} for connect to room 00014). Transmits preamble + header + data frame(s) + terminator.
+// false if another transmission is in progress or the command is empty/too long.
+bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len);
 
 // A standalone position beacon (no voice): two DN cycles with DT1/DT2, sent by the receiver's task.
 // false: no usable position, the radio name has no callsign, a DTMF/GPS transmission is already pending,

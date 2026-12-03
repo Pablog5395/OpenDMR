@@ -61,6 +61,7 @@
 #include "ysf_gps.h"
 #include "ysf_radio.h"
 #include "position.h"
+#include "ysf_wiresx.h"
 #include "ui.h"
 #include "last_heard.h"
 #include "voice_play.h"
@@ -282,6 +283,13 @@ static void on_end(void)
                 last_heard_set_callsign_location(LAST_HEARD_TS_YSF, call.src, lat, lon);
             }
         }
+    }
+    // Wires-X Data FR frames: pass raw command data to the WIRES-X service
+    if (f->dt == YSF_DT_DFR && rx.dch_ok[0]) {
+        ysf_wiresx_rx_data(rx.dch[0], 20,
+                           (rx.dch_ok[1]) ? rx.dch[1] : NULL,
+                           (rx.dch_ok[1]) ? 20 : 0,
+                           f);
     }
     if (!call.active || !rx.dch_ok[0] || ((f->fi != YSF_FI_HC) && !taken)) {
         return;
@@ -692,6 +700,85 @@ static void data(void)
     } else if (data_pending == DATA_DTMF) {
         dtmf_data();
     }
+}
+
+/* ---- Wires-X command as Data FR frames ----
+   Sends the raw command bytes (e.g. {0x5D,0x23,0x5F,'0','0','0','1','4'}) as one or more
+   Data FR frames (FI=CC, DT=DATA_FR), each carrying up to 20 bytes in its data channel.
+   Preamble + header + data frame(s) + terminator are sent; the transmitter is keyed once
+   for the whole command. */
+
+bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
+{
+    if (data == NULL || len == 0 || len > 200 || afrx_transmitting()) {
+        return false;
+    }
+    afrx_fifo_prepare(ysf_tx_dev);
+
+    char src[16];
+    codeplug_get_radio_name(src);
+    src[YSF_CALL_LEN] = 0;
+    const char *dst = "**********"; // ALL, as the voice calls
+    ysf_fich_t f = {.fi = YSF_FI_HC, .cs = 2, .cm = 0, .dev = 0, .dt = YSF_DT_DFR,
+                    .sc = (uint8_t)(tx_dgid & 0x7F)};
+
+    uint32_t lead = (ysf_tx_lead > TX_LEAD_MAX) ? TX_LEAD_MAX : ysf_tx_lead;
+    while (lead > 0) {
+        uint32_t k = (lead > YSF_FRAME_DIBITS) ? YSF_FRAME_DIBITS : lead;
+        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        ysf_tx_preamble(tx_dibits, (int)k);
+        p25_phy_tx_put(tx_dibits, (int)k);
+        lead -= k;
+    }
+
+    f.ft = (uint8_t)((len + 19) / 20); // total data frames
+    ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
+    while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
+
+    bool started = afrx_fifo_key(ysf_tx_low_power != 0);
+    if (!started) {
+        return false;
+    }
+
+    uint8_t offset = 0;
+    uint8_t fn = 0;
+    while (offset < len) {
+        uint8_t chunk[20];
+        memset(chunk, 0, sizeof(chunk));
+        uint8_t chunk_len = (len - offset > 20) ? 20 : (len - offset);
+        memcpy(chunk, data + offset, chunk_len);
+
+        f.fn = fn;
+        f.fi = YSF_FI_CC; // data frames are CC
+        ysf_tx_dfr(&f, chunk, tx_dibits);
+
+        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
+
+        offset += chunk_len;
+        fn++;
+    }
+
+    // Terminator
+    f.fn = 0;
+    f.fi = YSF_FI_TC;
+    f.dt = YSF_DT_DFR;
+    ysf_tx_hc_tc(&f, YSF_FI_TC, dst, src, tx_dibits);
+    while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
+
+    uint32_t underruns = afrx_fifo_finish(started);
+    ysf_tx_stats[3] = underruns;
+    return true;
 }
 
 bool ysf_radio_send_dtmf(const uint8_t *code)

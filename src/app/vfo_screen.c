@@ -91,6 +91,9 @@
 #include "ysf_hash.h"
 #include "number_entry.h"
 #include "fm_radio.h"
+#include "systime.h"
+#include "ysf_wiresx_screen.h"
+#include "ysf_wiresx.h"
 #include "scan.h"
 #include "dual_watch.h"
 #include "contacts.h"
@@ -940,14 +943,15 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
         if (hash == YSF_HASH_DOUBLE) {
-            ui_push(&number_entry_screen, NUMBER_ENTRY_YSF_ROOM);
+            ui_push(&number_entry_screen, NUMBER_ENTRY_YSF_ROOM); // doble # -> DTMF sala #12345
             return true;
         }
         if (hash == YSF_HASH_SINGLE) {
-            do_action(KEYMAP_NUMBER_ENTRY);
+            do_action(KEYMAP_NUMBER_ENTRY); // # simple -> DG-ID
             return true;
         }
     }
+    ysf_wiresx_tick(systime_get_ms());
     if (tone_scan.active && ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_ROTARY))) {
         tone_scan.active = false; // a key stops it, on the tone it was at
         changed();
