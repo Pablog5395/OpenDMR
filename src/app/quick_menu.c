@@ -57,6 +57,7 @@
 #include "quick_menu.h"
 #include "dual_watch.h"
 #include "scan.h"
+#include "ysf_wiresx_screen.h"
 
 // Bits of settings.bitfield_options (the main firmware's BIT_x)
 #define BIT_DUAL_WATCH    (1UL << 10) // BIT_DUAL_WATCH
@@ -93,6 +94,7 @@ typedef enum {
     QM_SCAN_HIGH,
     QM_LOCKOUT,      // the channel / VFO frequency locked out of the scans (lockouts.c): off / temp / permanent
     QM_ADD_TO_ZONE,  // append this channel to the zone in use (channels, not a VFO: the channel menu only)
+    QM_WIRESX,       // the Wires-X host list (YSF only)
 } item_t;
 
 typedef struct {
@@ -104,10 +106,11 @@ typedef struct {
 // The dual watch first (it is turned off here, the paths are changed on its screen as on the home screens)
 static const uint8_t channel_items[] = {QM_DUAL_WATCH, QM_CHANNEL_DETAILS, QM_CHANNEL_TO_VFO, QM_VFO_TO_CHANNEL,
                                         QM_FILTER,     QM_DMR_FILTER,      QM_CC_SCAN,        QM_TS_FILTER,
-                                        QM_TALKAROUND, QM_DISTANCE_SORT,   QM_LOCKOUT, QM_ADD_TO_ZONE};
+                                        QM_TALKAROUND, QM_DISTANCE_SORT,   QM_LOCKOUT, QM_ADD_TO_ZONE, QM_WIRESX};
 static const uint8_t vfo_items[] = {QM_DUAL_WATCH, QM_CHANNEL_DETAILS, QM_VFO_AB,    QM_SWAP,       QM_RX_TO_TX,
                                     QM_TX_TO_RX,   QM_FILTER,          QM_DMR_FILTER, QM_CC_SCAN,   QM_TS_FILTER,
-                                    QM_VFO_TO_NEW, QM_TONE_SCAN,       QM_SCAN_LOW,  QM_SCAN_HIGH, QM_LOCKOUT};
+                                    QM_VFO_TO_NEW, QM_TONE_SCAN,       QM_SCAN_LOW,  QM_SCAN_HIGH, QM_LOCKOUT,
+                                    QM_WIRESX};
 static const menu_t channel_menu = {channel_items, sizeof(channel_items)};
 static const menu_t vfo_menu = {vfo_items, sizeof(vfo_items)};
 
@@ -150,7 +153,15 @@ static bool shown_vfo = false;
 
 static bool row_empty(uint8_t item)
 {
-    return false;
+    if (item != QM_WIRESX) {
+        return false;
+    }
+    if (shown_vfo) {
+        return vfo_screen_vfo(vfo_screen_current())->mode != CODEPLUG_MODE_YSF;
+    }
+    codeplug_channel_t c;
+
+    return !(ref > 0) || !codeplug_get_channel(ref, &c) || (c.mode != CODEPLUG_MODE_YSF);
 }
 
 static const ui_screen_t quick_menu_screen;
@@ -432,6 +443,11 @@ static void select_item(item_t item)
             ui_pop(); // the menu closed first: the zone list goes over the channel screen
             add_to_zone();
             return;
+        case QM_WIRESX:
+            settings_save_if_changed();
+            ui_pop(); // the host list goes over the channel or VFO screen
+            ui_push(&ysf_wiresx_screen, NULL);
+            return;
         case QM_SWAP:
         case QM_RX_TO_TX:
         case QM_TX_TO_RX:
@@ -526,6 +542,7 @@ static const char *format_item(item_t item, char *name, size_t name_size, char *
         [QM_SCAN_HIGH] = TEXT_SCAN_HIGH,
         [QM_LOCKOUT] = TEXT_SCAN_LOCKOUT,
         [QM_ADD_TO_ZONE] = TEXT_ADD_TO_ZONE,
+        [QM_WIRESX] = TEXT_KEY_YSF_MENU,
     };
     const char *value = NULL;
 

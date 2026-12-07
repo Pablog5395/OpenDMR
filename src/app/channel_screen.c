@@ -732,6 +732,12 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_TG_FROM_CALL:
             reply_to_call();
             break;
+        case KEYMAP_WIRESX:
+            if (channel.mode != CODEPLUG_MODE_YSF) {
+                return false;
+            }
+            ui_push(&ysf_wiresx_screen, NULL);
+            break;
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);
             break;
@@ -918,6 +924,10 @@ static bool handle(const ui_event_t *ev)
         if (hash == YSF_HASH_WAIT) {
             return true;
         }
+        if (hash == YSF_HASH_TRIPLE) {
+            ui_push(&ysf_wiresx_screen, NULL);
+            return true;
+        }
         if (hash == YSF_HASH_DOUBLE) {
             ui_push(&number_entry_screen, NUMBER_ENTRY_YSF_ROOM);
             return true;
@@ -927,13 +937,6 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
     }
-    // * abre el menu WIRES-X en modo YSF
-    if ((ev->type == UI_EVENT_KEY_RELEASE) && (channel.mode == CODEPLUG_MODE_YSF) &&
-        (ev->key == UI_KEY_STAR)) {
-        ui_push(&ysf_wiresx_screen, NULL);
-        return true;
-    }
-    ysf_wiresx_tick(systime_get_ms());
 
     switch (ev->type) {
         case UI_EVENT_ROTARY:

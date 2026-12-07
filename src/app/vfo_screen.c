@@ -739,6 +739,12 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_APRS_SEND:
             aprs_send();
             return true;
+        case KEYMAP_WIRESX:
+            if (vfo()->mode != CODEPLUG_MODE_YSF) {
+                return false;
+            }
+            ui_push(&ysf_wiresx_screen, NULL);
+            return false;
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);
             return false;
@@ -924,6 +930,10 @@ static bool handle(const ui_event_t *ev)
         if (hash == YSF_HASH_WAIT) {
             return true;
         }
+        if (hash == YSF_HASH_TRIPLE) {
+            ui_push(&ysf_wiresx_screen, NULL);
+            return true;
+        }
         if (hash == YSF_HASH_DOUBLE) {
             ui_push(&number_entry_screen, NUMBER_ENTRY_YSF_ROOM);
             return true;
@@ -933,13 +943,6 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
     }
-    // * abre el menu WIRES-X en modo YSF
-    if ((ev->type == UI_EVENT_KEY_RELEASE) && (vfo()->mode == CODEPLUG_MODE_YSF) &&
-        (ev->key == UI_KEY_STAR)) {
-        ui_push(&ysf_wiresx_screen, NULL);
-        return true;
-    }
-    ysf_wiresx_tick(systime_get_ms());
     if (tone_scan.active && ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_ROTARY))) {
         tone_scan.active = false; // a key stops it, on the tone it was at
         changed();

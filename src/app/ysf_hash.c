@@ -29,15 +29,17 @@
 #include "systime.h"
 #include "ysf_hash.h"
 
-#define YSF_HASH_TAP_MS 400 // the window for the second tap
+#define YSF_HASH_TAP_MS 400 // the window for the next tap
 
 #define SIDE_KEYS (UI_MODIFIER_SK1 | UI_MODIFIER_SK2)
 
 static uint32_t first_ms; // 0: no tap waiting
+static uint8_t taps;      // taps seen since first_ms (1 or 2: the window is running)
 
 void ysf_hash_cancel(void)
 {
     first_ms = 0;
+    taps = 0;
     ui_timer_stop();
 }
 
@@ -50,19 +52,25 @@ ysf_hash_result_t ysf_hash_event(const ui_event_t *ev, bool ysf, bool scan_activ
         if (first_ms == 0) {
             return YSF_HASH_NO;
         }
-        first_ms = 0;
-        return YSF_HASH_SINGLE;
+        ysf_hash_result_t result = (taps >= 2) ? YSF_HASH_DOUBLE : YSF_HASH_SINGLE;
+
+        ysf_hash_cancel();
+        return result;
     }
     // In the VFO # has no long press, so its short action fires on KEY_PRESS. Handle that before the generic press
     // branch below, which otherwise swallowed it and left the double tap dead.
     if (short_action && (ev->key == UI_KEY_HASH) && !ev->long_press && !(ev->modifiers & SIDE_KEYS)) {
         uint32_t now = systime_get_ms();
 
-        if (first_ms && ((now - first_ms) <= YSF_HASH_TAP_MS)) {
-            ysf_hash_cancel();
-            return YSF_HASH_DOUBLE;
+        if (first_ms && ((now - first_ms) > YSF_HASH_TAP_MS)) {
+            taps = 0; // the timer event is late: this tap starts a new sequence
         }
         first_ms = now;
+        taps++;
+        if (taps >= 3) {
+            ysf_hash_cancel();
+            return YSF_HASH_TRIPLE;
+        }
         ui_timer_start(YSF_HASH_TAP_MS);
         return YSF_HASH_WAIT;
     }
