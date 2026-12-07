@@ -248,6 +248,28 @@ wx_state_t ysf_wiresx_state(void)
     return wx.state;
 }
 
+void ysf_wiresx_snapshot(wx_snapshot_t *out)
+{
+    if (!out) {
+        return;
+    }
+    /* Copia de los campos que dibuja la pantalla. No hace falta seccion
+       critica: como mucho una copia pilla una entrada a medio escribir y ese
+       cuadro sale raro; el siguiente ya esta bien. */
+    out->state = wx.state;
+    memcpy(out->room_id, (const void *)wx.room_id, WX_ROOM_ID_LEN);
+    memcpy(out->room_name, (const void *)wx.room_name, sizeof(out->room_name));
+    out->list_page = wx.list_page;
+    out->list_total = wx.list_total;
+    out->list_count = wx.list_count;
+    memcpy(out->list, (const void *)wx.list, sizeof(out->list));
+    out->rx_frames = wx.rx_frames;
+    out->rx_direct_ok = wx.rx_direct_ok;
+    out->dbg_len = wx.dbg_len;
+    memcpy(out->dbg_hdr, (const void *)wx.dbg_hdr, sizeof(out->dbg_hdr));
+    out->dbg_28 = wx.dbg_28;
+}
+
 bool ysf_wiresx_dx(void)
 {
     uint8_t buf[20];
@@ -295,11 +317,17 @@ bool ysf_wiresx_list_request(void)
     return true;
 }
 
-bool ysf_wiresx_list_next(void)
+/* Pide una pagina de la lista (0, 1, 2 ..): el gateway manda 20 hosts por
+   pagina. Mientras llega la respuesta se ocultan las entradas anteriores. */
+static bool wx_request_page(uint8_t page)
 {
-    if (wx.state != WX_LIST || wx_busy()) return false;
+    if ((wx.state == WX_CONNECTING) || (wx.state == WX_DISCONNECTING)) {
+        return false;
+    }
+    if (wx.rx_all && ((systime_get_ms() - wx.started_ms) < 2000U)) {
+        return false;
+    }
 
-    uint8_t page = (uint8_t)(wx.list_page + 1);
     uint8_t buf[20];
     uint8_t len = wx_build_all(buf, &page);
     if (!ysf_radio_send_wx_command(buf, len)) {
@@ -308,6 +336,8 @@ bool ysf_wiresx_list_next(void)
 
     wx_view_t tmp = wx;
     tmp.list_page = page;
+    tmp.list_count = 0;
+    tmp.state = WX_LIST;
     tmp.started_ms = systime_get_ms();
     tmp.rx_len = 0;
     tmp.rx_all = true;
@@ -318,6 +348,18 @@ bool ysf_wiresx_list_next(void)
     tmp.dbg_len = 0;
     wx = tmp;
     return true;
+}
+
+bool ysf_wiresx_list_next(void)
+{
+    if (wx.state != WX_LIST) return false;
+    return wx_request_page((uint8_t)(wx.list_page + 1));
+}
+
+bool ysf_wiresx_list_prev(void)
+{
+    if (wx.state != WX_LIST || wx.list_page == 0) return false;
+    return wx_request_page((uint8_t)(wx.list_page - 1));
 }
 
 bool ysf_wiresx_connect(const uint8_t room_id[5])

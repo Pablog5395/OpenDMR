@@ -56,6 +56,34 @@ static last_heard_entry_t entry; // 80 bytes: not on the UI task stack
 static uint32_t own_id;
 static int first; // the entry on the top row
 
+/* Las filas que se dibujan, copiadas una vez por cuadro: el framework dibuja
+   el mismo cuadro en varias pasadas (ui.c) y la lista puede cambiar mientras
+   tanto (llega una llamada), lo que dejaba medias filas viejas y nuevas. */
+static last_heard_entry_t rows[LIST_VIEW_ROWS2];
+static int rows_count;
+static int rows_total;
+static uint32_t rows_frame;
+static bool rows_ok;
+
+static void view_rows(void)
+{
+    uint32_t frame = ui_frame();
+
+    if (rows_ok && (rows_frame == frame)) {
+        return;
+    }
+    rows_total = last_heard_count();
+    rows_count = 0;
+    for (int i = 0; i < LIST_VIEW_ROWS2; i++) {
+        if (!last_heard_get(first + i, &rows[i])) {
+            break;
+        }
+        rows_count++;
+    }
+    rows_frame = frame;
+    rows_ok = true;
+}
+
 // The selection inside the list, and on the rows
 static void clamp(int32_t *selected)
 {
@@ -191,25 +219,22 @@ static void draw_row(int row, const last_heard_entry_t *e, bool selected, uint32
 static void draw(void)
 {
     int32_t selected = *ui_state();
-    int count = last_heard_count();
     uint32_t now = ui_frame_ms();
     char position[24];
 
-    snprintf(position, sizeof(position), "%d/%d", (int)(selected + 1), count);
-    bars_draw_title(text(TEXT_LAST_HEARD), ((count > 0) ? position : NULL));
+    view_rows();
+    snprintf(position, sizeof(position), "%d/%d", (int)(selected + 1), rows_total);
+    bars_draw_title(text(TEXT_LAST_HEARD), ((rows_total > 0) ? position : NULL));
     bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_BACK));
 
-    if (count == 0) {
+    if (rows_total == 0) {
         list_view_row_t row = {.icon = ICONS_COUNT, .name = text(TEXT_LIST_EMPTY), .dimmed = true};
 
         list_view_draw_row(0, &row);
         return;
     }
-    for (int row = 0; row < LIST_VIEW_ROWS2; row++) {
-        if (!last_heard_get(first + row, &entry)) {
-            break;
-        }
-        draw_row(row, &entry, ((first + row) == selected), now);
+    for (int row = 0; row < rows_count; row++) {
+        draw_row(row, &rows[row], ((first + row) == selected), now);
     }
 }
 
