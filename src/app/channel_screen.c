@@ -479,9 +479,6 @@ static void enter(void *arg)
     int current = (settings_valid() && (settings.current_zone >= 0)) ? settings.current_zone : 0;
 
     (void)arg;
-    /* Al entrar (también al volver de otra pantalla: Wires-X, last heard...) se
-       dibuja el cuadro entero para no dejar fantasmas de la pantalla anterior. */
-    fb_invalidate();
     ysf_hash_cancel();
     green_down = false;
     red_down = false;
@@ -1223,6 +1220,20 @@ static void draw(void)
             panel.recent_when[i] = recent_when[i];
         }
         panel.recent_count = recent_found;
+    }
+
+    // The last heard callers: the TG and the timeslot are already on the screen, so only who and how long ago
+    for (int i = 0; i < CHANNEL_PANEL_RECENT; i++) {
+        last_heard_entry_t recent;
+
+        if (!last_heard_get(i, &recent)) {
+            break;
+        }
+        last_heard_format_caller(&recent, recent_name[i], sizeof(recent_name[i]));
+        last_heard_format_elapsed(&recent, now, recent_when[i], sizeof(recent_when[i]));
+        panel.recent[i] = recent_name[i];
+        panel.recent_when[i] = recent_when[i];
+        panel.recent_count++;
     }
 
     bottom.item1 = power_text();

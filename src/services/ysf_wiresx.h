@@ -53,27 +53,6 @@ typedef struct {
 
 extern volatile wx_view_t wx;
 
-/* Copia para dibujar: el gateway escribe wx desde la tarea de radio mientras la
-   pantalla se dibuja en varias pasadas (una por ventana), asi que la pantalla
-   toma esta copia una vez por cuadro y dibuja siempre lo mismo (ui.c). */
-typedef struct {
-    wx_state_t state;
-    uint8_t  room_id[WX_ROOM_ID_LEN];
-    char     room_name[WX_ROOM_NAME_LEN + 1];
-    uint8_t  list_page;
-    uint16_t list_total;
-    uint8_t  list_count;
-    wx_host_t list[WX_LIST_PER_PAGE];
-    // diagnostico de la ultima respuesta
-    uint16_t rx_frames;
-    bool     rx_direct_ok;
-    uint16_t dbg_len;
-    uint8_t  dbg_hdr[4];
-    uint8_t  dbg_28;
-} wx_snapshot_t;
-
-void ysf_wiresx_snapshot(wx_snapshot_t *out);
-
 void ysf_wiresx_init(void);
 bool ysf_wiresx_active(void);
 wx_state_t ysf_wiresx_state(void);
@@ -83,9 +62,6 @@ bool ysf_wiresx_list_request(void);
 
 /* Solicita la siguiente pagina de hosts (indice +20). */
 bool ysf_wiresx_list_next(void);
-
-/* Solicita la pagina anterior de hosts. */
-bool ysf_wiresx_list_prev(void);
 
 /* Conecta a una sala de 5 digitos. */
 bool ysf_wiresx_connect(const uint8_t room_id[5]);

@@ -1,16 +1,8 @@
 /*
- * Pantalla de YSF / WIRES-X.
- * Accesible con * en una pantalla VFO/Canal en modo YSF.
- *
- * Usa los widgets de la UI moderna (docs/ui-design.md): barra de titulo, filas
- * de lista de dos lineas y barra de teclas. Muestra la lista de salas que
- * manda el gateway (20 por pagina), permite conectarse con 1 / OK y
- * desconectarse.
- *
- * La respuesta ALL llega por radio (otra tarea) mientras el framework dibuja
- * el cuadro en varias pasadas (una por ventana): la pantalla toma una copia de
- * wx una vez por cuadro (ysf_wiresx_snapshot()) y dibuja siempre esa copia, o
- * las ventanas no coinciden y queda la pantalla anterior debajo.
+ * Pantalla extra de YSF / WIRES-X.
+ * Accesible con doble toque de * (KEYMAP_YSF_MENU) en una pantalla VFO/Canal en modo YSF.
+ * Muestra estado, lista de hosts (solo las que entran en pantalla, aprox 10) y permite
+ * conectar/desconectar. LEFT/RIGHT piden la pagina anterior/siguiente al gateway.
  */
 
 #include <stdio.h>
@@ -19,142 +11,119 @@
 #include "draw.h"
 #include "fonts.h"
 #include "text.h"
-#include "ui.h"
-#include "list_screen.h"
 #include "ysf_wiresx.h"
 #include "ysf_wiresx_screen.h"
 #include "ysf_radio.h"
 #include "systime.h"
 
-#define WX_REFRESH_MS 250
+#define STATUS_Y  64
+#define INFO2_Y   88
+#define LIST_Y    110
+#define ROW_H     22
+#define HINT_Y    248
 
-#define WX_ROWS      LIST_VIEW_ROWS2      /* filas de dos lineas visibles */
-#define CARD_Y       (WIDGET_MAIN_TOP + 10)
-#define CARD_H       104
-#define FOOTER_Y     263
+/* Cuantas filas entran en pantalla: espacio entre LIST_Y y HINT_Y, menos margen */
+#define ROWS_ON_SCREEN  ((HINT_Y - LIST_Y) / ROW_H)   /* ~6 filas */
 
-static wx_snapshot_t snap;
-static uint32_t snap_frame;
-static bool snap_ok;
-static bool send_failed;  /* el ultimo comando no se pudo mandar (PTT ocupado...) */
+/* Refresco periodico: el listado llega por radio (otra tarea) y hay que
+   repintar y comprobar timeouts aunque el usuario no pulse nada. */
+#define WX_REFRESH_MS   250
 
-/* Copia de los datos una vez por cuadro: las pasadas de dibujo del mismo
-   cuadro (ui.c) ven todas lo mismo. */
-static const wx_snapshot_t *view(void)
+static int selected = 0;          /* fila seleccionada relativa a la pantalla (0..rows-1) */
+static int scroll_offset = 0;     /* indice del primer host mostrado en pantalla */
+static bool shown = false;
+static char status_msg[48];       /* mensaje de feedback temporal (conectando, ok, error) */
+static uint32_t status_msg_ms = 0; /* tiempo del mensaje */
+
+static const char *state_text(wx_state_t s)
 {
-    uint32_t frame = ui_frame();
-
-    if (!snap_ok || (snap_frame != frame)) {
-        ysf_wiresx_snapshot(&snap);
-        snap_frame = frame;
-        snap_ok = true;
+    switch (s) {
+        case WX_IDLE:         return "Desconectado";
+        case WX_LINKED:       return "Conectado";
+        case WX_CONNECTING:   return "Conectando ...";
+        case WX_DISCONNECTING:return "Desconectando ...";
+        case WX_LIST:         return "Lista de hosts";
+        case WX_TIMEOUT:      return "Tiempo agotado";
+        case WX_REFUSED:      return "Rechazado";
+        default:              return "?";
     }
-    return &snap;
 }
 
-static int page_count(uint16_t total)
+/* Numero de filas realmente visibles en pantalla */
+static int visible_rows(void)
 {
-    int pages = ((int)total + WX_LIST_PER_PAGE - 1) / WX_LIST_PER_PAGE;
-
-    return (pages > 0) ? pages : 1;
+    int n = ROWS_ON_SCREEN;
+    if (n <= 0) n = 1;
+    if (n > WX_LIST_PER_PAGE) n = WX_LIST_PER_PAGE;
+    return n;
 }
 
-/* Nombre de la sala sin los espacios de relleno del gateway */
-static void host_name(const wx_host_t *h, char *out, size_t size)
+static void show_send_result(bool ok)
 {
-    snprintf(out, size, "%.*s", WX_ROOM_NAME_LEN, (const char *)h->name);
-    size_t n = strlen(out);
-    while ((n > 0) && (out[n - 1] == ' ')) {
-        out[--n] = '\0';
+    if (ok) {
+        snprintf(status_msg, sizeof(status_msg), "Solicitando hosts ...");
+    } else {
+        const char *why = ysf_radio_wx_block_reason();
+        snprintf(status_msg, sizeof(status_msg), "Error: %s", why ? why : "no se pudo");
     }
-    if (n == 0) {
-        snprintf(out, size, "Sala %.*s", WX_ROOM_ID_LEN, (const char *)h->id);
-    }
+    status_msg_ms = systime_get_ms();
 }
 
 static void enter(void *arg)
 {
-    int32_t *selected = ui_state();
-    wx_state_t st;
-
-    (void)arg;
-    snap_ok = false;
-    send_failed = false;
-    /* Invalida el cuadro: al entrar se dibuja entero para no dejar fantasmas
-       de la pantalla anterior debajo. */
-    fb_invalidate();
-
-    st = ysf_wiresx_state();
-    if (((st != WX_LIST) && (st != WX_LINKED) && (st != WX_CONNECTING) && (st != WX_DISCONNECTING)) ||
-        ((st == WX_LIST) && (wx.list_count == 0))) {
-        /* Pedir la lista de hosts al gateway.
-           Si falla (PTT ocupado, DTMF pendiente...), send_failed se muestra
-           en pantalla y el usuario puede reintentar entrando de nuevo o
-           pulsando 1. No se reintenta solo para no colgar el radio. */
-        send_failed = !ysf_wiresx_list_request();
+    shown = true;
+    selected = 0;
+    scroll_offset = 0;
+    /* Siempre pedimos la lista de hosts al entrar al menu, salvo que ya
+       tengamos una lista valida (WX_LIST con datos). Si quedamos en
+       TIMEOUT/REFUSED de una sesion anterior, volvemos a pedirla. */
+    wx_state_t st = ysf_wiresx_state();
+    if (st != WX_LIST || wx.list_count == 0) {
+        show_send_result(ysf_wiresx_list_request());
     }
-    if (wx.list_count == 0) {
-        *selected = 0;
-    } else if (*selected >= wx.list_count) {
-        *selected = wx.list_count - 1;
-    }
+    /* La respuesta del gateway llega de forma asincrona: refrescamos la
+       pantalla periodicamente para verla y para detectar el timeout. */
     ui_timer_start(WX_REFRESH_MS);
 }
 
 static void leave(void)
 {
-    /* Al salir, invalida: la pantalla de atras (canal/VFO) se dibuja entero
-       y no quedan fantasmas de Wires-X. */
-    fb_invalidate();
+    shown = false;
 }
 
-/* Mueve la seleccion; al pasar del ultimo (o antes del primero) cambia de
-   pagina del gateway. */
-static void move(int step)
+/* Baja la seleccion una fila; si llegamos al final de lo visible, pedimos pagina siguiente */
+static void scroll_down(void)
 {
-    int32_t *selected = ui_state();
-    int count = wx.list_count;
-
-    if (count <= 0) {
+    int rows = visible_rows();
+    int last_index = scroll_offset + rows - 1;
+    if (last_index >= wx.list_count - 1) {
+        /* ya estamos al final de esta pagina: pedir siguiente */
+        ysf_wiresx_list_next();
+        scroll_offset = 0;
+        selected = 0;
         return;
     }
-    if (step > 0) {
-        if (*selected < (count - 1)) {
-            (*selected)++;
-        } else if (((int)wx.list_page + 1) < page_count(wx.list_total) && ysf_wiresx_list_next()) {
-            *selected = 0;
-        } else {
-            *selected = 0;
-        }
+    if (selected < rows - 1) {
+        selected++;
     } else {
-        if (*selected > 0) {
-            (*selected)--;
-        } else if ((wx.list_page > 0) && ysf_wiresx_list_prev()) {
-            *selected = 0;
-        } else {
-            *selected = count - 1;
-        }
+        scroll_offset++;
+        /* selected se mantiene en la ultima fila visible */
     }
 }
 
-/* 1 / OK: conectar a la sala elegida, desconectar, o pedir la lista */
-static void action(void)
+/* Sube la seleccion una fila; si llegamos al principio, pedimos pagina anterior */
+static void scroll_up(void)
 {
-    wx_state_t st = ysf_wiresx_state();
-
-    if (st == WX_LINKED) {
-        send_failed = !ysf_wiresx_disconnect();
-    } else if ((st == WX_LIST) && (wx.list_count > 0)) {
-        int32_t *selected = ui_state();
-
-        if ((*selected >= 0) && (*selected < wx.list_count)) {
-            uint8_t room_id[WX_ROOM_ID_LEN];
-
-            memcpy(room_id, (const void *)wx.list[*selected].id, WX_ROOM_ID_LEN);
-            send_failed = !ysf_wiresx_connect(room_id);
-        }
+    if (selected > 0) {
+        selected--;
+    } else if (scroll_offset > 0) {
+        scroll_offset--;
     } else {
-        send_failed = !ysf_wiresx_list_request();
+        /* ya estamos al principio: pedir pagina anterior */
+        wx.list_page = 0;
+        ysf_wiresx_list_request();
+        scroll_offset = 0;
+        selected = 0;
     }
 }
 
@@ -162,192 +131,213 @@ static bool handle(const ui_event_t *ev)
 {
     ysf_wiresx_tick(systime_get_ms());
 
+    /* Timer de refresco: repinta (la lista pudo llegar) y lo relanza. */
     if (ev->type == UI_EVENT_TIMER) {
         ui_timer_start(WX_REFRESH_MS);
         return true;
     }
 
-    if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
-        if (ev->key == UI_KEY_DOWN) {
-            move(+1);
-            return true;
-        }
-        if (ev->key == UI_KEY_UP) {
-            move(-1);
-            return true;
-        }
+    /* Tecla derecha (Home/Back) mantenida: volver al inicio. */
+    if (ev->type == UI_EVENT_KEY_LONG && ev->key == UI_KEY_RED) {
+        ui_home();
+        return true;
     }
 
     if (ev->type == UI_EVENT_KEY_RELEASE) {
-        if (ev->long_press) {
-            return false;
-        }
-        if ((ev->key == UI_KEY_1) || (ev->key == UI_KEY_GREEN)) {
-            action();
+        /* Tecla derecha (Home/Back): volver atras. */
+        if (ev->key == UI_KEY_RED && !ev->long_press) {
+            ui_pop();
             return true;
         }
-        /* SK1 / SK2 (las laterales debajo del PTT): cambian de pagina de hosts. */
+        /* SK1 / SK2 (botones laterales): navegacion arriba / abajo */
         if (ev->key == UI_KEY_SK1) {
-            if (ysf_wiresx_list_prev()) {
-                *ui_state() = 0;
-            }
+            scroll_up();
             return true;
         }
         if (ev->key == UI_KEY_SK2) {
-            if (((int)wx.list_page + 1) < page_count(wx.list_total) && ysf_wiresx_list_next()) {
-                *ui_state() = 0;
-            }
+            scroll_down();
             return true;
         }
-        if (ev->key == UI_KEY_RIGHT) {
-            if (((int)wx.list_page + 1) < page_count(wx.list_total) && ysf_wiresx_list_next()) {
-                *ui_state() = 0;
+        /* Tecla 1 = hace lo mismo que GREEN (conectar / desconectar / pedir lista) */
+        if (ev->key == UI_KEY_1) {
+            wx_state_t st = ysf_wiresx_state();
+            bool ok = false;
+            if (st == WX_LIST && wx.list_count > 0) {
+                int real_index = scroll_offset + selected;
+                if (real_index < wx.list_count) {
+                    uint8_t room_id[WX_ROOM_ID_LEN];
+                    memcpy(room_id, wx.list[real_index].id, WX_ROOM_ID_LEN);
+                    ok = ysf_wiresx_connect(room_id);
+                    if (ok) {
+                        snprintf(status_msg, sizeof(status_msg), "Conectando ...");
+                    } else {
+                        snprintf(status_msg, sizeof(status_msg), "Error: ocupado");
+                    }
+                } else {
+                    snprintf(status_msg, sizeof(status_msg), "Error: sin sala");
+                }
+            } else if (st == WX_LINKED) {
+                ok = ysf_wiresx_disconnect();
+                if (ok) {
+                    snprintf(status_msg, sizeof(status_msg), "Desconectando ...");
+                } else {
+                    snprintf(status_msg, sizeof(status_msg), "Error: ocupado");
+                }
+            } else if (st == WX_IDLE || st == WX_TIMEOUT || st == WX_REFUSED ||
+                       (st == WX_LIST && wx.list_count == 0)) {
+                show_send_result(ysf_wiresx_list_request());
+            } else {
+                snprintf(status_msg, sizeof(status_msg), "Seleccione una sala");
             }
+            status_msg_ms = systime_get_ms();
             return true;
         }
-        if (ev->key == UI_KEY_LEFT) {
-            if (ysf_wiresx_list_prev()) {
-                *ui_state() = 0;
-            }
-            return true;
-        }
+        /* Tecla 3 = hace lo mismo que RED (volver atras) */
         if (ev->key == UI_KEY_3) {
             ui_pop();
             return true;
         }
+        if (ev->key == UI_KEY_UP) {
+            scroll_up();
+            return true;
+        }
+        if (ev->key == UI_KEY_DOWN) {
+            scroll_down();
+            return true;
+        }
+        if (ev->key == UI_KEY_RIGHT) {
+            ysf_wiresx_list_next();
+            scroll_offset = 0;
+            selected = 0;
+            return true;
+        }
+        if (ev->key == UI_KEY_LEFT) {
+            wx.list_page = 0;
+            ysf_wiresx_list_request();
+            scroll_offset = 0;
+            selected = 0;
+            return true;
+        }
     }
-
-    list_handle_back(ev); /* tecla roja: volver; mantenida: inicio */
     return false;
 }
 
-/* La etiqueta de la tecla izquierda segun el estado */
-static const char *action_label(const wx_snapshot_t *v)
+static void draw_host_row(int y, int list_index, bool sel)
 {
-    if (v->state == WX_LINKED) {
-        return "Desconectar";
+    if (list_index >= wx.list_count) return;
+    wx_host_t h;
+    memcpy(h.id, wx.list[list_index].id, sizeof(h.id));
+    memcpy(h.name, wx.list[list_index].name, sizeof(h.name));
+    memcpy(h.activity, wx.list[list_index].activity, sizeof(h.activity));
+    char id_str[16];
+    snprintf(id_str, sizeof(id_str), "%.*s", WX_ROOM_ID_LEN, (const char *)h.id);
+
+    int32_t x = WIDGET_MARGIN + (sel ? 10 : 0);
+    draw_text(x, y, id_str,
+              sel ? &font_roboto17_bold : &font_roboto17,
+              FONT_ALIGN_LEFT, sel ? THEME_COLOUR_WHITE : THEME_COLOUR_TEXT);
+
+    draw_text(WIDGET_MARGIN + 70 + (sel ? 10 : 0), y, h.name,
+              sel ? &font_roboto17_bold : &font_roboto17,
+              FONT_ALIGN_LEFT, sel ? THEME_COLOUR_WHITE : THEME_COLOUR_TEXT);
+
+    char act[8];
+    snprintf(act, sizeof(act), "act:%.*s", 3, (const char *)h.activity);
+    draw_text(FB_WIDTH - WIDGET_MARGIN - 60, y, act,
+              &font_roboto17, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_SECOND);
+
+    if (sel) {
+        draw_fill_rect(WIDGET_MARGIN, y - 2, 4, ROW_H, THEME_COLOUR_ACCENT);
     }
-    return "Conectar";
-}
-
-static void draw_rows(const wx_snapshot_t *v, int32_t selected)
-{
-    for (int row = 0; row < WX_ROWS; row++) {
-        int index = list_row_index(row, selected, v->list_count);
-        list_view_row_t data;
-        char name[WX_ROOM_NAME_LEN + 1];
-        char sub[40];
-        char act[4];
-
-        if (index < 0) {
-            break;
-        }
-        host_name(&v->list[index], name, sizeof(name));
-        memcpy(act, v->list[index].activity, 3);
-        act[3] = '\0';
-        snprintf(sub, sizeof(sub), "ID %.*s   activos %s", WX_ROOM_ID_LEN,
-                 (const char *)v->list[index].id, act);
-
-        memset(&data, 0, sizeof(data));
-        data.icon = ICONS_TALKGROUP;
-        data.name = name;
-        data.sub = sub;
-        data.selected = (index == selected);
-        list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
-    }
-}
-
-static void draw_linked(const wx_snapshot_t *v)
-{
-    char name[WX_ROOM_NAME_LEN + 1];
-    char line[32];
-    int32_t x = WIDGET_SAFE + 14;
-    int32_t width = FB_WIDTH - (2 * x);
-
-    snprintf(name, sizeof(name), "%.*s", WX_ROOM_NAME_LEN, v->room_name);
-    size_t n = strlen(name);
-    while ((n > 0) && (name[n - 1] == ' ')) {
-        name[--n] = '\0';
-    }
-    if (n == 0) {
-        snprintf(name, sizeof(name), "Sala %.*s", WX_ROOM_ID_LEN, (const char *)v->room_id);
-    }
-
-    card_draw(CARD_Y, CARD_Y + CARD_H, CARD_RADIUS, true, theme_colour(THEME_COLOUR_RX));
-    draw_text(x, CARD_Y + 12, "Conectado", &font_roboto14, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
-    draw_text_fitted(x, CARD_Y + 32, name, &font_roboto20, width, THEME_COLOUR_TEXT);
-    snprintf(line, sizeof(line), "Sala %.*s", WX_ROOM_ID_LEN, (const char *)v->room_id);
-    draw_text(x, CARD_Y + 66, line, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
 }
 
 static void draw(void)
 {
-    const wx_snapshot_t *v = view();
-    int32_t selected = *ui_state();
-    char position[24];
-    char buffer[64];
+    /* El framework llama a draw() varias veces por frame (una para calcular
+       las zonas cambiadas y luego una por cada ventana a refrescar). Cada
+       llamada debe dibujar el MISMO cuadro: nada de throttling ni de cambiar
+       estado aqui, o las ventanas se limpian y quedan en blanco. */
+    uint32_t now = ui_frame_ms();
+    wx_state_t st = ysf_wiresx_state();
+    char buffer[96];
 
-    /* Posicion en la lista (como las demas listas) */
-    position[0] = '\0';
-    if ((v->state == WX_LIST) && (v->list_count > 0)) {
-        snprintf(position, sizeof(position), "%d/%d", (int)(selected + 1), (int)v->list_count);
+    /* Barras del UI nuevo: titulo arriba (tapa la barra de estado anterior) y
+       teclas abajo (tapa la barra inferior anterior: nada queda "detras"). */
+    bars_draw_title(text(TEXT_KEY_YSF_MENU), NULL);
+
+    /* Estado actual en la linea de cabecera. */
+    header_line_draw(HEADER_LINE_Y, state_text(st), NULL);
+
+    /* Mensaje de feedback temporal (conectando, ok, error) */
+    if (status_msg[0] != '\0' && (now - status_msg_ms) < 4000U) {
+        draw_text(WIDGET_SAFE, STATUS_Y, status_msg,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    } else {
+        /* Diagnostico: por que no se puede enviar un comando WIRES-X, y cuantos
+           comandos salieron (ok) y cuantos no pudieron keyear (err). */
+        const char *why = ysf_radio_wx_block_reason();
+        if (why) {
+            snprintf(buffer, sizeof(buffer), "TX: %s", why);
+        } else {
+            snprintf(buffer, sizeof(buffer), "TX libre  ok:%u err:%u",
+                     (unsigned)ysf_wx_tx_ok, (unsigned)ysf_wx_tx_fail);
+        }
+        draw_text(WIDGET_SAFE, STATUS_Y, buffer,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+        /* Diagnostico de recepcion: tramas Data FR de respuesta que llegaron,
+           y salas parseadas de la ultima lista. */
+        if (wx.rx_frames > 0) {
+            snprintf(buffer, sizeof(buffer), "RX t:%u L:%u s:%u/%u",
+                     (unsigned)wx.rx_frames, (unsigned)wx.dbg_len,
+                     (unsigned)wx.list_count, (unsigned)wx.list_total);
+        } else if (wx.rx_direct_ok) {
+            snprintf(buffer, sizeof(buffer), "RX directo ok  salas:%u",
+                     (unsigned)wx.list_count);
+        } else {
+            snprintf(buffer, sizeof(buffer), "RX: sin respuesta");
+        }
+        draw_text(WIDGET_SAFE, INFO2_Y, buffer,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     }
-    bars_draw_title(text(TEXT_KEY_YSF_MENU), (position[0] != '\0') ? position : NULL);
-    bars_draw_keys(action_label(v), text(TEXT_UI_BACK));
 
-    switch (v->state) {
-        case WX_LINKED:
-            draw_linked(v);
-            break;
-
-        case WX_LIST:
-            if (v->list_count > 0) {
-                draw_rows(v, selected);
-                snprintf(buffer, sizeof(buffer), "Pag. %u/%u   %u salas",
-                         (unsigned)(v->list_page + 1), (unsigned)page_count(v->list_total),
-                         (unsigned)v->list_total);
-                draw_text(WIDGET_SAFE, FOOTER_Y, buffer, &font_roboto14, FONT_ALIGN_LEFT,
-                          THEME_COLOUR_TEXT_SECOND);
-            } else if (v->rx_direct_ok || (v->rx_frames > 0)) {
-                snprintf(buffer, sizeof(buffer), "t:%u L:%u s:%u/%u", (unsigned)v->rx_frames,
-                         (unsigned)v->dbg_len, (unsigned)v->list_count, (unsigned)v->list_total);
-                list_view_draw_text(text(TEXT_LIST_EMPTY), buffer, THEME_COLOUR_TEXT_LABEL);
-            } else {
-                list_view_draw_text("Cargando lista ...", (send_failed ? "No se pudo enviar" : NULL),
-                                    THEME_COLOUR_TEXT_LABEL);
-            }
-            break;
-
-        case WX_CONNECTING:
-            list_view_draw_text("Conectando ...", NULL, THEME_COLOUR_TEXT_LABEL);
-            break;
-
-        case WX_DISCONNECTING:
-            list_view_draw_text("Desconectando ...", NULL, THEME_COLOUR_TEXT_LABEL);
-            break;
-
-        case WX_TIMEOUT:
-            if (v->rx_frames > 0) {
-                snprintf(buffer, sizeof(buffer), "t:%u L:%u s:%u/%u", (unsigned)v->rx_frames,
-                         (unsigned)v->dbg_len, (unsigned)v->list_count, (unsigned)v->list_total);
-            } else {
-                snprintf(buffer, sizeof(buffer), "h:%02X%02X%02X%02X b28:%02X",
-                         (unsigned)v->dbg_hdr[0], (unsigned)v->dbg_hdr[1], (unsigned)v->dbg_hdr[2],
-                         (unsigned)v->dbg_hdr[3], (unsigned)v->dbg_28);
-            }
-            list_view_draw_text("Sin respuesta", buffer, THEME_COLOUR_TEXT_LABEL);
-            break;
-
-        case WX_REFUSED:
-            list_view_draw_text("Sala no disponible", "1 = reintentar", THEME_COLOUR_TEXT_LABEL);
-            break;
-
-        case WX_IDLE:
-        default:
-            list_view_draw_text("Desconectado", (send_failed ? "No se pudo enviar" : "1 = pedir lista"),
-                                THEME_COLOUR_TEXT_LABEL);
-            break;
+    if (st == WX_LINKED) {
+        snprintf(buffer, sizeof(buffer), "Sala: %.*s", WX_ROOM_ID_LEN, (const char *)wx.room_id);
+        draw_text(WIDGET_SAFE, STATUS_Y, buffer,
+                  &font_roboto17_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
+        snprintf(buffer, sizeof(buffer), "Nombre: %s", wx.room_name);
+        draw_text(WIDGET_SAFE, INFO2_Y, buffer,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     }
+
+    if (st == WX_LIST) {
+        int rows = visible_rows();
+        int y = LIST_Y;
+        for (int i = 0; i < rows; i++, y += ROW_H) {
+            int list_index = scroll_offset + i;
+            bool sel = (i == selected);
+            draw_host_row(y, list_index, sel);
+        }
+        snprintf(buffer, sizeof(buffer), "Pagina %u   salas: %u   1=conectar",
+                 wx.list_page + 1, wx.list_total);
+        draw_text(WIDGET_SAFE, HINT_Y, buffer,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    } else if (st == WX_TIMEOUT || st == WX_REFUSED) {
+        draw_text(WIDGET_SAFE, LIST_Y, "Reintenta con 1",
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+        /* Diagnostico: marcador (deberia ser 5D 46 5F 26) y byte 28 (0D) */
+        snprintf(buffer, sizeof(buffer), "h:%02X%02X%02X%02X b28:%02X",
+                 (unsigned)wx.dbg_hdr[0], (unsigned)wx.dbg_hdr[1],
+                 (unsigned)wx.dbg_hdr[2], (unsigned)wx.dbg_hdr[3],
+                 (unsigned)wx.dbg_28);
+        draw_text(WIDGET_SAFE, LIST_Y + ROW_H, buffer,
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    } else if (st == WX_IDLE || st == WX_CONNECTING || st == WX_DISCONNECTING) {
+        draw_text(WIDGET_SAFE, LIST_Y, "Esperando respuesta del gateway...",
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    }
+
+    /* Barra inferior: la tecla derecha (Home/Back) vuelve. */
+    bars_draw_keys(NULL, text(TEXT_UI_BACK));
 }
 
 const ui_screen_t ysf_wiresx_screen = {
