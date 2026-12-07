@@ -5,6 +5,12 @@ Suggestions are welcome in the [issues](https://github.com/va3bpf/OpenDMR/issues
 
 中文：[roadmap.md](roadmap.md)
 
+## Done
+
+- APRS: beacons go out on the APRS configuration's Tx frequency (OpenGD77's "Transmit frequency", "Frec TX" in the
+  CPS), also from a DMR channel with an APRS configuration, back to the channel afterwards
+  ([#35](https://github.com/va3bpf/OpenDMR/pull/35))
+
 ## Next
 
 **APRS** (the beacon frequency, APRS over DMR and satellite APRS are done in 0.6.0)
@@ -59,6 +65,11 @@ Suggestions are welcome in the [issues](https://github.com/va3bpf/OpenDMR/issues
 - Playing VW (full rate IMBE): the IMBE decoder is in the P25 overlay, needed next to the AMBE one
 - YSF channels in the CPS (mode, DG-ID); YSF calls in Last heard
 - Over the air tests with Yaesu radios; GPS (DT1/DT2), Wires-X
+
+**D-STAR** (simplex voice receive and transmit done, works with an MMDVM hotspot, see [dstar/README.md](../dstar/README.md))
+
+- More than one repeater (one for all channels now)
+- D-STAR calls in Last heard; GPS / D-PRS; over the air tests with ICOM radios
 
 **DMR in software** (simplex receive and transmit moved to software in 0.7.0: fewer bit errors on weak signals)
 

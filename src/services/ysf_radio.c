@@ -61,6 +61,7 @@
 #include "ysf_radio.h"
 #include "ysf_wiresx.h"
 #include "ui.h"
+#include "last_heard.h"
 #include "voice_play.h"
 #include "afrx.h"
 
@@ -106,8 +107,22 @@ static volatile bool heard;
 
 /* ---- the call ---- */
 
+static struct { // what the last heard list has of this call (nxdn_radio.c: the same)
+    char src[11];
+    char dst[11];
+} listed;
+
 static void call_publish(void)
 {
+    if (!call.active) {
+        listed.src[0] = '\0'; // a new call of the same caller: to the top again
+    } else if (call.src[0] && (strcmp(call.src, listed.src) || strcmp(call.dst, listed.dst))) {
+        // "**********": all (a group call, CQ), as transmitted here
+        last_heard_add_callsign(LAST_HEARD_TS_YSF, call.src, (strspn(call.dst, "*") == 10) ? "ALL" : call.dst);
+        memcpy(listed.src, call.src, sizeof(listed.src));
+        memcpy(listed.dst, call.dst, sizeof(listed.dst));
+    }
+
     ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_SIGNAL};
 
     ui_post(&ev);
@@ -396,7 +411,7 @@ static void transmit(void)
         nf = 0;
         uint8_t dch[10];
         f.fn = (uint8_t)fn;
-        ysf_vd2_dch(fn, dst, src, NULL, dch);
+        ysf_vd2_dch(fn, dst, src, YSF_RADIO_ID, dch);
         ysf_tx_vd2(&f, dch, (const uint8_t(*)[9])tx_ambe, tx_dibits);
         tx_put_frame(tx_dibits);
         if (ysf_tx_stats[1] < 3) {
@@ -496,13 +511,23 @@ static void dtmf_data(void)
     int fn = 0;
     uint8_t dch[10];
     static const uint8_t silence[5][9] = {{0}};
+    for (int lead_frame = 0; lead_frame < DTMF_LEAD_FRAMES; lead_frame++) {
+        f.fn = (uint8_t)fn;
+        ysf_vd2_dch(fn, dst, src, YSF_RADIO_ID, dch);
+        ysf_tx_vd2(&f, dch, silence, tx_dibits);
+        dtmf_put_frame(tx_dibits);
+        if (dtmf_abort) {
+            goto done;
+        }
+        fn = (fn >= 6) ? 0 : fn + 1;
+    }
     for (uint8_t i = 0; i < length; i++) {
         if (dtmf_abort) {
             goto done;
         }
         for (int repeat = 0; repeat < DTMF_FRAMES_PER_DIGIT; repeat++) {
             f.fn = (uint8_t)fn;
-            ysf_vd2_dch(fn, dst, src, NULL, dch);
+            ysf_vd2_dch(fn, dst, src, YSF_RADIO_ID, dch);
             ysf_tx_vd2_dtmf(&f, dch, dtmf_seq[i], tx_dibits);
             dtmf_put_frame(tx_dibits);
             if (dtmf_abort) {
@@ -513,7 +538,7 @@ static void dtmf_data(void)
         // Without a gap the decoder keeps the key pressed and ignores the following digits.
         for (int gap = 0; (i + 1 < length) && (gap < DTMF_GAP_FRAMES); gap++) {
             f.fn = (uint8_t)fn;
-            ysf_vd2_dch(fn, dst, src, NULL, dch);
+            ysf_vd2_dch(fn, dst, src, YSF_RADIO_ID, dch);
             ysf_tx_vd2(&f, dch, silence, tx_dibits);
             dtmf_put_frame(tx_dibits);
             if (dtmf_abort) {
@@ -756,6 +781,7 @@ void ysf_radio_stop(void)
         return;
     }
     afrx_stop();
+    dtmf_pending = false; // asked, not sent: dropped
     call.active = false;
     call_publish();
 }

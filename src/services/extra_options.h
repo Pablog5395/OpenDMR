@@ -37,8 +37,12 @@
 // bit 1: the receive log (rx_log.h, a test firmware: 0.4.1-debug): set on radios that ran it, so not reused
 #define EXTRA_OPTION_HIDE_RECENT_CALLERS (1UL << 2) // the channel screen's last two callers (off: shown)
 #define EXTRA_OPTION_AUTO_TIMEZONE       (1UL << 3)
-#define EXTRA_OPTION_HIDE_FREQUENCY      (1UL << 4) // the channel screen's RX / TX frequencies (off: shown)
-#define EXTRA_OPTION_HIDE_FREQUENCY_DW   (1UL << 5) // hide frequencies only in dual watch
+#define EXTRA_OPTION_HIDE_FREQUENCY      (1UL << 4) // channels' RX / TX frequencies hidden everywhere (off: shown)
+// bit 5: P25 trunk following on RX-only P25 channels (develop only, never released): now a channel's own setting
+// (codeplug_channel_p25_trunk()); radios that ran it may have it set, so not reused
+#define EXTRA_OPTION_HIDE_FREQUENCY_DW   (1UL << 6) // hidden in dual watch only (bit 4 clear; #252)
+#define EXTRA_OPTION_NO_P25_ID_LOOKUP    (1UL << 7) // P25 callers shown by their ID only, not looked up in the DMR IDs
+                                                    // and contacts (#126; off: looked up, amateur P25 uses DMR IDs)
 
 // APRS "Send via": bits 1..2 of the same block, a 2 bit value (0: AFSK, 1: DMR, 2: both)
 #define APRS_VIA_AFSK 0u

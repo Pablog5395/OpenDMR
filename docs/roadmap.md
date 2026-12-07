@@ -5,6 +5,11 @@ OpenDMR 是业余时间做的项目，下面只是打算做的事和大致先后
 
 English: [roadmap.en.md](roadmap.en.md)
 
+## 已完成
+
+- APRS：信标在 APRS 配置的发射频率上发（OpenGD77 的 "Transmit frequency"，CPS 里的「Frec TX」），DMR 信道选了
+  APRS 配置也能发信标，发完回到原来的信道（[#35](https://github.com/va3bpf/OpenDMR/pull/35)）
+
 ## 近期
 
 **APRS**（信标频率、APRS 走 DMR、卫星 APRS 已在 0.6.0 完成）
@@ -56,6 +61,11 @@ English: [roadmap.en.md](roadmap.en.md)
 - VW（全速率 IMBE）放音：IMBE 解码器在 P25 的 overlay 里，要和 AMBE 同时可用
 - CPS 支持 YSF 信道（模式、DG-ID）；最近通话里记录 YSF 呼叫
 - 和八重洲电台空中互通实测；GPS（DT1/DT2）、Wires-X
+
+**D-STAR**（直通语音收发已完成，和 MMDVM 热点互通，见 [dstar/README.md](../dstar/README.md)）
+
+- 多个中继（现在全局一个）
+- 最近通话里记录 D-STAR 呼叫；GPS / D-PRS；和 ICOM 电台空中互通实测
 
 **DMR 软件收发**（直通模式的收发已在 0.7.0 改成软件，弱信号下误码更少）
 

@@ -249,6 +249,13 @@ static void put_header(const char *call)
     put_char(0xF0, true);
 }
 
+// The CPS's APRS beacon frequency ("Frec TX"), 10 Hz units like a channel; 0: the channel's
+static uint32_t config_frequency(const codeplug_aprs_config_t *c)
+{
+    return (uint32_t)c->beacon_freq[0] | ((uint32_t)c->beacon_freq[1] << 8) |
+           ((uint32_t)c->beacon_freq[2] << 16) | ((uint32_t)c->beacon_freq[3] << 24);
+}
+
 // The QSY information ("Transmit QSY", flags bit 2; APRS spec aprs.org/info/freqspec.txt, as OpenGD77 sends it):
 // the voice frequency of the channel the station is on, so that others can call it there: "FFF.FFFMHz Tnnn +ooo"
 // first in the comment. Tnnn: the channel's Tx tone (CTCSS in whole Hz, Dnnn: DCS, Toff: none), lower case on a
@@ -649,6 +656,28 @@ static void notice(text_id_t line2, ui_notice_kind_t kind, uint32_t ms)
 
 // aprsBeaconingSendBeacon(): true when the frame went to the radio task. forced: SK1 + 3 (or the menu item): it sends
 // in any mode but OFF, not only in Manual / PTT, and the caller gives the error tone (once)
+// A call being received on a DMR or P25 channel: the beacon waits (going to FM for it would cut the call)
+static bool digital_call_active(void)
+{
+    codeplug_channel_t channel;
+    dmr_call_t call;
+    p25_call_t p25;
+
+    if (!radio_get_channel(&channel) || (channel.mode == CODEPLUG_MODE_FM)) {
+        return false;
+    }
+    if (radio_is_receiving()) {
+        return true;
+    }
+    if (channel.mode == CODEPLUG_MODE_DMR) {
+        return dmr_call(&call);
+    }
+    if (channel.mode == CODEPLUG_MODE_P25) {
+        return p25_radio_call(&p25) && p25.active;
+    }
+    return false;
+}
+
 static bool send_beacon(bool forced)
 {
     bool manual = forced || (aprs.s.mode == MODE_PTT) || (aprs.s.mode == MODE_MANUAL);
@@ -738,6 +767,7 @@ static bool send_beacon(bool forced)
         aprs.previous = aprs.current;
         notice(TEXT_NOTICE_SENDING, UI_NOTICE_TX, NOTICE_SENDING_MS); // auto beacons: only when sent
     }
+
     return true;
 }
 

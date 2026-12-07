@@ -91,7 +91,8 @@ static bool fsm_on_dmr_channel(void)
 }
 
 // Someone on the channel: a beacon or a burst waits for it to be free. On the beacon's own frequency the noise only
-// (radio_aprs.c); on a DMR channel a call heard or followed by the engine; else the squelch
+// (radio_aprs.c); on a DMR channel a call heard or followed by the engine; else the squelch (held open: the noise,
+// rx_carrier_busy())
 static bool fsm_channel_busy(void)
 {
     if (aprs_tuned_away()) {
@@ -100,7 +101,7 @@ static bool fsm_channel_busy(void)
     if (rs.dmr_running) {
         return rs.audio_needs_amp || dmr_channel_busy();
     }
-    return rs.has_carrier || rs.speaker_open;
+    return rx_carrier_busy();
 }
 
 // How long a beacon or a burst waits for a free channel
@@ -296,7 +297,7 @@ static void fsm_pass(void)
       transmit_work(): the tones, the VOX, the signal, the receive end beep, the power saving), the results.
    Scanning a digital channel it wakes every SCAN_SAMPLE_MS (5 ms) to read the signal, a DMR burst being on the air
    only 27.5 ms of every 60; step 3 still runs every 25 ms only. */
-static void RAM_CODE radio_task(void *arg)
+static void radio_task(void *arg)
 {
     TickType_t last_full_pass = 0;
 
@@ -379,9 +380,37 @@ void radio_set_channel(const codeplug_channel_t *new_channel)
         rs.p25_follow_pending = false;
     }
     taskEXIT_CRITICAL();
+    if (rs.monitor && (!valid || (new_channel->rx_freq != rs.monitor_freq) || (new_channel->mode != rs.monitor_mode))) {
+        radio_monitor(NULL);
+    }
     if (rs.has_new_channel) {
         radio_wake();
     }
+}
+
+void radio_monitor(const codeplug_channel_t *channel)
+{
+    bool on = (channel != NULL) && codeplug_mode_is_analog(channel->mode);
+
+    if (on) {
+        rs.monitor_freq = channel->rx_freq;
+        rs.monitor_mode = channel->mode;
+    }
+    if (on != rs.monitor) {
+        rs.monitor = on;
+        post_signal(); // the status bar's mark
+    }
+}
+
+bool radio_monitoring(void)
+{
+    return rs.monitor;
+}
+
+bool radio_monitoring_channel(const codeplug_channel_t *channel)
+{
+    return rs.monitor && (channel != NULL) && (channel->rx_freq == rs.monitor_freq) &&
+           (channel->mode == rs.monitor_mode);
 }
 
 // The PTT's level, recorded: the machine decides
@@ -389,6 +418,7 @@ void radio_transmit(bool on)
 {
     if (on) {
         rs.tx_without_tones = false;
+        radio_monitor(NULL);
     }
     rs.ptt_down = on;
     radio_wake();
@@ -396,6 +426,7 @@ void radio_transmit(bool on)
 
 void radio_transmit_plain(void)
 {
+    radio_monitor(NULL);
     rs.tx_without_tones = true;
     rs.ptt_down = true;
     radio_wake();

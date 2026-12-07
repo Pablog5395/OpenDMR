@@ -38,6 +38,7 @@
 #include "flash.h"
 #include "framebuffer.h"
 #include "font_cjk.h"
+#include "util.h"
 
 #define DIRECTORY_MAGIC "DM32FDIR"
 #define FILE_MAGIC      "DM32FNT1"
@@ -47,7 +48,8 @@
 #define NAME_SIZE       8
 #define RECORD_SIZE     8
 #define SIZE_OVER_ASCENT 2 // a built-in font's pixel size, about: its ascent + this (32 px bold: 30, 24 px: 23)
-#define CACHE_SIZE      16
+#define CACHE_SIZE      128 // glyphs looked up (16 bytes each): a menu page has 40 - 60 Han characters, each found by a
+                            // binary search in the SPI flash (about 12 reads) on a miss, once per window drawn
 
 typedef struct {
     uint32_t codes; // flash addresses
@@ -177,9 +179,12 @@ static bool read_directory(void)
     return (state == PRESENT);
 }
 
+static void bitmap_cache_clear(void);
+
 void font_cjk_reload(void)
 {
     state = NOT_READ;
+    bitmap_cache_clear(); // the files may have moved
 }
 
 bool font_cjk_has(const char *name)
@@ -304,63 +309,154 @@ bool font_cjk_get_glyph(uint32_t code, uint8_t ascent, font_cjk_glyph_t *glyph)
     return false;
 }
 
-// The bitmap, read from the flash 32 bytes at a time
+#define GLYPH_ROW_MAX 64 // the widest Han glyph drawn (48 px font files and under)
+
+// The bitmap, read from the flash 128 bytes at a time (a 17 px glyph is about 100 - 150 bytes: one or two reads), or
+// from the cache of the last glyphs drawn: a screen draws the same text again for each window and each frame, and a
+// read of the SPI flash while transmitting is heard as a click on FM (framebuffer.c)
+#define BITMAP_CACHE_SLOTS 8
+#define BITMAP_CACHE_BYTES 160 // a larger glyph is always read
+
 typedef struct {
-    uint8_t buffer[32];
+    uint32_t address; // of the bitmap in the flash
+    uint32_t used;    // when it was last drawn (bitmap_clock): the oldest is taken for the next glyph
+    uint16_t length;  // 0: empty
+    uint8_t data[BITMAP_CACHE_BYTES];
+} bitmap_slot_t;
+
+static bitmap_slot_t bitmap_cache[BITMAP_CACHE_SLOTS];
+static uint32_t bitmap_clock;
+
+static void bitmap_cache_clear(void)
+{
+    for (int32_t i = 0; i < BITMAP_CACHE_SLOTS; i++) {
+        bitmap_cache[i].length = 0;
+    }
+}
+
+typedef struct {
+    uint8_t buffer[128];
     uint32_t address;
     uint32_t position;
+    const bitmap_slot_t *hit; // the glyph from the cache
+    bitmap_slot_t *fill;      // else the slot it is copied into as it is read
+    uint32_t taken;           // bytes read so far
 } bitmap_reader_t;
+
+static void reader_open(bitmap_reader_t *reader, uint32_t address)
+{
+    bitmap_slot_t *oldest = &bitmap_cache[0];
+
+    reader->address = address;
+    reader->position = sizeof(reader->buffer);
+    reader->hit = NULL;
+    reader->taken = 0;
+    bitmap_clock++;
+    for (int32_t i = 0; i < BITMAP_CACHE_SLOTS; i++) {
+        bitmap_slot_t *slot = &bitmap_cache[i];
+
+        if ((slot->length != 0) && (slot->address == address)) {
+            slot->used = bitmap_clock;
+            reader->hit = slot;
+            reader->fill = NULL;
+            return;
+        }
+        if ((bitmap_clock - slot->used) > (bitmap_clock - oldest->used)) {
+            oldest = slot;
+        }
+    }
+    oldest->length = 0;
+    reader->fill = oldest;
+}
 
 static uint8_t next_byte(bitmap_reader_t *reader)
 {
+    uint32_t at = reader->taken++;
+
+    if (reader->hit) {
+        return (at < reader->hit->length) ? reader->hit->data[at] : 0;
+    }
     if (reader->position >= sizeof(reader->buffer)) {
         flash_read_raw(reader->address, reader->buffer, sizeof(reader->buffer));
         reader->address += sizeof(reader->buffer);
         reader->position = 0;
     }
-    return reader->buffer[reader->position++];
+    uint8_t byte = reader->buffer[reader->position++];
+
+    if (at < BITMAP_CACHE_BYTES) {
+        reader->fill->data[at] = byte;
+    }
+    return byte;
+}
+
+// The whole glyph was read: kept when it fits
+static void reader_close(bitmap_reader_t *reader, uint32_t address, bool whole)
+{
+    if (reader->fill && whole && (reader->taken <= BITMAP_CACHE_BYTES)) {
+        reader->fill->address = address;
+        reader->fill->length = (uint16_t)reader->taken;
+        reader->fill->used = bitmap_clock;
+    }
 }
 
 void font_cjk_draw_glyph(int32_t x, int32_t baseline, const font_cjk_glyph_t *glyph, uint16_t colour)
 {
-    bitmap_reader_t reader = {.address = glyph->bitmap, .position = sizeof(reader.buffer)};
-    int32_t total = glyph->width * glyph->height;
-    int32_t pixel = 0;
+    bitmap_reader_t reader;
     int32_t x0 = x + glyph->x_offset;
-    int32_t y0 = baseline + glyph->top;
+    int32_t y = baseline + glyph->top;
+    int32_t top = fb_window_top();
+    int32_t bottom = fb_window_bottom();
+    int32_t width = MIN((int32_t)glyph->width, GLYPH_ROW_MAX);
+    uint8_t row[(GLYPH_ROW_MAX + 1) / 2]; // a row's levels, 2 a byte (fb_draw_levels())
+    int32_t gx = 0;
+    int32_t left = glyph->width * glyph->height; // pixels still to come
+    uint8_t token = 0;
+    int32_t run = 0;   // pixels left in the token's run
+    bool own = false;  // the run's pixels have their own levels (2 a byte), else all empty or all full
+    uint8_t packed = 0;
+    bool second = false;
 
-    while (pixel < total) {
-        uint8_t token = next_byte(&reader);
+    reader_open(&reader, glyph->bitmap);
+    memset(row, 0, sizeof(row));
+    fb_set_solid_levels(false); // Han glyphs always anti-aliased (font.c sets it again for the next character)
+    while (left > 0) {
+        uint8_t level;
 
-        if (token & 0x80) {
-            // pixels with their own levels, 2 a byte
-            int32_t n = (token & 0x7F) + 1;
-            uint8_t packed = 0;
-
-            for (int32_t i = 0; (i < n) && (pixel < total); i++, pixel++) {
-                uint8_t level;
-
-                if ((i & 1) == 0) {
-                    packed = next_byte(&reader);
-                    level = packed >> 4;
-                } else {
-                    level = packed & 0x0F;
-                }
-                fb_draw_level(x0 + (pixel % glyph->width), y0 + (pixel / glyph->width), colour, level);
-            }
-        } else {
-            // a run of empty or full pixels
-            int32_t n = (token & 0x3F) + 1;
-
-            if (token & 0x40) {
-                for (int32_t i = 0; (i < n) && (pixel < total); i++, pixel++) {
-                    fb_draw_level(x0 + (pixel % glyph->width), y0 + (pixel / glyph->width), colour, 15);
-                }
+        if (run == 0) {
+            token = next_byte(&reader);
+            own = (token & 0x80) != 0;
+            run = own ? ((token & 0x7F) + 1) : ((token & 0x3F) + 1);
+            second = false;
+        }
+        if (own) {
+            if (!second) {
+                packed = next_byte(&reader);
+                level = packed >> 4;
             } else {
-                pixel += n;
+                level = packed & 0x0F;
+            }
+            second = !second;
+        } else {
+            level = (token & 0x40) ? 15 : 0;
+        }
+        run--;
+        left--;
+        if ((gx < width) && (level != 0)) {
+            row[gx >> 1] |= (gx & 1) ? level : (uint8_t)(level << 4);
+        }
+        if (++gx == glyph->width) { // the row done: drawn when in the window
+            if ((y >= top) && (y < bottom)) {
+                fb_draw_levels(x0, y, row, width, 1, colour);
+            }
+            memset(row, 0, sizeof(row));
+            gx = 0;
+            y++;
+            if (y >= bottom) {
+                break; // the rows under the window: not needed
             }
         }
     }
+    reader_close(&reader, glyph->bitmap, left == 0);
 }
 
 uint16_t font_cjk_gb2312_to_unicode(uint8_t high, uint8_t low)

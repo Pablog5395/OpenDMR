@@ -174,6 +174,7 @@ static void auto_timezone_change(int direction, uint8_t modifiers)
 static const ui_custom_t auto_timezone = {
     .format = auto_timezone_format,
     .change = auto_timezone_change,
+    .is_bool = true,
 };
 
 static void time_shown_format(char *buffer, size_t size)
@@ -231,6 +232,25 @@ static void caller_place_change(int direction, uint8_t modifiers)
 static const ui_custom_t caller_place = {
     .format = caller_place_format,
     .change = caller_place_change,
+    .is_bool = true,
+};
+
+// P25 callers looked up in the DMR IDs and contacts, or shown by their ID (extra_options.h, #126)
+static void p25_lookup_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_NO_P25_ID_LOOKUP) ? TEXT_OFF : TEXT_ON));
+}
+
+static void p25_lookup_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_NO_P25_ID_LOOKUP, direction < 0);
+}
+
+static const ui_custom_t p25_lookup = {
+    .format = p25_lookup_format,
+    .change = p25_lookup_change,
+    .is_bool = true,
 };
 
 static void recent_callers_format(char *buffer, size_t size)
@@ -247,6 +267,7 @@ static void recent_callers_change(int direction, uint8_t modifiers)
 static const ui_custom_t recent_callers = {
     .format = recent_callers_format,
     .change = recent_callers_change,
+    .is_bool = true,
 };
 
 // Channels with only their name (and zone, talk group...), without the RX / TX frequencies: Off, in Dual Watch only
@@ -299,6 +320,7 @@ static const ui_item_t display_options_items[] = {
     {TEXT_TIMEZONE, ICONS_COUNT, UI_ITEM_CUSTOM, &timezone, NULL},
     {TEXT_TIME, ICONS_COUNT, UI_ITEM_CUSTOM, &time_shown, NULL},
     {TEXT_CALLER_PLACE, ICONS_COUNT, UI_ITEM_CUSTOM, &caller_place, NULL},
+    {TEXT_P25_ID_LOOKUP, ICONS_COUNT, UI_ITEM_CUSTOM, &p25_lookup, NULL},
     {TEXT_SHOW_RECENT_CALLERS, ICONS_COUNT, UI_ITEM_CUSTOM, &recent_callers, NULL},
     {TEXT_HIDE_FREQUENCY, ICONS_COUNT, UI_ITEM_CUSTOM, &hide_frequency, NULL},
     {TEXT_THEME, ICONS_COUNT, UI_ITEM_CUSTOM, &theme_item, NULL},
