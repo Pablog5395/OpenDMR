@@ -218,23 +218,6 @@ bool text_entry_handle(text_entry_t *entry, const ui_event_t *ev)
     if (key >= 0) {
         if (ev->type == UI_EVENT_KEY_PRESS) {
             tap(entry, key);
-            return true;
-        }
-        // A digit key held writes that digit (so numbers can be typed without
-        // tapping through the letters of the multi-tap map). The press already
-        // put the first letter of the key: take it out, the digit replaces it.
-        if ((ev->type == UI_EVENT_KEY_LONG) && (key <= 9)) {
-            if (entry->tap_key == key) {
-                remove_char(entry);
-                entry->tap_key = -1;
-            } else {
-                text_entry_commit(entry);
-            }
-            insert_char(entry, (char)('0' + key));
-            if (entry->pos < (int)strlen(entry->text)) {
-                entry->pos++;
-            }
-            return true;
         }
         return true;
     }
