@@ -235,6 +235,9 @@ static void draw(void)
     if (now - last_redraw_ms < 100) return;  /* evita parpadeo */
     last_redraw_ms = now;
 
+    /* Limpia el fondo para evitar pantalla negra al entrar al menu */
+    draw_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, THEME_COLOUR_BACKGROUND);
+
     wx_state_t st = ysf_wiresx_state();
 
     draw_text(WIDGET_MARGIN, TITLE_Y, text(TEXT_KEY_YSF_MENU),
