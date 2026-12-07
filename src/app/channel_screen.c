@@ -50,6 +50,7 @@
 #include "codeplug.h"
 #include "battery.h"
 #include "datetime.h"
+#include "theme.h"
 #include "channel_screen.h"
 #include "tones.h"
 #include "menus.h"
@@ -481,6 +482,7 @@ static void enter(void *arg)
     (void)arg;
     /* Al entrar (también al volver de otra pantalla: Wires-X, last heard...) se
        dibuja el cuadro entero para no dejar fantasmas de la pantalla anterior. */
+    fb_clear(theme_colour(THEME_COLOUR_BACKGROUND));
     fb_invalidate();
     ysf_hash_cancel();
     green_down = false;
