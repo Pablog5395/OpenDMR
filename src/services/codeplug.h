@@ -44,7 +44,7 @@
 // The codeplug knows FM (0) and DMR (1). AM, USB and LSB (receive only) are stored as an analog channel (0, what the
 // CPS shows) with the mode in the byte the OpenGD77 format leaves unused (opendmr_mode: 0xA1 AM, 0xA2 USB, 0xA3 LSB,
 // anything else FM); P25 as a digital one (1: the CPS shows DMR) with opendmr_mode 0xA4, NXDN (NXDN48, receive only)
-// the same with 0xA5
+// the same with 0xA5, M17 with 0xA6, YSF (System Fusion, V/D mode 2) with 0xA7
 typedef enum {
     CODEPLUG_MODE_FM = 0,
     CODEPLUG_MODE_DMR = 1,
@@ -53,15 +53,20 @@ typedef enum {
     CODEPLUG_MODE_LSB = 4,
     CODEPLUG_MODE_P25 = 5,
     CODEPLUG_MODE_NXDN = 6,
+    CODEPLUG_MODE_M17 = 7,
+    CODEPLUG_MODE_YSF = 8,
+    CODEPLUG_MODE_DSTAR = 9,
     CODEPLUG_MODES
 } codeplug_mode_t;
 
 static inline bool codeplug_mode_is_analog(uint8_t mode)
 {
-    return (mode != CODEPLUG_MODE_DMR) && (mode != CODEPLUG_MODE_P25) && (mode != CODEPLUG_MODE_NXDN);
+    return (mode != CODEPLUG_MODE_DMR) && (mode != CODEPLUG_MODE_P25) && (mode != CODEPLUG_MODE_NXDN) &&
+           (mode != CODEPLUG_MODE_M17) && (mode != CODEPLUG_MODE_YSF) && (mode != CODEPLUG_MODE_DSTAR);
 }
 
-// DMR, P25 and NXDN: the FD6818 set up as for DMR (the HR_C7000 demodulates 4FSK; NXDN: it records the discriminator)
+// DMR, P25, NXDN, M17, YSF and D-STAR: the FD6818 set up as for DMR (the HR_C7000 demodulates 4FSK; the software
+// receivers: it records the discriminator)
 static inline bool codeplug_mode_is_digital(uint8_t mode)
 {
     return !codeplug_mode_is_analog(mode);
@@ -76,11 +81,13 @@ static inline bool codeplug_mode_is_ssb(uint8_t mode)
 static inline bool codeplug_mode_can_transmit(uint8_t mode)
 {
     return (mode == CODEPLUG_MODE_FM) || (mode == CODEPLUG_MODE_DMR) || (mode == CODEPLUG_MODE_P25) ||
-           (mode == CODEPLUG_MODE_NXDN);
+           (mode == CODEPLUG_MODE_NXDN) || (mode == CODEPLUG_MODE_M17) || (mode == CODEPLUG_MODE_YSF) ||
+           (mode == CODEPLUG_MODE_DSTAR);
 }
 
-const char *codeplug_mode_name(uint8_t mode);  // "FM", "DMR", "AM", "USB", "LSB", "P25", "NXDN"
-uint8_t codeplug_mode_step(uint8_t mode, int direction); // the mode key's order: FM, AM, USB, LSB, DMR, P25, NXDN
+const char *codeplug_mode_name(uint8_t mode); // "FM", "DMR", "AM", "USB", "LSB", "P25", "NXDN", "M17", "YSF", "D-STAR"
+// the mode key's order: FM, AM, USB, LSB, DMR, P25, NXDN, M17, YSF, D-STAR
+uint8_t codeplug_mode_step(uint8_t mode, int direction);
 
 // A channel as stored (56 bytes), then two values worked out when it is read
 typedef struct {
@@ -124,12 +131,42 @@ typedef struct {
 #define CODEPLUG_P25_NAC_DEFAULT 0x293 // the P25 default
 #define CODEPLUG_P25_NAC_RX_ANY  0xF7E // receive: any NAC (0xF7F too, the repeater's)
 #define CODEPLUG_P25_NAC_MAX     0xFFF
+// A P25 trunked system's control channel (channel details, P25 trunking): trunk following takes its grants
+// (p25_radio.c), it never transmits. flag3 (byte 50), used by nothing else; the CPS keeps it
+#define CODEPLUG_FLAG3_P25_TRUNK 0x01
+#define CODEPLUG_FLAG4_RX_ONLY   0x04
+static inline bool codeplug_channel_p25_trunk(const codeplug_channel_t *channel)
+{
+    return (channel->mode == CODEPLUG_MODE_P25) && (channel->flag3 & CODEPLUG_FLAG3_P25_TRUNK);
+}
+// Never transmits: RX only, or a P25 control channel
+static inline bool codeplug_channel_rx_only(const codeplug_channel_t *channel)
+{
+    return (channel->flag4 & CODEPLUG_FLAG4_RX_ONLY) || codeplug_channel_p25_trunk(channel);
+}
 static inline uint16_t codeplug_p25_nac(const codeplug_channel_t *channel)
 {
     if ((channel->unused2 & 0xF0) != 0xA0) {
         return CODEPLUG_P25_NAC_DEFAULT;
     }
     return (uint16_t)(((channel->unused2 & 0x0F) << 8) | channel->tx_colour);
+}
+// A channel's own DMR ID (OpenGD77's optional DMR ID: libre_dmr_flag1 0x80, the ID in rx_signaling, arts_interval,
+// encrypt), 0 if it has none: transmitted instead of the radio's (dmr_compat_set_channel(), #194)
+#define CODEPLUG_FLAG1_OPTIONAL_DMR_ID 0x80
+static inline uint32_t codeplug_channel_dmr_id(const codeplug_channel_t *channel)
+{
+    if (!(channel->libre_dmr_flag1 & CODEPLUG_FLAG1_OPTIONAL_DMR_ID)) {
+        return 0;
+    }
+    return ((uint32_t)channel->rx_signaling << 16) | ((uint32_t)channel->arts_interval << 8) | channel->encrypt;
+}
+// DMR's colour code: the low 4 bits of tx_colour, as the radio uses it (dmr_compat.c). The byte is P25's NAC (above)
+// or NXDN's RAN as well: a VFO used in P25 keeps 0x93 there (NAC 0x293), colour code 3; shown whole it was "CC147",
+// too wide for the status bar, nothing shown
+static inline uint8_t codeplug_colour_code(const codeplug_channel_t *channel)
+{
+    return channel->tx_colour & 0x0F;
 }
 static inline void codeplug_set_p25_nac(codeplug_channel_t *channel, uint16_t nac)
 {
@@ -150,6 +187,49 @@ static inline void codeplug_set_nxdn_ran(codeplug_channel_t *channel, uint8_t ra
     channel->tx_colour = (ran <= CODEPLUG_NXDN_RAN_MAX) ? ran : CODEPLUG_NXDN_RAN_DEFAULT;
 }
 
+// M17 channels (and VFOs): the CAN (channel access number), 0 - 15, in DMR's colour code byte (as NXDN's RAN); out
+// of range (a P25 NAC's low byte, a RAN over 15): 0. Transmitted in the LSF; any received (m17_radio.c)
+#define CODEPLUG_M17_CAN_MAX 15
+static inline uint8_t codeplug_m17_can(const codeplug_channel_t *channel)
+{
+    return (channel->tx_colour <= CODEPLUG_M17_CAN_MAX) ? channel->tx_colour : 0;
+}
+static inline void codeplug_set_m17_can(codeplug_channel_t *channel, uint8_t can)
+{
+    channel->tx_colour = (can <= CODEPLUG_M17_CAN_MAX) ? can : 0;
+}
+
+// YSF channels (and VFOs): the DG-ID, 0 - 99, in the same byte, as P25's NAC with a tag in unused2 (0xB0): without
+// it (a DMR colour code, a NAC, a RAN there) 0, the default: a VFO switched from DMR colour code 1 sent DG-ID 1, which
+// a hotspot's DG-ID gateway takes as a room. Transmitted in the FICH's squelch code field; any received (ysf_radio.c)
+#define CODEPLUG_YSF_DGID_MAX 99
+#define CODEPLUG_YSF_DGID_TAG 0xB0
+static inline uint8_t codeplug_ysf_dgid(const codeplug_channel_t *channel)
+{
+    return ((channel->unused2 == CODEPLUG_YSF_DGID_TAG) && (channel->tx_colour <= CODEPLUG_YSF_DGID_MAX))
+               ? channel->tx_colour
+               : 0;
+}
+static inline void codeplug_set_ysf_dgid(codeplug_channel_t *channel, uint8_t dgid)
+{
+    channel->tx_colour = (dgid <= CODEPLUG_YSF_DGID_MAX) ? dgid : 0;
+    channel->unused2 = CODEPLUG_YSF_DGID_TAG;
+}
+
+// D-STAR channels (and VFOs): bit 0 of the same byte, with its own tag in unused2 (0xB1: a YSF DG-ID or a colour code
+// left there is not taken for it): via the repeater or hotspot of the D-STAR settings (RPT1 its callsign + module,
+// RPT2 + G), else simplex (DIRECT)
+#define CODEPLUG_DSTAR_TAG 0xB1
+static inline bool codeplug_dstar_via_repeater(const codeplug_channel_t *channel)
+{
+    return (channel->unused2 == CODEPLUG_DSTAR_TAG) && (channel->tx_colour & 1);
+}
+static inline void codeplug_set_dstar_via_repeater(codeplug_channel_t *channel, bool on)
+{
+    channel->tx_colour = on ? 1 : 0;
+    channel->unused2 = CODEPLUG_DSTAR_TAG;
+}
+
 typedef struct {
     char name[CODEPLUG_NAME_LENGTH];
     uint16_t channels[CODEPLUG_ZONE_CHANNELS]; // channel numbers (1 ..), 0 after the last one
@@ -168,6 +248,10 @@ bool codeplug_set_dmr_id(uint32_t id);
 
 int codeplug_zone_count(void); // the zones of the codeplug, then "all channels"
 bool codeplug_get_zone(int number, codeplug_zone_t *zone);
+// Append a channel to a zone of the list (its displayed number, as codeplug_get_zone()). False: "all channels",
+// a full or invalid zone, the channel already there / not in use, or a flash error. Never reorders: the last-used
+// positions of the zone keep meaning the same thing.
+bool codeplug_add_channel_to_zone(int zone_number, int channel);
 
 // The channel last used in a zone: its position in the zone (0 ..); in "all channels" (index -1) its number (1 ..)
 int codeplug_get_last_used_channel(int zone_index);
@@ -177,6 +261,7 @@ void codeplug_set_last_used_channel(int zone_index, int value);
 
 int codeplug_channel_count(void);
 bool codeplug_channel_in_use(int number);
+// As it is in the codeplug (the channel screen's changes with the keys are its own, never written: channel_screen.c)
 bool codeplug_get_channel(int number, codeplug_channel_t *channel);
 
 // ---- Contacts, DTMF contacts, RX group lists ----
@@ -278,8 +363,7 @@ typedef struct {
     uint8_t icon_index; // the symbol - '!'
     char comment[24];
     uint8_t beacon_freq[4]; // the frequency the beacon is sent on (OpenGD77's "Transmit frequency", the CPS's "Frec
-                            // TX"): 10 Hz units, little endian, 0: the channel's; when set the beacon goes out in FM
-                            // on it, from whatever channel is selected
+                            // TX"): 10 Hz units, little endian, 0: the channel's (an FM channel); not used in PTT mode
     uint8_t reserved[2];
     uint8_t flags;      // bit 0: 300 baud, bit 1: the fixed position above, bit 2: transmit QSY, bit 3: monitor (the
                         // speaker on during the beacon, not used), 7:4 the position ambiguity (as the CPS has them)

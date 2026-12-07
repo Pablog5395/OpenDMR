@@ -38,11 +38,23 @@
 #include "ambe.h"
 #include "imbe.h"
 #include "rx_capture.h"
+#include "systime.h"
+#include "p25_radio.h"
 
-extern uint8_t __vocoder_ram_start[], __vocoder_ram_end[], __vocoder_flash_start[];
-extern uint8_t __p25_ram_start[], __p25_ram_end[], __p25_flash_start[];
+extern uint8_t __vocoder_ram_start[], __vocoder_load_end[], __vocoder_ram_end[], __vocoder_flash_start[];
+extern uint8_t __p25_ram_start[], __p25_load_end[], __p25_ram_end[], __p25_flash_start[];
+extern uint8_t __m17_ram_start[], __m17_load_end[], __m17_ram_end[], __m17_flash_start[];
+
+// An overlay into its RAM: the code and tables from the flash, the variables cleared (ckcpu.ld: not in the image)
+static void overlay_load(uint8_t *ram, uint8_t *load_end, uint8_t *ram_end, const uint8_t *flash)
+{
+    memcpy(ram, flash, (size_t)(load_end - ram));
+    memset(load_end, 0, (size_t)(ram_end - load_end));
+}
 
 static uint8_t overlay = OVERLAY_NONE; // which one is in the overlay RAM (ckcpu.ld)
+static volatile uint8_t owner = OVERLAY_NONE; // overlay_claim()
+volatile uint32_t overlay_refused;
 #define loaded (overlay == OVERLAY_AMBE) // the vocoder is in the RAM
 
 // The encoder's profile (vocoder/c/ambe/ambe_enc.c PROF): APB clocks (84 MHz) a step, summed; read over the cable
@@ -85,15 +97,20 @@ uint32_t imbe_enc_test(const int16_t *pcm, uint8_t *u88)
 
 void vocoder_load(void)
 {
-    memcpy(__vocoder_ram_start, __vocoder_flash_start, (size_t)(__vocoder_ram_end - __vocoder_ram_start));
+    overlay_load(__vocoder_ram_start, __vocoder_load_end, __vocoder_ram_end, __vocoder_flash_start);
     overlay = OVERLAY_AMBE;
 }
 
-void vocoder_sync(void)
+bool vocoder_sync(void)
 {
     if (!loaded) {
+        if ((owner != OVERLAY_NONE) && (owner != OVERLAY_AMBE)) {
+            overlay_refused++;
+            return false;
+        }
         vocoder_load();
     }
+    return true;
 }
 
 void overlay_use(int which)
@@ -101,11 +118,32 @@ void overlay_use(int which)
     if (overlay == which) {
         return;
     }
+    if ((owner != OVERLAY_NONE) && (owner != which)) {
+        overlay_refused++;
+        return;
+    }
     if (which == OVERLAY_P25) {
-        memcpy(__p25_ram_start, __p25_flash_start, (size_t)(__p25_ram_end - __p25_ram_start));
+        overlay_load(__p25_ram_start, __p25_load_end, __p25_ram_end, __p25_flash_start);
         overlay = OVERLAY_P25;
+    } else if (which == OVERLAY_M17) {
+        overlay_load(__m17_ram_start, __m17_load_end, __m17_ram_end, __m17_flash_start);
+        overlay = OVERLAY_M17;
     } else if (which == OVERLAY_AMBE) {
         vocoder_load();
+    }
+}
+
+void overlay_claim(int which)
+{
+    owner = OVERLAY_NONE; // (the last owner released it; a claim over another's is a mistake, the new one wins)
+    overlay_use(which);
+    owner = (uint8_t)which;
+}
+
+void overlay_release(int which)
+{
+    if (owner == which) {
+        owner = OVERLAY_NONE;
     }
 }
 
@@ -118,13 +156,47 @@ void vocoderDecodeFrame(const uint8_t *in9, int16_t *pcm)
     rx_capture_frame(in9, ambe_dec_frame(&decoder, in9, pcm)); // debug: the frames to the flash (rx_capture.h)
 }
 
+void vocoderDecodeFrameDstar(const uint8_t *in9, int16_t *pcm)
+{
+    if (!decoder_ready) {
+        ambe_dec_init(&decoder);
+        decoder_ready = 1;
+    }
+    (void)ambe_dec_frame_dstar(&decoder, in9, pcm);
+}
+
+// Over the cable (tests of the receive against known content: dmr_soft/py): not 0, every frame sent is the 1031 Hz
+// tone frame of the hotspot's DMR test file instead of the mic's (DMR and NXDN transmit)
+volatile uint32_t vocoder_tx_test;
+static uint32_t enc_logged; // frames of this transmission in the delay log (p25_radio.c)
+
 void vocoderEncodeFrame(const int16_t *pcm, uint8_t *out9)
 {
-    if (!encoder_ready) {
+    if (vocoder_tx_test) {
+        static const uint8_t tone[9] = {0xCE, 0xA8, 0xFE, 0x83, 0xAC, 0xC4, 0x58, 0x20, 0x0A};
+        memcpy(out9, tone, 9);
+        return;
+    }
+    if (!encoder_ready || encoder.dstar) {
         ambe_enc_init(&encoder);
         encoder_ready = 1;
+        enc_logged = 0;
     }
+    uint32_t t0 = systime_get_us();
     ambe_enc_frame(&encoder, pcm, out9);
+    if (enc_logged < 12) {
+        enc_logged++;
+        p25_ev_log(39, (uint16_t)((systime_get_us() - t0) / 100)); // the delay log: a frame encoded (0.1 ms)
+    }
+}
+
+bool vocoderEncodeFrameDstar(const int16_t *pcm, uint8_t *out9)
+{
+    if (!encoder_ready || !encoder.dstar) {
+        ambe_enc_init_dstar(&encoder);
+        encoder_ready = 1;
+    }
+    return ambe_enc_frame(&encoder, pcm, out9) != 0;
 }
 
 void vocoderReset(void)

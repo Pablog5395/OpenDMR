@@ -43,7 +43,10 @@ def bits_of(data):
 
 
 def to_air(bits, kind):
-    """The 288 bits from the modem's order back to the order on the air (HR_C7000 Figure 70)."""
+    """The 288 bits from the modem's order back to the order on the air (HR_C7000 Figure 70); kind 0x10: the software
+    receiver's tap (p25_radio.c P25_TAP_AIR), in the order on the air already."""
+    if kind == 0x10:
+        return bits
     c = bits[:24]
     if kind in (0, 1):  # CACH 24, sync 48, info 108, info 108 -> CACH, info, sync, info
         s, i1, i2 = bits[24:72], bits[72:180], bits[180:288]
@@ -171,6 +174,13 @@ def capture(args):
 def capture_once(args, sym, radio):
     count_addr = sym.resolve('p25_phy_count')
     buf_addr = sym.resolve('p25_phy_buf')
+    most = sym.size('p25_phy_buf') // BLOCK  # the firmware records at most this many (src/Makefile DEBUG=modem)
+    if most < 2:
+        raise SystemExit('p25_phy_buf has %d block in %s: a debug build is needed (make DEBUG=modem)' %
+                         (most, args.elf))
+    if args.blocks > most:
+        print('%d blocks asked, the buffer holds %d: %d' % (args.blocks, most, most))
+        args.blocks = most
     if args.gain is not None:  # RF_MODE[23:16], the demodulated amplitude x / 16 (0x26 in DMR)
         g = radio.value_read(0x11000104, 4)
         radio.value_write(0x11000104, 4, (g & ~0xFF0000) | (int(args.gain, 16) << 16))
@@ -277,6 +287,8 @@ def main():
     g = sub.add_parser('diag')
     g.add_argument('file')
     args = ap.parse_args()
+    if args.cmd == 'capture' and args.blocks < 1:
+        ap.error('--blocks: at least 1')
     if args.cmd == 'capture':
         capture(args)
     elif args.cmd == 'txtest':

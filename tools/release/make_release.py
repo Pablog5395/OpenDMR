@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
@@ -30,21 +31,27 @@ DIST = os.path.join(ROOT, 'dist')
 DEFAULT_REPO = 'va3bpf/OpenDMR'
 CPS_REPO = 'va3bpf/opendmr-cps'
 CPS_FILE = 'opendmr-cps.html'
-FONT = 'tools/fonts/build/cjk.bin'
+TIMEZONE_DATA = 'src/services/timezone-data'
 
 # In the zip -> from the repository. Keep in step with the table of docs/installation.md
 FILES = {
     'opendmr.bin': 'src/build/opendmr.bin',
     'opendmr_BFUV32.bin': 'src/build/opendmr_BFUV32.bin',
-    'cjk.bin': FONT,
+    # The languages folder: the CPS's Languages page writes these to the radio (docs/i18n.md), the user choosing it
+    'timezone-data/tzdb.bin': TIMEZONE_DATA + '/tzdb.bin',
+    'timezone-data/README.md': TIMEZONE_DATA + '/README.md',
     'tools/backup/dm32_dump.py': 'tools/backup/dm32_dump.py',
     'tools/backup/dumper/dumper.bin': 'tools/backup/dumper/dumper.bin',
     'tools/fonts/ttf/RobotoCondensed-VF.ttf': 'tools/fonts/ttf/RobotoCondensed-VF.ttf',
-    'tools/fonts/upload_cjk.py': 'tools/fonts/upload_cjk.py',
+    'tools/lang/lang_tool.py': 'tools/lang/lang_tool.py',  # the same from the command line
+    'tools/text/langfile.py': 'tools/text/langfile.py',
+    'tools/text/check_lang.py': 'tools/text/check_lang.py',
+    'tools/text/languages/en.json': 'tools/text/languages/en.json',  # the reference of a new translation
     'tools/debug/fw_update.py': 'tools/debug/fw_update.py',
     'tools/debug/updater/updater.bin': 'tools/debug/updater/updater.bin',
     'tools/debug/pin_wipe.py': 'tools/debug/pin_wipe.py',  # a forgotten PIN (manual, the PIN section)
     'tools/ids/id_db.py': 'tools/ids/id_db.py',  # the DMR ID database with places (manual, 13)
+    'tools/common/cable_speed.py': 'tools/common/cable_speed.py',  # the cable's speed (lang_tool, id_db)
     'licences/OFL-RobotoCondensed.txt': 'tools/fonts/ttf/OFL-RobotoCondensed.txt',  # the fonts are OFL: their
     'licences/OFL-NotoSansSC.txt': 'tools/fonts/ttf/OFL-NotoSansSC.txt',            # licence goes with them
     'LICENSE': 'LICENSE',
@@ -62,6 +69,10 @@ def git(*args):
     return subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
 
 
+RADIO_PROGRAMS = [('tools/debug/updater/build.sh', 'tools/debug/updater/updater.bin'),
+                  ('tools/backup/dumper/build.sh', 'tools/backup/dumper/dumper.bin')]
+
+
 def build():
     tools = os.path.join(ROOT, 'toolchain', 'MinGW')
     env = dict(os.environ)
@@ -71,16 +82,28 @@ def build():
     if make is None:
         sys.exit('make not found: the toolchain goes into toolchain/ (README, "Building")')
     print('building the firmware ...')
-    r = subprocess.run([make], cwd=os.path.join(ROOT, 'src'), env=env, capture_output=True, text=True)
+    src = os.path.join(ROOT, 'src')
+    # src/Makefile gates -DRX_CAPTURE, -DOPENDMR_DEBUG and -DOPENDMR_DELAY_LOG on these variables, and its -MMD
+    # dependencies follow headers, not CFLAGS; make also reads the variables from the environment passed above.
+    # So a release cleans and names them itself: a command-line assignment overrides the environment.
+    plain = ['RX_CAPTURE=', 'DEBUG=', 'DEBUG_LANG=', 'DELAY_LOG=', 'DEBUG_KEEP=']
+    r = subprocess.run([make, 'clean'] + plain, cwd=src, env=env, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(r.stdout[-3000:] + r.stderr[-3000:] + '\nmake clean failed')
+    r = subprocess.run([make] + plain, cwd=src, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit(r.stdout[-3000:] + r.stderr[-3000:] + '\nthe build failed')
     print(r.stdout.strip().splitlines()[-1])
-
-
-def font():
-    if not os.path.exists(os.path.join(ROOT, FONT)):
-        print('making the Chinese font ...')
-        subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'fonts', 'mkcjk.py')], cwd=ROOT, check=True)
+    # The radio-side programs (the CPS's Flasher reads them from the release folder): built again from their source,
+    # and the release stops if one differs from the one in git (its source changed, the .bin not rebuilt)
+    sh = shutil.which('sh', path=env['PATH'])
+    for script, binary in RADIO_PROGRAMS:
+        r = subprocess.run([sh, script], cwd=ROOT, env=env, capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(r.stdout[-2000:] + r.stderr[-2000:] + '\n%s failed' % script)
+        if git('status', '--porcelain', '--', binary):
+            sys.exit('%s rebuilt differs from the one in git: commit it, then make the release again' % binary)
+        print(r.stdout.strip().splitlines()[-1])
 
 
 def gh_path():
@@ -117,10 +140,9 @@ def sha256(path):
     return h.hexdigest()
 
 
-def pack(version, cps_path, cps_version):
-    os.makedirs(DIST, exist_ok=True)
+def pack_assets(version, cps_path, cps_version, output_dir):
     name = 'OpenDMR-%s' % version
-    zip_path = os.path.join(DIST, name + '.zip')
+    zip_path = os.path.join(output_dir, name + '.zip')
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
         for inside, source in FILES.items():
             path = os.path.join(ROOT, source)
@@ -136,15 +158,29 @@ def pack(version, cps_path, cps_version):
         z.write(cps_path, '%s/%s' % (name, CPS_FILE))
         z.writestr('%s/VERSION.txt' % name, 'OpenDMR %s\ncommit %s\nbuilt %s\nCPS %s\n' % (
             version, git('rev-parse', 'HEAD'), datetime.datetime.now().strftime('%Y-%m-%d %H:%M'), cps_version))
-    cps_asset = os.path.join(DIST, CPS_FILE)
-    if os.path.abspath(cps_path) != os.path.abspath(cps_asset):
-        shutil.copyfile(cps_path, cps_asset)
-    assets = [zip_path, cps_asset]
-    sums = os.path.join(DIST, 'SHA256SUMS.txt')
+    cps_asset = os.path.join(output_dir, CPS_FILE)
+    shutil.copyfile(cps_path, cps_asset)
+    timezone_asset = os.path.join(output_dir, name + '-timezone-data.zip')
+    with zipfile.ZipFile(timezone_asset, 'w', zipfile.ZIP_DEFLATED) as z:
+        for filename in ('tzdb.bin', 'README.md'):
+            z.write(os.path.join(ROOT, TIMEZONE_DATA, filename), filename)
+    assets = [zip_path, cps_asset, timezone_asset]
+    sums = os.path.join(output_dir, 'SHA256SUMS.txt')
     with open(sums, 'w', newline='\n') as f:
         for a in assets:
             f.write('%s  %s\n' % (sha256(a), os.path.basename(a)))
     assets.append(sums)
+    return assets
+
+
+def pack(version, cps_path, cps_version):
+    os.makedirs(DIST, exist_ok=True)
+    # Finish packaging and checksumming before replacing a previous release.
+    with tempfile.TemporaryDirectory(prefix='.release-', dir=DIST) as staging:
+        staged = pack_assets(version, cps_path, cps_version, staging)
+        assets = [os.path.join(DIST, os.path.basename(path)) for path in staged]
+        for source, target in zip(staged, assets):
+            os.replace(source, target)
     for a in assets:
         print('%10d  %s' % (os.path.getsize(a), os.path.relpath(a, ROOT)))
     return assets
@@ -207,7 +243,6 @@ def main():
                                          git('rev-parse', '--short=7', 'HEAD'))
     if not args.no_build:
         build()
-    font()
     cps_path, cps_version = cps(args)
     assets = pack(version, cps_path, cps_version)
     if args.publish:

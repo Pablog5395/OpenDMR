@@ -44,6 +44,7 @@
 #include "codeplug.h"
 #include "dmr_ids.h"
 #include "dmr_countries.h"
+#include "extra_options.h"
 
 #define FLASH_PART          0x20000 // the CPS's STM32_FLASH_ADDRESS_OFFSET (codeplug.c FLASH_PART_OFFSET)
 #define LOCATION_1          (FLASH_PART + 0x30000)
@@ -144,8 +145,9 @@ static bool list_entry_bytes(uint32_t list, uint32_t n, char *out, size_t size, 
     for (uint32_t i = 0; i <= (n % NEW_CHUNK); i++) {
         uint8_t head[2]; // shared, length
 
+        // an entry that only repeats the start of the one before has no new bytes: flash_read() refuses 0 octets
         if (!flash_read(ours.base + at, head, 2) || (head[0] > length) || ((head[0] + head[1]) > NEW_TEXT_MAX) ||
-            !flash_read(ours.base + at + 2, (uint8_t *)&text[head[0]], head[1])) {
+            ((head[1] > 0) && !flash_read(ours.base + at + 2, (uint8_t *)&text[head[0]], head[1]))) {
             return false;
         }
         length = head[0] + head[1];
@@ -601,4 +603,16 @@ bool dmr_ids_talker_alias_first(void)
 {
     return (settings.contact_display_priority == PRIO_TA_CC_DB) ||
            (settings.contact_display_priority == PRIO_TA_DB_CC);
+}
+
+bool dmr_ids_lookup_for(uint8_t mode)
+{
+    switch (mode) {
+        case CODEPLUG_MODE_DMR:
+            return true;
+        case CODEPLUG_MODE_P25:
+            return !extra_option(EXTRA_OPTION_NO_P25_ID_LOOKUP);
+        default:
+            return false;
+    }
 }

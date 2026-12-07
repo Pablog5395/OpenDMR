@@ -47,7 +47,7 @@ typedef enum {
     SCAN_KEY_NONE,    // not the scan's: the screen handles it
     SCAN_KEY_USED,    // done (a release of the key that stopped it, a side key ...)
     SCAN_KEY_SKIP,       // * (short) on a paused one: left out until power off (scan_skipped_add()), then on
-    SCAN_KEY_SKIP_SAVED, // * held on a paused one: left out for good (the channel's skip flag, scan_saved_add())
+    SCAN_KEY_SKIP_SAVED, // * held on a paused one: left out for good (the channel's skip flag, scan_skip_add())
     SCAN_KEY_STOPPED, // the scan ended: nothing more for this key
 } scan_key_t;
 
@@ -82,14 +82,14 @@ bool scan_skipped_has(const scan_skipped_t *skipped, uint32_t value);
 void scan_skipped_remove(scan_skipped_t *skipped, int index);
 
 // VFO frequencies skipped for good (* held): a custom data block of the codeplug ("DT" 5), kept over power off
-#define SCAN_SAVED_MAX 32
+#define SCAN_SKIP_MAX 32
 
-bool scan_saved_has(uint32_t frequency);
-bool scan_saved_add(uint32_t frequency); // false: full, or not written
-int scan_saved_count(void);
-uint32_t scan_saved_frequency(int index);
-void scan_saved_remove(int index);
-void scan_saved_clear(void);
+bool scan_skip_has(uint32_t frequency);
+bool scan_skip_add(uint32_t frequency); // false: full, or not written
+int scan_skip_count(void);
+uint32_t scan_skip_frequency(int index);
+void scan_skip_remove(int index);
+void scan_skip_clear(void);
 
 // The time on a channel or frequency before moving on: the step time, DMR and P25 at least DIGITAL_STEP_MS
 uint32_t scan_dwell_ms(scan_kind_t kind);
@@ -104,5 +104,14 @@ void scan_moved(scan_t *scan, uint32_t dwell_ms);
 // A key while scanning (or after: the release of the key that stopped it): LEFT turns the direction, UP goes on now,
 // PTT stops it (and transmits: SCAN_KEY_NONE), SK1 / SK2 alone are left to the screen, another key stops it
 scan_key_t scan_key(scan_t *scan, const ui_event_t *ev);
+
+// Scan On Boot: one scan on the home screen the radio starts on, once it shows. The home screen's enter() calls
+// scan_on_boot_enter() (covered: dual watch shown over it, then none); its timer then asks scan_on_boot_take().
+// The setting is read once: turned on later in the menu, it waits for the next power on
+void scan_on_boot_enter(bool covered);
+bool scan_on_boot_take(void); // true once: start the scan now
+// None after all: a key or the knob on the home screen came first (its handle()), or the radio starts on the FM radio
+void scan_on_boot_input(const ui_event_t *ev);
+void scan_on_boot_cancel(void);
 
 #endif

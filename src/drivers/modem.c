@@ -35,6 +35,7 @@
 #include "hw.h"
 #include "hal.h"
 #include "modem.h"
+#include "trx.h"
 
 // Baseband (MODEM_REG_BASE, C7000_DRV.h)
 #define AUDIO_CONTROL    REG(MODEM_REG_BASE + 0x0080) // [31] prompt FIFO full, [7] prompt path, [6] FM audio path
@@ -81,6 +82,7 @@
 #define WORK_MODE_FM       0x80
 #define WORK_MODE_FM_TX    0xEE // stock, transmitting FM
 #define RF_MODE_DIRECT     0x03269860 // RF_MODE bit 11 in direct mode (stock 0x301d9c0)
+#define RF_MODE_RX_INVERT  0x00008000 // the receive inversion: by the RF chip ID (trx_rx_inverted())
 // RF_CONTROL: byte 0 the receive start, byte 1 the Tx interrupt ahead of the burst, in bits (104 us). Direct mode had
 // 0x0A (1.04 ms), too short for the PA to settle before the data: the first voice frame of each burst came out bad
 // (measured 2026-11-10: 77 % of them at UHF). 0x1F as the stock repeater mode (3.2 ms) with the stock 1.6 ms wait puts
@@ -129,7 +131,7 @@ void modem_init(void)
 
     RF_CONTROL = RF_CONTROL_DIRECT;
     modem_set_frequency_calibration(false, 0, 0, 0);
-    RF_MODE = RF_MODE_DIRECT;
+    RF_MODE = RF_MODE_DIRECT & (trx_rx_inverted() ? ~0u : ~RF_MODE_RX_INVERT);
     DEV_LIMITER = 0x0000FF00;
     RSSI_BIAS_VALUE = 0x00001381;
     WORK_MODE = WORK_MODE_FM;
@@ -159,8 +161,10 @@ void modem_set_frequency_calibration(bool valid, uint8_t osc_tune, uint16_t rx_a
         SIG_CENTER = (osc << 24) | (osc << 16);                // Tx frequency
         mod_bias_set = ((uint32_t)rx_adjust << 16) | mod_bias; // Rx frequency, the 4FSK level
     } else {
+        // the default Rx frequency adjust; the 4FSK level given (factory_cal_mod_bias(): its default), not 0xFF, which
+        // tripled the deviation: no receiver decoded DMR or P25 (issue #142)
         SIG_CENTER = DEFAULT_SIG_CENTER;
-        mod_bias_set = DEFAULT_MOD_BIAS;
+        mod_bias_set = (DEFAULT_MOD_BIAS & 0xFFFF0000u) | mod_bias;
     }
     RF_MOD_BIAS_CTRL = scaled(mod_bias_set);
 }
@@ -179,11 +183,20 @@ static void set_bandwidth(bool wide)
     FM_DEV_COEF = wide ? 0x40A20 : 0x40A25;
 }
 
+static bool fm_audio_before_beep = false; // modem_beep()
+
 void modem_fm_receive(bool wide, uint8_t dac_gain)
 {
     set_bandwidth(wide);
     FM_PTT = 0x00;
-    AUDIO_CONTROL = 0x40;
+    // A beep playing (a key beep as a DMR channel changes to FM): the prompt path kept, the FM audio path on after it
+    // (modem_beep()). 0x40 cleared the prompt path mid-beep: the beep cut off, the speaker on the FM path's noise
+    if (AUDIO_CONTROL & BITSET(7)) {
+        fm_audio_before_beep = true;
+        AUDIO_CONTROL = BITSET(7);
+    } else {
+        AUDIO_CONTROL = 0x40;
+    }
     GCR_DACL = dac_gain;
     DAC_PD_CTRL |= BITSET(1);
     WORK_MODE = WORK_MODE_FM;
@@ -202,7 +215,7 @@ void modem_fm_transmit(bool wide, uint8_t mic_gain)
     GCR_ADCL = mic_gain | 0x80;
 }
 
-void RAM_CODE modem_fm_audio(bool on)
+void modem_fm_audio(bool on)
 {
     if (on) {
         AUDIO_CONTROL |= BITSET(6);
@@ -215,8 +228,6 @@ void RAM_CODE modem_fm_audio(bool on)
 // The prompt path (beeps): PCM samples, 8 kHz, 16 bits little endian, into the FIFO at SOUND_FIFO, 32 bytes at a time
 // (sound.c soundBeepTaskFunction()). The FM audio path is left off while it plays and put back as it was.
 #define SOUND_FIFO ((volatile uint8_t *)0x16000980)
-
-static bool fm_audio_before_beep = false;
 
 void modem_beep(bool on)
 {
@@ -242,5 +253,5 @@ void modem_beep_write(const uint8_t data[MODEM_BEEP_BLOCK])
 
 void modem_pa_drive(uint16_t value)
 {
-    DAC_DATA_B = value;
+    DAC_DATA_B = trx_locked() ? value : 0; // the RF chip's values didn't lock: no power out, whoever asks
 }

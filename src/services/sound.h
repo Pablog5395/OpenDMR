@@ -38,6 +38,7 @@ extern const int16_t SOUND_KEY[];
 extern const int16_t SOUND_KEY_LONG[];
 extern const int16_t SOUND_KEY_FIRST_ITEM[];
 extern const int16_t SOUND_ACK[];
+extern const int16_t SOUND_SMS[]; // a text message came
 extern const int16_t SOUND_NACK[];
 extern const int16_t SOUND_ERROR[];
 extern const int16_t SOUND_TX_TIMEOUT[];
@@ -60,7 +61,7 @@ enum {
 
 // The FM transmit start and end tones (our own, the main firmware has none in FM): on the air (the FD6818's tone
 // generator, radio.c) and on our speaker only (the prompt path), each off or one of the patterns; the air level and the
-// local volume their own. Stored as a custom data block of the codeplug (SOUND_TX_TONES_DATA_TYPE).
+// local volume their own. Stored as a custom data block of the codeplug (CUSTOM_DATA_TYPE_TX_TONES).
 enum {
     SOUND_TX_TONE_OFF,
     SOUND_TX_TONE_BEEP,
@@ -106,7 +107,7 @@ void sound_tx_tones_changed(void);             // sound_tx_tones changed: sound_
 void sound_tx_tones_save(void);                // when changed
 
 void sound_start(void);
-void sound_play(const int16_t *melody); // replaces what plays; NULL stops; key beeps not in the no key beep mode
+void sound_play(const int16_t *melody); // replaces what plays; NULL stops; none silent, no key beeps in no key beep
 void sound_play_volume(const int16_t *melody, uint8_t volume_divider); // at that volume
 void sound_play_dtmf(uint16_t low, uint16_t high); // the DTMF pair, heard while sending it (sound_play(NULL) stops)
 void sound_play_boot(void); // the boot melody, with the boot screen option

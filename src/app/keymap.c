@@ -39,9 +39,9 @@
 #include "custom_data.h"
 #include "keymap.h"
 
-#define KEYMAP_DATA_TYPE 0x44540002 // a custom data block of this firmware ("DT", 2)
-#define KEYMAP_VERSION   8 // 2: KEYMAP_FM_RADIO, 3: KEYMAP_SCAN, 4: KEYMAP_SCAN_DOWN, 5: the APRS keys, 7: SK1 + 3,
-                           // 8: KEYMAP_LOCK
+#define KEYMAP_VERSION   10 // 2: KEYMAP_FM_RADIO, 3: KEYMAP_SCAN, 4: KEYMAP_SCAN_DOWN, 5: the APRS keys, 7: SK1 + 3,
+                            // 8: KEYMAP_LOCK, 9: KEYMAP_LOCK on SK1 held (SK2 held is a modifier: "Delete", "Close"),
+                            // 10: KEYMAP_LOCK on SK1 + #, KEYMAP_UNLOCK, no side key held alone
 #define KEYMAP_SLOTS     32 // room for more actions: a block keeps its size
 #define SIDE_KEYS        (UI_MODIFIER_SK1 | UI_MODIFIER_SK2)
 #define NO_KEY           {UI_KEY_COUNT, 0, 0, 0}
@@ -80,7 +80,11 @@ static const action_t actions[KEYMAP_ACTIONS] = {
     [KEYMAP_SCAN_DOWN] = {TEXT_KEY_SCAN_DOWN, BOTH, false, {UI_KEY_DOWN, SK1, 0, 0}},
     [KEYMAP_APRS_TOGGLE] = {TEXT_KEY_APRS_TOGGLE, BOTH, false, {UI_KEY_1, SK1, 0, 0}},
     [KEYMAP_APRS_SEND] = {TEXT_KEY_APRS_SEND, BOTH, false, {UI_KEY_3, SK1, 0, 0}},
-    [KEYMAP_LOCK] = {TEXT_KEY_LOCK, BOTH, false, {UI_KEY_SK2, 0, 1, 0}},
+    [KEYMAP_LOCK] = {TEXT_KEY_LOCK, BOTH, false, {UI_KEY_HASH, SK1, 0, 0}},
+    [KEYMAP_UNLOCK] = {TEXT_KEY_UNLOCK, KEYMAP_SCREEN_LOCKED, false, {UI_KEY_HASH, SK1, 0, 0}},
+    // no keys: older stored keymaps have none in its slot already (keymap_defaults()), so no new version
+    [KEYMAP_MONITOR] = {TEXT_KEY_MONITOR, BOTH, false, NO_KEY},
+    [KEYMAP_MONITOR_HOLD] = {TEXT_KEY_MONITOR_HOLD, BOTH, false, NO_KEY},
 };
 
 static struct {
@@ -90,6 +94,9 @@ static struct {
 
 static uint8_t press_modifiers[UI_KEY_COUNT]; // the side keys held when the key went down
 static bool side_combined[2];                 // SK1, SK2: another key was pressed while it was held
+static uint8_t held_key = UI_KEY_COUNT;       // the key of KEYMAP_MONITOR_HOLD (UI_KEY_COUNT: none)
+static bool held_released;                    // and it was released: kept until the next press (the screens may
+                                              // ask keymap_action() twice for an event, the answer is the same)
 
 static bool is_side(uint8_t key)
 {
@@ -106,7 +113,7 @@ void keymap_defaults(void)
 
 void keymap_load(void)
 {
-    if (!custom_data_read(KEYMAP_DATA_TYPE, (uint8_t *)&stored, sizeof(stored))) {
+    if (!custom_data_read(CUSTOM_DATA_TYPE_KEYMAP, (uint8_t *)&stored, sizeof(stored))) {
         keymap_defaults();
         return;
     }
@@ -135,13 +142,35 @@ void keymap_load(void)
     }
     if (stored.version < 8) {
         (void)keymap_set(KEYMAP_LOCK, actions[KEYMAP_LOCK].binding);
+    } else if (stored.version < 9) {
+        // The lock moved from SK2 held to SK1 held, unless it was set to other keys
+        keymap_binding_t lock = stored.bindings[KEYMAP_LOCK];
+
+        if ((lock.key == UI_KEY_SK2) && (lock.modifiers == 0) && lock.long_press) {
+            (void)keymap_set(KEYMAP_LOCK, actions[KEYMAP_LOCK].binding);
+        }
+    }
+    if (stored.version < 10) {
+        // A side key held alone acted only on its release (until then another key could come with it): no more. The
+        // lock on it moved to SK1 + #, another action on it lost its keys
+        for (int i = 1; i < KEYMAP_ACTIONS; i++) {
+            const keymap_binding_t *b = &stored.bindings[i];
+
+            if (is_side(b->key) && (b->modifiers == 0) && b->long_press) {
+                stored.bindings[i] = (keymap_binding_t)NO_KEY;
+                if (i == KEYMAP_LOCK) {
+                    (void)keymap_set(KEYMAP_LOCK, actions[KEYMAP_LOCK].binding);
+                }
+            }
+        }
+        (void)keymap_set(KEYMAP_UNLOCK, actions[KEYMAP_UNLOCK].binding); // was SK1 + *, fixed
     }
     stored.version = KEYMAP_VERSION;
 }
 
 bool keymap_save(void)
 {
-    return custom_data_write(KEYMAP_DATA_TYPE, (const uint8_t *)&stored, sizeof(stored));
+    return custom_data_write(CUSTOM_DATA_TYPE_KEYMAP, (const uint8_t *)&stored, sizeof(stored));
 }
 
 static keymap_action_t find(uint8_t key, uint8_t modifiers, bool long_press, uint8_t screen)
@@ -157,7 +186,34 @@ static keymap_action_t find(uint8_t key, uint8_t modifiers, bool long_press, uin
     return KEYMAP_NONE;
 }
 
+static keymap_action_t action_of(const ui_event_t *ev, uint8_t screen);
+
 keymap_action_t keymap_action(const ui_event_t *ev, uint8_t screen)
+{
+    if ((ev->type == UI_EVENT_KEY_PRESS) && held_released) {
+        held_key = UI_KEY_COUNT;
+        held_released = false;
+    }
+    if ((ev->type == UI_EVENT_KEY_RELEASE) && (ev->key == held_key)) {
+        held_released = true;
+        return KEYMAP_MONITOR_HOLD;
+    }
+
+    keymap_action_t action = action_of(ev, screen);
+
+    if ((action == KEYMAP_MONITOR_HOLD) && (ev->type != UI_EVENT_KEY_RELEASE)) {
+        held_key = ev->key;
+        held_released = false;
+    }
+    return action;
+}
+
+bool keymap_held(void)
+{
+    return (held_key != UI_KEY_COUNT) && !held_released;
+}
+
+static keymap_action_t action_of(const ui_event_t *ev, uint8_t screen)
 {
     uint8_t key = ev->key;
     uint8_t own = (key == UI_KEY_SK1) ? UI_MODIFIER_SK1 : ((key == UI_KEY_SK2) ? UI_MODIFIER_SK2 : 0);
@@ -184,13 +240,12 @@ keymap_action_t keymap_action(const ui_event_t *ev, uint8_t screen)
         case UI_EVENT_KEY_REPEAT:
             return (!has_long && !is_side(key) && actions[short_action].repeats) ? short_action : KEYMAP_NONE;
         case UI_EVENT_KEY_LONG:
-            // a side key: on its release, if no other key came with it (held a moment before a combination it
-            // must not act)
+            // at the long press time, still held; a side key alone has no long press (held, it waits for the key
+            // that comes with it; released without one, nothing)
             return is_side(key) ? KEYMAP_NONE : find(key, modifiers, true, screen);
         case UI_EVENT_KEY_RELEASE:
             if (ev->long_press) {
-                return (is_side(key) && !side_combined[key - UI_KEY_SK1]) ? find(key, modifiers, true, screen)
-                                                                         : KEYMAP_NONE;
+                return KEYMAP_NONE;
             }
             if (is_side(key)) {
                 return side_combined[key - UI_KEY_SK1] ? KEYMAP_NONE : short_action;

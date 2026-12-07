@@ -41,6 +41,7 @@
 #include "flash.h"
 #include "codeplug.h"
 #include "power.h"
+#include "tones.h"
 
 #define FLASH_PART_OFFSET (128 * 1024)
 
@@ -81,6 +82,8 @@ static int channels_per_zone = 16;
 static int channel_total;
 static uint8_t last_used[LAST_USED_SIZE];
 static bool last_used_changed;
+
+static void power_off_save(void);
 static void last_used_save(void);
 
 uint32_t codeplug_bcd_to_int(uint32_t bcd)
@@ -122,6 +125,26 @@ static void check_channels_per_zone(void)
     }
 }
 
+static uint32_t channel_address(int number);
+
+static bool all_ones(const uint8_t *data, unsigned size)
+{
+    for (unsigned i = 0; i < size; i++) {
+        if (data[i] != 0xFF) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The 56 stored bytes of a channel that was never written: no real channel reads like that
+static bool channel_erased(int number)
+{
+    uint8_t stored[CHANNEL_SIZE];
+
+    return flash_read(channel_address(number), stored, sizeof(stored)) && all_ones(stored, sizeof(stored));
+}
+
 static uint32_t bank_header_address(int bank)
 {
     if (bank == 0) {
@@ -137,6 +160,24 @@ void codeplug_init(void)
     for (int bank = 0; bank < CHANNEL_BANKS; bank++) {
         flash_read(bank_header_address(bank), &channels_in_use[bank * 16], 16);
     }
+    // A window that was never written reads as all ones: 256 zones (ZONES_MAX is 68) and every channel in use. A
+    // zone bitmap of all ones cannot be a real one; a bank's can (its 128 channels all in use), so a channel of
+    // such a bank is kept only when its stored record is not erased as well.
+    if (all_ones(zones_in_use, sizeof(zones_in_use))) {
+        memset(zones_in_use, 0, sizeof(zones_in_use));
+    }
+    for (int bank = 0; bank < CHANNEL_BANKS; bank++) {
+        uint8_t *header = &channels_in_use[bank * (CHANNELS_PER_BANK / 8)];
+
+        if (!all_ones(header, CHANNELS_PER_BANK / 8)) {
+            continue;
+        }
+        for (int i = 0; i < CHANNELS_PER_BANK; i++) {
+            if (channel_erased((bank * CHANNELS_PER_BANK) + i + 1)) {
+                header[i / 8] &= (uint8_t)~(1 << (i % 8));
+            }
+        }
+    }
     check_channels_per_zone();
 
     uint8_t tag[4];
@@ -146,7 +187,7 @@ void codeplug_init(void)
         flash_read(ADDR_LAST_USED + 4, last_used, sizeof(last_used));
     }
     last_used_changed = false;
-    power_off_save_register(last_used_save);
+    power_off_save_register(power_off_save);
 
     channel_total = 0;
     for (unsigned i = 0; i < sizeof(channels_in_use); i++) {
@@ -219,6 +260,45 @@ bool codeplug_get_zone(int number, codeplug_zone_t *zone)
         zone->channel_count++;
     }
     return true;
+}
+
+// Only the bytes the CPS reads: the name and the fixed number of channel slots. channel_count and index are ours in
+// RAM (codeplug_get_zone()), never in the codeplug. Write the whole record of the detected format: 48 or 176 bytes.
+static bool zone_write(const codeplug_zone_t *zone)
+{
+    static uint8_t data[ZONE_SIZE_80]; // not on the UI task stack
+    int size = CODEPLUG_NAME_LENGTH + (2 * channels_per_zone);
+
+    if ((zone->index < 0) || (zone->index >= ZONES_MAX) ||
+        !((zones_in_use[zone->index / 8] >> (zone->index % 8)) & 1) ||
+        (zone->channel_count > channels_per_zone)) {
+        return false;
+    }
+    memcpy(data, zone->name, CODEPLUG_NAME_LENGTH);
+    for (int i = 0; i < channels_per_zone; i++) {
+        uint16_t number = (i < zone->channel_count) ? zone->channels[i] : 0;
+
+        data[CODEPLUG_NAME_LENGTH + (2 * i)] = (uint8_t)number;
+        data[CODEPLUG_NAME_LENGTH + (2 * i) + 1] = (uint8_t)(number >> 8);
+    }
+    return flash_write(ADDR_ZONE_LIST + ((uint32_t)zone->index * size), data, (uint32_t)size);
+}
+
+bool codeplug_add_channel_to_zone(int zone_number, int channel)
+{
+    static codeplug_zone_t zone; // 176 bytes: not on the UI task stack
+
+    if (!codeplug_get_zone(zone_number, &zone) || (zone.index < 0) || !codeplug_channel_in_use(channel) ||
+        (zone.channel_count >= channels_per_zone)) {
+        return false;
+    }
+    for (int i = 0; i < zone.channel_count; i++) {
+        if (zone.channels[i] == channel) {
+            return false; // already there
+        }
+    }
+    zone.channels[zone.channel_count++] = (uint16_t)channel;
+    return zone_write(&zone);
 }
 
 // The main firmware reads "all channels" one byte before the table (SAFE_MIN(-1, ...) is -1), over zone 0: here it is
@@ -310,6 +390,9 @@ static uint16_t css_from_codeplug(uint16_t tone)
     if ((tone == 0) || (tone == CODEPLUG_CSS_NONE)) {
         return CODEPLUG_CSS_NONE;
     }
+    if ((tone & TONES_DCS) && ((tone & TONES_DCS_CODE) == 0x345)) {
+        return (uint16_t)((tone & ~TONES_DCS_CODE) | 0x346); // D345 (not a DCS code) in older lists: D346 (#206)
+    }
     return ((tone & 0xC000) == 0) ? (uint16_t)codeplug_bcd_to_int(tone) : tone;
 }
 
@@ -336,7 +419,8 @@ static uint32_t channel_address(int number)
 // The 56 stored bytes to numbers (frequencies in 10 Hz, tones as numbers)
 // The order of the mode key, and the analog modes as stored in opendmr_mode (codeplug.h)
 static const uint8_t mode_order[] = {CODEPLUG_MODE_FM, CODEPLUG_MODE_AM, CODEPLUG_MODE_USB, CODEPLUG_MODE_LSB,
-                                     CODEPLUG_MODE_DMR, CODEPLUG_MODE_P25, CODEPLUG_MODE_NXDN};
+                                     CODEPLUG_MODE_DMR, CODEPLUG_MODE_P25, CODEPLUG_MODE_NXDN, CODEPLUG_MODE_M17,
+                                     CODEPLUG_MODE_YSF, CODEPLUG_MODE_DSTAR};
 // opendmr_mode: OPENDMR_MODE_TAG | 1 AM, 2 USB, 3 LSB; anything else FM (the byte was the GD-77's Tx signalling, 0 ..
 // 3 in an old codeplug: the tag keeps such a value from being taken for a mode)
 static const uint8_t analog_modes[] = {CODEPLUG_MODE_FM, CODEPLUG_MODE_AM, CODEPLUG_MODE_USB, CODEPLUG_MODE_LSB};
@@ -344,6 +428,9 @@ static const uint8_t analog_modes[] = {CODEPLUG_MODE_FM, CODEPLUG_MODE_AM, CODEP
 #define OPENDMR_MODE_TAG 0xA0
 #define OPENDMR_MODE_P25 (OPENDMR_MODE_TAG | 4) // with mode 1 (digital)
 #define OPENDMR_MODE_NXDN (OPENDMR_MODE_TAG | 5) // with mode 1 (digital)
+#define OPENDMR_MODE_M17 (OPENDMR_MODE_TAG | 6)  // with mode 1 (digital)
+#define OPENDMR_MODE_YSF (OPENDMR_MODE_TAG | 7)  // with mode 1 (digital)
+#define OPENDMR_MODE_DSTAR (OPENDMR_MODE_TAG | 8) // with mode 1 (digital)
 #define MODE_ORDER   ((int)(sizeof(mode_order) / sizeof(mode_order[0])))
 
 const char *codeplug_mode_name(uint8_t mode)
@@ -351,7 +438,8 @@ const char *codeplug_mode_name(uint8_t mode)
     static const char *const names[CODEPLUG_MODES] = {
         [CODEPLUG_MODE_FM] = "FM", [CODEPLUG_MODE_DMR] = "DMR", [CODEPLUG_MODE_AM] = "AM",
         [CODEPLUG_MODE_USB] = "USB", [CODEPLUG_MODE_LSB] = "LSB", [CODEPLUG_MODE_P25] = "P25",
-        [CODEPLUG_MODE_NXDN] = "NXDN",
+        [CODEPLUG_MODE_NXDN] = "NXDN", [CODEPLUG_MODE_M17] = "M17", [CODEPLUG_MODE_YSF] = "YSF",
+        [CODEPLUG_MODE_DSTAR] = "D-STAR",
     };
 
     return (mode < CODEPLUG_MODES) ? names[mode] : "FM";
@@ -373,6 +461,9 @@ static void channel_from_codeplug(codeplug_channel_t *channel)
     if (channel->mode != 0) {
         channel->mode = (channel->opendmr_mode == OPENDMR_MODE_P25)    ? CODEPLUG_MODE_P25
                         : (channel->opendmr_mode == OPENDMR_MODE_NXDN) ? CODEPLUG_MODE_NXDN
+                        : (channel->opendmr_mode == OPENDMR_MODE_M17)  ? CODEPLUG_MODE_M17
+                        : (channel->opendmr_mode == OPENDMR_MODE_YSF)  ? CODEPLUG_MODE_YSF
+                        : (channel->opendmr_mode == OPENDMR_MODE_DSTAR) ? CODEPLUG_MODE_DSTAR
                                                                        : CODEPLUG_MODE_DMR;
     } else {
         uint8_t index = (uint8_t)(channel->opendmr_mode ^ OPENDMR_MODE_TAG);
@@ -396,6 +487,9 @@ static void channel_to_codeplug(const codeplug_channel_t *channel, codeplug_chan
     stored->mode = (codeplug_mode_is_digital(channel->mode) ? 1 : 0);
     stored->opendmr_mode = (channel->mode == CODEPLUG_MODE_P25)    ? OPENDMR_MODE_P25
                            : (channel->mode == CODEPLUG_MODE_NXDN) ? OPENDMR_MODE_NXDN
+                           : (channel->mode == CODEPLUG_MODE_M17)  ? OPENDMR_MODE_M17
+                           : (channel->mode == CODEPLUG_MODE_YSF)  ? OPENDMR_MODE_YSF
+                           : (channel->mode == CODEPLUG_MODE_DSTAR) ? OPENDMR_MODE_DSTAR
                                                                    : 0; // FM, DMR: as the CPS writes it
     for (uint8_t i = 1; i < ANALOG_MODES; i++) {
         if (analog_modes[i] == channel->mode) {
@@ -416,6 +510,13 @@ bool codeplug_get_channel(int number, codeplug_channel_t *channel)
     }
     channel_from_codeplug(channel);
     return true;
+}
+
+// At power off: the last used table (the changes made with the keys on the channel screen are not written:
+// channel_screen.c)
+static void power_off_save(void)
+{
+    last_used_save();
 }
 
 /*
@@ -470,7 +571,7 @@ bool codeplug_write_channel(int number, const codeplug_channel_t *channel)
     return flash_write(channel_address(number), (const uint8_t *)&stored, CHANNEL_SIZE);
 }
 
-// The bit of the channel in the table before its bank, then the tables read again
+// The bit of the channel in the table before its bank, and in the copy of that table here
 int codeplug_write_new_channel(const codeplug_channel_t *channel)
 {
     int number = CODEPLUG_CHANNELS_MIN;
@@ -493,7 +594,10 @@ int codeplug_write_new_channel(const codeplug_channel_t *channel)
     if (!flash_write(address, &byte, 1)) {
         return 0;
     }
-    codeplug_init();
+    // Not codeplug_init(): it would also read back the last used table, which the flash has only as of the last
+    // power off (last_used_save())
+    channels_in_use[index / 8] |= (uint8_t)(1 << (index % 8));
+    channel_total++;
     return number;
 }
 
@@ -800,12 +904,18 @@ bool codeplug_get_dtmf_contact(int position, codeplug_dtmf_contact_t *contact)
 }
 
 // The signalling DTMF settings (0x1400 in the EEPROM part), the durations at 0x72. The default codeplugs had 128 as the
-// tail: above 1 s it is 500 ms; a rate out of 1 .. 10 is 2, as an unread one
+// tail: above 1 s it is 500 ms. A codeplug from elsewhere can have anything there (0xFF: 25.5 s before the first
+// digit, * 2.55 s longer; #177), so the delay and the extra times are kept to 1 s too; a rate out of 1 .. 10 (0xFF,
+// or an unread one) is 5 digits a second, as our CPS writes it (2 made a node number take 4 s: #177). Our CPS edits
+// them too (Radio settings, DTMF)
 #define ADDR_DTMF_DURATIONS (0x1400 + 0x72)
 #define DTMF_TAIL_MAX       10
 #define DTMF_TAIL_DEFAULT   5
-#define DTMF_RATE_DEFAULT   2
+#define DTMF_RATE_DEFAULT   5
 #define DTMF_RATE_MAX       10
+#define DTMF_DELAY_MAX      10  // x 100 ms
+#define DTMF_DELAY_DEFAULT  5
+#define DTMF_EXTRA_MAX      100 // x 10 ms
 
 _Static_assert(sizeof(codeplug_dtmf_durations_t) == 5, "the DTMF durations are 5 bytes in the codeplug");
 
@@ -819,6 +929,15 @@ void codeplug_get_dtmf_durations(codeplug_dtmf_durations_t *durations)
     }
     if ((durations->rate < 1) || (durations->rate > DTMF_RATE_MAX)) {
         durations->rate = DTMF_RATE_DEFAULT;
+    }
+    if (durations->first_digit_delay > DTMF_DELAY_MAX) {
+        durations->first_digit_delay = DTMF_DELAY_DEFAULT;
+    }
+    if (durations->first_duration > DTMF_EXTRA_MAX) {
+        durations->first_duration = 0;
+    }
+    if (durations->other_duration > DTMF_EXTRA_MAX) {
+        durations->other_duration = 0;
     }
 }
 

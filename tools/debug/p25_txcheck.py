@@ -27,7 +27,7 @@ from p25_phy import bits_of, to_air  # noqa: E402
 
 ROOT = os.path.join(HERE, '..', '..')
 BUILD = os.path.join(ROOT, 'p25', 'bin', 'p25_build.exe')
-TAP_BLOCKS, TAP_SIZE = 128, 44
+TAP_SIZE = 44
 
 
 def test_frame(n):
@@ -44,12 +44,12 @@ def test_frame(n):
 SYNC = [1, 1, 1, 1, 1, 3, 1, 1, 3, 3, 1, 1, 3, 3, 3, 3, 1, 3, 1, 3, 3, 3, 3, 3]  # 0x5575F5FF77FF
 
 
-def sent_stream(fn0, src, ldus=120, lead=0):
+def sent_stream(fn0, src, ldus=120, lead=0, tg=1):
     """What the radio sent: the preamble blocks (+3, -3, ...), HDU, the LDUs, TDU, zeros to a whole block."""
     with tempfile.TemporaryDirectory() as d:
         imbe, out = os.path.join(d, 'f.imbe'), os.path.join(d, 'f.bin')
         open(imbe, 'wb').write(b''.join(test_frame(fn0 + n) for n in range(9 * ldus)))
-        subprocess.run([BUILD, imbe, out, '0x293', '1', str(src)], check=True, capture_output=True)
+        subprocess.run([BUILD, imbe, out, '0x293', str(tg), str(src)], check=True, capture_output=True)
         tx = np.fromfile(out, np.uint8)
     d = np.stack([(tx >> 6) & 3, (tx >> 4) & 3, (tx >> 2) & 3, tx & 3], 1).ravel()
     head = np.tile(np.array([1, 3], np.uint8), 72 * lead)  # p25_radio.c p25_tx_lead: +3, -3, ... (0x77 bytes)
@@ -76,6 +76,10 @@ def main():
 
     tx, ts = Radio(a.tx), Symbols(a.tx_elf)
     rx, rs = Radio(a.rx), Symbols(a.rx_elf)
+    TAP_BLOCKS = rs.size('p25_tap') // TAP_SIZE  # noqa: N806 (the ring's length: src/Makefile DEBUG=p25)
+    if TAP_BLOCKS < 2:
+        raise SystemExit('p25_tap has %d block in %s: the receiver needs a debug build (make DEBUG=p25)' %
+                         (TAP_BLOCKS, a.rx_elf))
     fn0 = a.fn0 if a.fn0 is not None else int(time.time()) % 50000 * 10
     sets = [('p25_tx_source', 1), ('p25_tx_fn0', fn0)] + [(kv.split('=')[0], int(kv.split('=')[1], 0)) for kv in a.set]
     for name, value in sets:
@@ -95,6 +99,9 @@ def main():
     state, blocks, under = (u32(tx, ts, n) for n in ('p25_phy_tx_state', 'p25_phy_tx_blocks', 'p25_phy_tx_underrun'))
     ldus = struct.unpack('<4I', tx.mem_read(ts.resolve('p25_tx_stats'), 16))[1] - ldus0
     head1 = u32(rx, rs, 'p25_tap_head')
+    if (head1 - head0) & 0xFFFFFFFF > TAP_BLOCKS:
+        print('the tap holds %d blocks (%.2f s): only the last of the %d received are checked' %
+              (TAP_BLOCKS, TAP_BLOCKS * 0.03, (head1 - head0) & 0xFFFFFFFF))
     new = min((head1 - head0) & 0xFFFFFFFF, TAP_BLOCKS)
     tap = rs.resolve('p25_tap')
     raw = b''
@@ -106,7 +113,8 @@ def main():
         got.append(struct.unpack('<II', e[:8]) + (e[8:],))
 
     lead = u32(tx, ts, 'p25_tx_lead')
-    d = sent_stream(fn0, src, ldus, lead)  # exactly what was sent
+    tg = struct.unpack('<H', tx.mem_read(ts.resolve('tx_tgid'), 2))[0]  # p25_radio.c: the channel's talk group
+    d = sent_stream(fn0, src, ldus, lead, tg)  # exactly what was sent
     W = 12
     idx = {}
     for i in range(len(d) - W):
@@ -120,7 +128,7 @@ def main():
         if data == prev:
             empty += 1
         prev = data
-        a_ = to_air(bits_of(data), kind & 3)
+        a_ = to_air(bits_of(data), kind if kind == 0x10 else kind & 3)
         if a_ is None:
             continue
         r = np.array([(a_[2 * j] << 1) | a_[2 * j + 1] for j in range(144)], np.uint8)

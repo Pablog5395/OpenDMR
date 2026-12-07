@@ -55,8 +55,13 @@
 #define HUNT_THRESH   3482                   // 0.85 (Q12): the correlation to take an FSW while hunting
 #define TRACK_THRESH  2458                   // 0.60: ... and while locked (near where it is due)
 #define HUNT_APART    (3 * SPS_NOMINAL)      // candidates this far apart are different peaks
-#define HUNT_SPAN     (NXDN_FRAME_SYMS * SPS_NOMINAL) // looked at after the first over it, for the best
+#define HUNT_SPAN     (NXDN_FRAME_SYMS * SPS_NOMINAL) // looked at after the first over it, for the best ...
+#define HUNT_FAST     3891                   // ... but one of 0.95 or more: only its peak (4 symbols), its frame tried
+#define FAST_SPAN     (4 * SPS_NOMINAL)      // at once. A whole frame cost the call's first frame now and then; that
+                                             // only, a frame's content looking like an FSW (0.88) was taken in a weak
+                                             // signal (-115 dBm) where the FSW was 0.99 (2026-11-21)
 #define MAX_MISSES    3      // frames in a row without their FSW: hunting again
+#define MAX_UNCHECKED 2      // frames in a row with their FSW but no CRC holding (frame_decode()): hunting again
 #define PAYLOAD       182
 #define LICH_SYMS     8
 #define SACCH_SYMS    30
@@ -73,27 +78,34 @@
 static const int8_t fsw[10] = {-3, 1, -3, 3, -3, -3, 3, 3, -1, 3}; // zero mean, sum of squares 74
 #define FSW_NORM2 74
 
-static int32_t lp[NXDN_LP_TAPS];
+static int16_t lp[NXDN_LP_TAPS]; // Q13
 static uint8_t pn[PAYLOAD]; // the scrambler's bits: 1 inverts the symbol
 static bool tables_ready;
+
+// tests (nxdn/c/test_core.c from the environment): 1 the levels from each frame's decisions (fsk4_relevel(): the FM's
+// non-linearity and DC; DMR's and M17's 3-tap equaliser made it worse here); the input low-pass's cut-off
+volatile int nxdn_rx_opt = 1;
+int nxdn_rx_lp_hz = 2000;
 
 static void tables(void)
 {
     if (tables_ready) {
         return;
     }
-    // a Hamming-windowed sinc at 1440 Hz (0.6 x 2400) for 8 kHz, unit gain at DC
+    // a Hamming-windowed sinc at 2000 Hz for 8 kHz, unit gain at DC (1440 Hz before: the symbols' intersymbol
+    // interference cost more than the noise let in, 2026-11-21: -110 dBm 0.67 % -> 0.06 %, -115 dBm 0.82 % -> 0.29 %
+    // with the levels from the decisions, nxdn/py/tap_ber.py)
     float h[NXDN_LP_TAPS], sum = 0.0f;
     for (int i = 0; i < NXDN_LP_TAPS; i++) {
         float t = (float)i - (NXDN_LP_TAPS - 1) / 2.0f;
-        float fc = 1440.0f / 8000.0f;
+        float fc = (float)nxdn_rx_lp_hz / 8000.0f;
         h[i] = (t == 0.0f) ? 2.0f * fc : sinf(2.0f * (float)M_PI * fc * t) / ((float)M_PI * t);
         h[i] *= 0.54f - 0.46f * cosf(2.0f * (float)M_PI * (float)i / (NXDN_LP_TAPS - 1));
         sum += h[i];
     }
     for (int i = 0; i < NXDN_LP_TAPS; i++) {
         float q = h[i] / sum * (float)(1 << LP_SHIFT);
-        lp[i] = (int32_t)((q >= 0.0f) ? (q + 0.5f) : (q - 0.5f));
+        lp[i] = (int16_t)((q >= 0.0f) ? (q + 0.5f) : (q - 0.5f));
     }
     // TS 1-A 4.6: S8 .. S0 from 0 1 1 1 0 0 1 0 0; out S0, S0 ^ S4 shifted in at S8
     uint16_t s = 0x0E4; // bit k = S_k
@@ -110,30 +122,24 @@ void nxdn_rx_init(nxdn_rx *r, nxdn_frame_cb cb, void *ctx)
 {
     tables();
     memset(r, 0, sizeof(*r));
+    fsk4_ring_init(&r->ring, r->buf, NXDN_RING);
+    fsk4_fir_init(&r->lp, lp, r->hist, NXDN_LP_TAPS, LP_SHIFT);
     r->cb = cb;
     r->ctx = ctx;
     r->period = SPS_NOMINAL;
     r->polarity = 1;
-    r->deemph_q4 = 77; // 4.8 samples
+    r->deemph_q4 = 0; // flat discriminator (AFREC_BW_FLAT: no de-emphasis undone)
     r->hunt_first = -1;
+    r->last_lich = -1;
+    r->coasted = 0;
 }
 
 /* ---- sample access ---- */
 
-// the filtered signal at time t (samples Q12), cubic (Catmull-Rom) between the samples, the fraction in Q8; the
-// samples within +-2^16 keep every product within 32 bits
+// the filtered signal at time t (samples Q12), cubic (fsk4.c)
 static int32_t at(const nxdn_rx *r, int32_t t)
 {
-    int32_t i = t >> Q;
-    int32_t u = (t & (ONE - 1)) >> (Q - 8);
-    int32_t p0 = r->ring[(uint32_t)(i - 1) % NXDN_RING];
-    int32_t p1 = r->ring[(uint32_t)i % NXDN_RING];
-    int32_t p2 = r->ring[(uint32_t)(i + 1) % NXDN_RING];
-    int32_t p3 = r->ring[(uint32_t)(i + 2) % NXDN_RING];
-    int32_t c3 = 3 * (p1 - p2) + p3 - p0;
-    int32_t c2 = 2 * p0 - 5 * p1 + 4 * p2 - p3 + ((u * c3) >> 8);
-    int32_t c1 = p2 - p0 + ((u * c2) >> 8);
-    return p1 + ((u * c1) >> 9);
+    return fsk4_at(&r->ring, t);
 }
 
 static uint32_t isqrt64(uint64_t v)
@@ -321,7 +327,13 @@ static void vch(const int16_t *sym, uint8_t out[9])
     }
 }
 
-/* ---- a frame ---- */
+#define COAST_FRAMES_MAX 2
+
+static bool is_superframe(uint8_t lich)
+{
+    uint8_t func = NXDN_LICH_FUNC(lich);
+    return (func == 2); // SACCH superframe
+}
 
 static int32_t iabs(int32_t v)
 {
@@ -350,8 +362,15 @@ static bool frame_decode(const nxdn_rx *r, int32_t t0, int polarity, int32_t c, 
     if (a <= 0) {
         return false;
     }
+    int32_t z[NXDN_FRAME_SYMS];
+    for (int k = 0; k < NXDN_FRAME_SYMS; k++) {
+        z[k] = ((v[k] - b) * 256) / a; // Q8 levels (+3: 768)
+    }
+    if (nxdn_rx_opt & 1) { // the four levels from the frame's own decisions, thresholds at their midpoints
+        fsk4_relevel(z, NXDN_FRAME_SYMS);
+    }
     for (int k = 0; k < PAYLOAD; k++) {
-        int32_t s = ((v[10 + k] - b) * 256) / a; // Q8
+        int32_t s = z[10 + k];
         s = (s > 2047) ? 2047 : ((s < -2047) ? -2047 : s);
         p[k] = (int16_t)(pn[k] ? -s : s);
     }
@@ -366,10 +385,13 @@ static bool frame_decode(const nxdn_rx *r, int32_t t0, int polarity, int32_t c, 
         f.lich = (uint8_t)((f.lich << 1) | lb[k]);
     }
     f.lich_ok = ((lb[0] ^ lb[1] ^ lb[2] ^ lb[3]) == lb[7]);
+    bool can_coast = (r->state == 1) && (r->last_lich >= 0) && is_superframe((uint8_t)r->last_lich) &&
+                     (r->coasted < COAST_FRAMES_MAX);
     int rf = NXDN_LICH_RF(f.lich);
-    if (f.lich_ok && ((rf == 1) || (rf == 2))) { // traffic: SACCH + two halves
+    bool lich_traffic = f.lich_ok && ((rf == 1) || (rf == 2));
+    if (lich_traffic || can_coast) { // traffic: SACCH + two halves
         f.sacch_ok = sacch(&p[LICH_SYMS], &f.sacch_sr, &f.sacch_data);
-        int option = NXDN_LICH_OPTION(f.lich);
+        int option = lich_traffic ? NXDN_LICH_OPTION(f.lich) : NXDN_LICH_OPTION(r->last_lich);
         for (int h = 0; h < 2; h++) {
             const int16_t *half = &p[LICH_SYMS + SACCH_SYMS + h * 2 * VCH_SYMS];
             bool is_facch = false;
@@ -387,7 +409,8 @@ static bool frame_decode(const nxdn_rx *r, int32_t t0, int polarity, int32_t c, 
         }
     }
     *out = f;
-    return f.lich_ok && (((rf != 1) && (rf != 2)) || f.sacch_ok);
+    // a frame: a traffic one whose SACCH or a FACCH1 CRC holds, or coasting during an active superframe call
+    return (lich_traffic && (f.sacch_ok || f.facch_ok)) || (can_coast && f.halves);
 }
 
 static void deliver(nxdn_rx *r, const nxdn_frame_t *f)
@@ -427,34 +450,38 @@ static void candidate(nxdn_rx *r, int32_t t, int32_t c)
 
 static void process(nxdn_rx *r)
 {
-    int32_t have = (int32_t)(r->n << Q);
+    int32_t have = (int32_t)(r->ring.n << Q);
     int32_t span = 9 * r->period + 3 * ONE; // what an FSW needs from its start
     int32_t oldest = have - ((NXDN_RING - 8) << Q);
 
     for (;;) {
         if (r->state == 0) {
-            // hunting: every 1/3 sample, the best over a whole frame after the first over the threshold (a frame's
-            // content can look like an FSW: the test signal's last 10 symbols did, 10 symbols before the real one).
-            // It goes on from where it stopped when more samples come.
+            // hunting: every 1/3 sample, the best within HUNT_SPAN of the first over the threshold (a frame's content
+            // can look like an FSW: the test signal's last 10 symbols did, 10 symbols before the real one; its frame
+            // does not decode, and the hunt goes on). It goes on from where it stopped when more samples come.
             if (r->hunt_t < oldest) {
                 r->hunt_t = oldest;
                 r->hunt_first = -1;
             }
             while ((r->hunt_t + span + 2 * SPS_NOMINAL) < have) {
-                if ((r->hunt_first >= 0) && (r->hunt_t > r->hunt_first + HUNT_SPAN)) {
+                if ((r->hunt_first >= 0) && (r->hunt_t > r->hunt_end)) {
                     break;
                 }
                 int32_t c = corr(r, r->hunt_t, SPS_NOMINAL, HUNT_THRESH);
                 if (iabs(c) >= HUNT_THRESH) {
                     if (r->hunt_first < 0) {
                         r->hunt_first = r->hunt_t;
+                        r->hunt_end = r->hunt_t + HUNT_SPAN;
                         r->ncand = 0;
+                    }
+                    if ((iabs(c) >= HUNT_FAST) && (r->hunt_end > r->hunt_t + FAST_SPAN)) {
+                        r->hunt_end = r->hunt_t + FAST_SPAN;
                     }
                     candidate(r, r->hunt_t, c);
                 }
                 r->hunt_t += HUNT_STEP;
             }
-            if ((r->hunt_first < 0) || (r->hunt_t <= r->hunt_first + HUNT_SPAN)) {
+            if ((r->hunt_first < 0) || (r->hunt_t <= r->hunt_end)) {
                 return; // more samples first
             }
             // the candidates refined to 1/24 sample; which one is the frame: told by decoding (state 2)
@@ -517,6 +544,14 @@ static void process(nxdn_rx *r)
             r->polarity = (r->cand_c[pick] > 0) ? 1 : -1;
             r->t0 = r->cand_t[pick];
             r->state = 1;
+            r->unchecked = 0;
+            if (f.lich_ok) {
+                r->last_lich = (int8_t)f.lich;
+                r->coasted = 0;
+            } else {
+                r->last_lich = -1;
+                r->coasted = 0;
+            }
             deliver(r, &f);
             r->t0 += NXDN_FRAME_SYMS * r->period;
             continue;
@@ -552,12 +587,32 @@ static void process(nxdn_rx *r)
             r->t0 = bt;
             r->misses = 0;
             nxdn_frame_t f;
-            frame_decode(r, r->t0, r->polarity, bc, &f);
+            if (frame_decode(r, r->t0, r->polarity, bc, &f)) {
+                r->unchecked = 0;
+                int rf = NXDN_LICH_RF(f.lich);
+                if (f.lich_ok && ((rf == 1) || (rf == 2)) && (f.sacch_ok || f.facch_ok)) {
+                    r->last_lich = (int8_t)f.lich;
+                    r->coasted = 0;
+                } else if (r->last_lich >= 0) {
+                    r->coasted++;
+                }
+            } else if (++r->unchecked >= MAX_UNCHECKED) { // an FSW, nothing in the frame checked: noise
+                r->state = 0;
+                r->hunt_t = r->t0 + NXDN_FRAME_SYMS * r->period;
+                r->hunt_first = -1;
+                r->last_lich = -1;
+                r->coasted = 0;
+                r->lost_sync++;
+                deliver(r, &f);
+                continue;
+            }
             deliver(r, &f);
         } else if (++r->misses >= MAX_MISSES) {
             r->state = 0;
             r->hunt_t = r->t0;
             r->hunt_first = -1;
+            r->last_lich = -1;
+            r->coasted = 0;
             r->lost_sync++;
             continue;
         }
@@ -574,26 +629,18 @@ void nxdn_rx_samples(nxdn_rx *r, const int16_t *x, int count)
         int32_t y = s + ((r->deemph_q4 * (s - r->x_prev)) >> 4); // the receive de-emphasis undone
         r->x_prev = s;
         y = (y > 131071) ? 131071 : ((y < -131071) ? -131071 : y);
-        r->hist[r->hist_pos] = y;
-        int32_t acc = 0;
-        int k = r->hist_pos;
-        for (int j = 0; j < NXDN_LP_TAPS; j++) {
-            acc += lp[j] * r->hist[k];
-            k = (k == 0) ? (NXDN_LP_TAPS - 1) : (k - 1);
-        }
-        r->hist_pos = (r->hist_pos + 1) % NXDN_LP_TAPS;
-        acc >>= LP_SHIFT;
-        r->ring[r->n % NXDN_RING] = (acc > SAMPLE_MAX) ? SAMPLE_MAX : ((acc < -SAMPLE_MAX) ? -SAMPLE_MAX : acc);
-        r->n++;
+        int32_t acc = fsk4_fir_step(&r->lp, y);
+        fsk4_put(&r->ring, (acc > SAMPLE_MAX) ? SAMPLE_MAX : ((acc < -SAMPLE_MAX) ? -SAMPLE_MAX : acc));
     }
     process(r);
     // the times kept small (32-bit Q12 times need them under 2^19 samples), moved back by a multiple of the ring
-    if (r->n >= REBASE_AT) {
-        r->n -= REBASE_BY;
+    if (r->ring.n >= REBASE_AT) {
+        fsk4_rebase(&r->ring, REBASE_BY);
         r->t0 -= (int32_t)(REBASE_BY << Q);
         r->hunt_t -= (int32_t)(REBASE_BY << Q);
         if (r->hunt_first >= 0) {
             r->hunt_first -= (int32_t)(REBASE_BY << Q);
+            r->hunt_end -= (int32_t)(REBASE_BY << Q);
         }
         for (int i = 0; i < r->ncand; i++) {
             r->cand_t[i] -= (int32_t)(REBASE_BY << Q);

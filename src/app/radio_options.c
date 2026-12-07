@@ -41,6 +41,9 @@
 #include "message_box.h"
 #include "codeplug.h"
 #include "vfo_screen.h"
+#include "channel_screen.h"
+#include "sms_screen.h"
+#include "extra_options.h"
 
 #define BAND_LIMITS_MODES     3 // off, on (the legacy bands), from the CPS
 #define CAPTURE_TIMEOUT_MIN   2 // s
@@ -241,7 +244,7 @@ static const ui_custom_t user_power = {
 
 static void default_power_format(char *buffer, size_t size)
 {
-    snprintf(buffer, size, "%s", bottom_bar_power_label(settings.tx_power_level));
+    snprintf(buffer, size, "%s", bars_power_label(settings.tx_power_level));
 }
 
 static void default_power_change(int direction, uint8_t modifiers)
@@ -269,7 +272,8 @@ static void power_to_all_answered(bool yes)
         return;
     }
     count = codeplug_set_all_power((uint8_t)(settings.tx_power_level + 1));
-    vfo_screen_reload();
+    vfo_screen_set_power((uint8_t)(settings.tx_power_level + 1));
+    channel_screen_forget_power(); // the channel screen's power set with the keys gives way to it
     snprintf(power_line, sizeof(power_line), "%s %d", text(TEXT_POWER_TO_ALL_DONE), (count < 0) ? 0 : count);
     power_result = (message_box_t){.title = text(TEXT_POWER_TO_ALL),
                                    .line1 = (count < 0) ? text(TEXT_ERROR) : power_line,
@@ -279,14 +283,14 @@ static void power_to_all_answered(bool yes)
 
 static void power_to_all_format(char *buffer, size_t size)
 {
-    snprintf(buffer, size, "%s", bottom_bar_power_label(settings.tx_power_level));
+    snprintf(buffer, size, "%s", bars_power_label(settings.tx_power_level));
 }
 
 static void power_to_all_select(void)
 {
     power_question = (message_box_t){.title = text(TEXT_POWER_TO_ALL),
                                      .line1 = text(TEXT_POWER_TO_ALL_ASK),
-                                     .line2 = bottom_bar_power_label(settings.tx_power_level),
+                                     .line2 = bars_power_label(settings.tx_power_level),
                                      .buttons = MESSAGE_BOX_YES_NO,
                                      .answered = power_to_all_answered};
     ui_push(&message_box_screen, &power_question);
@@ -320,6 +324,7 @@ static const ui_item_t radio_options_items[] = {
     {TEXT_POWER_TO_ALL, ICONS_COUNT, UI_ITEM_CUSTOM, &power_to_all, NULL},
     {TEXT_USER_POWER, ICONS_COUNT, UI_ITEM_CUSTOM, &user_power, NULL},
     {TEXT_DMR_CRC, ICONS_COUNT, UI_ITEM_BIT, &dmr_crc, NULL},
+    {TEXT_SMS_FORMAT, ICONS_COUNT, UI_ITEM_CUSTOM, &sms_format_item, NULL},
 };
 
 const ui_list_t radio_options = {

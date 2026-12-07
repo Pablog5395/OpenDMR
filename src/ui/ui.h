@@ -32,6 +32,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "codeplug.h"
+#include "text.h"
 
 // The UI framework (docs/ui-design.md 6): events from the input service and the other services go into a queue; the
 // UI task gives them to the screen on top of the stack and draws the whole screen into the frame buffer when the
@@ -77,6 +78,7 @@ typedef enum {
     UI_EVENT_ROTARY,      // steps: + clockwise
     UI_EVENT_DATA,        // what: UI_DATA_x changed
     UI_EVENT_TIMER,       // the timer of the screen (ui_timer_start())
+    UI_EVENT_NOTICE,      // ui_notify(): taken by the UI task, the screens don't see it
 } ui_event_type_t;
 
 // What changed, for UI_EVENT_DATA
@@ -88,6 +90,9 @@ typedef enum {
 #define UI_DATA_HOTSPOT    0x0020 // hotspot.c: a host wants it, it ended, or what it shows changed
 #define UI_DATA_CPS        0x0040 // cps_screen.c: the CPS opened, rendered or closed its screen, or more data went
 #define UI_DATA_GPS        0x0080 // gps.c: the fix came or went (the status bar's GPS icon)
+#define UI_DATA_SMS        0x0100 // sms.c: a message came, or one sent got its result
+#define UI_DATA_CLI_SET   0x0400 // cli_ui.c: a "set" command waits for the home screen (cli_apply_set())
+#define UI_DATA_DUAL_WATCH 0x0200 // dual_watch.c: back after the scan that paused it (the home screens show it)
 
 // What a key event comes from, besides a key (0)
 #define UI_KEY_FROM_VOX 0x0001 // radio.c: the VOX's PTT press and release
@@ -125,18 +130,59 @@ bool ui_post(const ui_event_t *ev); // from a task
 bool ui_post_from_isr(const ui_event_t *ev);
 
 void ui_push(const ui_screen_t *screen, void *arg);
+// As ui_push(), opened from a menu item: its icon (icons.h) on the screen's title (bars_draw_title())
+#define UI_NO_ICON 0xFF
+void ui_push_titled(const ui_screen_t *screen, void *arg, uint8_t icon);
 void ui_pop(void);
 void ui_replace(const ui_screen_t *screen, void *arg);
 void ui_home(void);
+// fn(arg) done as by the screen under the one on top (the dual watch over the channel or VFO screen gives it the keys
+// of its selected path): the top one is left and taken off meanwhile, then put back without its enter when the same
+// screen is under it again with nothing over it and keep() says so. true: put back (it goes on: its timer, ...);
+// false: another screen is on top now (fn pushed a menu, or replaced the screen: its enter may push the top one again)
+bool ui_under(bool (*fn)(void *arg), void *arg, bool (*keep)(void));
+bool ui_handle_under(const ui_event_t *ev, bool (*keep)(void)); // ui_under() with that screen's handle(ev)
 // The channel of the screens (the first from the top that has one) to the radio, which takes the same one again
 // without a change. The UI task does it after each event; before a transmission it is done at once (tx_screen.c)
 void ui_tune(void);
 void ui_redraw(void);    // after the current event
+// The frame being drawn (its hash and each window of it call the screen's draw(): frame_values.h)
+uint32_t ui_frame(void);
+// When it began (systime_get_ms()): the time a draw() shows, the same in each of its calls (a second ticking over
+// between them would put two values in one frame)
+uint32_t ui_frame_ms(void);
 const ui_screen_t *ui_top_screen(void); // the screen on top
 void *ui_arg(void);      // the arg the screen on top was pushed with
+uint8_t ui_title_icon(void); // the icon the screen on top was pushed with (ui_push_titled()); UI_NO_ICON: none
 int32_t *ui_state(void); // a value kept for the screen on top, 0 when pushed (e.g. its selected row)
 
 void ui_timer_start(uint32_t ms); // one UI_EVENT_TIMER for the screen on top, after ms
+
+// A notice: a bubble in the middle of whatever screen is on top, for what the user should know at once (an APRS
+// beacon going out, its result). It closes by itself after ms, or at the user's next key, knob step or PTT: that
+// press only closes it (the PTT still transmits). A new one replaces the one showing. From any task (it goes
+// through the event queue); line2 TEXT_COUNT: one line.
+typedef enum {
+    UI_NOTICE_INFO,  // an i
+    UI_NOTICE_TX,    // an antenna: something goes on the air
+    UI_NOTICE_OK,    // a tick: done
+    UI_NOTICE_ERROR, // a cross: did not happen
+    UI_NOTICE_MAIL,  // an envelope: a message came
+    UI_NOTICE_LOCK,  // an i in a ring, as UI_NOTICE_INFO: the keypad locked (lock_screen.c)
+    UI_NOTICE_UNLOCK, // a tick: unlocked
+} ui_notice_kind_t;
+
+#define UI_NOTICE_MS_MAX 25500 // the longest (100 ms steps in the event)
+
+bool ui_notify(text_id_t line1, text_id_t line2, ui_notice_kind_t kind, uint32_t ms);
+// the same with a text of its own as line2 (a caller's name: copied, UI_NOTICE_TEXT_MAX octets of it)
+#define UI_NOTICE_TEXT_MAX 47
+bool ui_notify_text(text_id_t line1, const char *line2, ui_notice_kind_t kind, uint32_t ms);
+// notice.c, by the UI task; line2_text: the text of line2 when not NULL (line2 then ignored)
+void ui_notice_draw(text_id_t line1, text_id_t line2, const char *line2_text, ui_notice_kind_t kind);
+// The left key on a notice of that kind: it closes it and does action (the UI task; NULL: none, as any key); while it
+// shows, the soft keys say so (label, Close: the right key, as any other, only closes it)
+void ui_set_notice_action(ui_notice_kind_t kind, void (*action)(void), text_id_t label);
 void ui_key_beep(const int16_t *melody); // from handle(): the beep of this key instead of the key beep; NULL: none
 void ui_timer_stop(void);
 

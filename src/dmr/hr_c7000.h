@@ -38,6 +38,7 @@
 
 #define AMBE_AUDIO_LENGTH         27
 #define LC_DATA_LENGTH            12
+#define DMR_DATA_BURSTS_MAX       12
 #define MODEM_VOICE      (volatile uint8_t *)(0x16000960)
 #define RECV_INFO_COUNT_FSK_REG (*(volatile uint32_t*)(USB_BASE + 0x164))
 
@@ -95,6 +96,7 @@ void HRC7000ClearTimecodeSynchronisation(void);
 void HRC7000ClearColorCodeSynchronisation(void);
 void HRC7000SetTalkerAlias(const char *text);
 void HRC7000SetTalkerAliasLocation(uint32_t Lat, uint32_t Lon);
+uint8_t getCurrentTATxFlag(void); // the channel's TA Tx setting (off, APRS, text, both)
 bool HRC7000IRQHandlerIsRunning(void);
 bool HRC7000HasGotSync(void);
 bool HRC7000CCIsHeld(void);
@@ -137,5 +139,11 @@ void hrc7000SetInIRQHandler(bool in);
 void HRC7000SendTone(int tonefreq);
 void HRC7000MuteFmAudio(bool ismute);
 void HRC7000SetMic(bool isOn);
+
+// APRS over DMR: queue an unconfirmed data transmission (CSBK / data header / Rate 1/2, 10 or 12 octets per burst).
+bool HRC7000SendDataBursts(const uint8_t *types, const uint8_t *lengths, const uint8_t (*payloads)[12], uint8_t count);
+bool HRC7000DataBurstsDone(void);
+bool HRC7000DataBurstsFailed(void); // ended by a wake failure, an engine reset or HRC7000AbortDataBursts()
+void HRC7000AbortDataBursts(void);  // drop the queued bursts and leave the engine in receive
 
 #endif /* _OPENGD77_HR_C7000_H_ */

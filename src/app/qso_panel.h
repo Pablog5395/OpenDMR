@@ -33,6 +33,9 @@
 #include "dmr.h"
 #include "p25_radio.h"
 #include "nxdn_radio.h"
+#include "m17_radio.h"
+#include "ysf_radio.h"
+#include "dstar_radio.h"
 
 // The DMR caller on the channel and VFO screens (docs/ui-design.md 5.3, uiUtilities.c renderQSODataDM32()): the channel
 // (or VFO) name and the caller's ID, the callsign large (the ID when not known), the name, the city and state, the
@@ -43,5 +46,12 @@ void qso_panel_draw(const dmr_call_t *call, const char *channel_name, uint8_t co
 void qso_panel_draw_p25(const p25_call_t *call, const char *channel_name, const char *power);
 // An NXDN caller: "NXDN" in the bottom bar, the RAN of the call in the status bar
 void qso_panel_draw_nxdn(const nxdn_call_t *call, const char *channel_name, const char *power);
+// An M17 caller (once the LSF or the LICH told it, as P25's and NXDN's once the caller is known): its callsign
+// large, the destination over the S meter ("ALL" for a broadcast), "M17" in the bottom bar
+void qso_panel_draw_m17(const m17_call_t *call, const char *channel_name, const char *power);
+void qso_panel_draw_ysf(const ysf_call_t *call, const char *channel_name, const char *power);
+// A D-STAR caller: MY1/MY2 large ("D-STAR" dimmed before the header is known), YOUR over the S meter (CQCQCQ: a
+// group call), RPT1 right of it unless DIRECT; the slow data's message in the name's place while there is one
+void qso_panel_draw_dstar(const dstar_call_t *call, const char *channel_name, const char *power);
 
 #endif

@@ -36,6 +36,7 @@
 #include "settings.h"
 #include "language.h"
 #include "display.h"
+#include "theme.h"
 #include "extra_options.h"
 #include "text.h"
 #include "options.h"
@@ -48,6 +49,7 @@
 #include "calibration.h"
 #include "lock_screen.h"
 #include "last_heard_screen.h"
+#include "sms_screen.h"
 #include "key_settings.h"
 #include "menus.h"
 #include "lockouts.h"
@@ -157,6 +159,23 @@ static const ui_custom_t timezone = {
     .change = timezone_change,
 };
 
+static void auto_timezone_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_AUTO_TIMEZONE) ? TEXT_ON : TEXT_OFF));
+}
+
+static void auto_timezone_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_AUTO_TIMEZONE, direction > 0);
+}
+
+static const ui_custom_t auto_timezone = {
+    .format = auto_timezone_format,
+    .change = auto_timezone_change,
+    .is_bool = true,
+};
+
 static void time_shown_format(char *buffer, size_t size)
 {
     snprintf(buffer, size, "%s", text((settings.timezone & TIMEZONE_LOCAL) ? TEXT_LOCAL : TEXT_UTC));
@@ -173,20 +192,23 @@ static const ui_custom_t time_shown = {
     .change = time_shown_change,
 };
 
-// The themes (theme.h, their names in the language shown), then auto (light by day): display.c
+// The themes (theme.h: the built-in ones and the user's, their names in the language shown), then auto (light by
+// day): display.c
 static void theme_format(char *buffer, size_t size)
 {
-    const theme_t *theme = theme_get(display_theme_choice());
+    uint8_t choice = display_theme_choice();
 
-    snprintf(buffer, size, "%s", (theme ? theme->name[(language_get() < 3) ? language_get() : 0] : text(TEXT_AUTO)));
+    if (choice == THEME_ID_AUTO) {
+        snprintf(buffer, size, "%s", text(TEXT_AUTO));
+    } else {
+        theme_name(choice, buffer, (uint32_t)size);
+    }
 }
 
 static void theme_change(int direction, uint8_t modifiers)
 {
-    uint8_t count = display_theme_choices();
-
     (void)modifiers;
-    display_theme_choose((uint8_t)((display_theme_choice() + count + ((direction > 0) ? 1 : -1)) % count));
+    display_theme_step(direction);
 }
 
 static const ui_custom_t theme_item = {
@@ -209,6 +231,80 @@ static void caller_place_change(int direction, uint8_t modifiers)
 static const ui_custom_t caller_place = {
     .format = caller_place_format,
     .change = caller_place_change,
+    .is_bool = true,
+};
+
+// P25 callers looked up in the DMR IDs and contacts, or shown by their ID (extra_options.h, #126)
+static void p25_lookup_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_NO_P25_ID_LOOKUP) ? TEXT_OFF : TEXT_ON));
+}
+
+static void p25_lookup_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_NO_P25_ID_LOOKUP, direction < 0);
+}
+
+static const ui_custom_t p25_lookup = {
+    .format = p25_lookup_format,
+    .change = p25_lookup_change,
+    .is_bool = true,
+};
+
+static void recent_callers_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_HIDE_RECENT_CALLERS) ? TEXT_OFF : TEXT_ON));
+}
+
+static void recent_callers_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_HIDE_RECENT_CALLERS, direction < 0);
+}
+
+static const ui_custom_t recent_callers = {
+    .format = recent_callers_format,
+    .change = recent_callers_change,
+    .is_bool = true,
+};
+
+// Channels with only their name (and zone, talk group...), without the RX / TX frequencies: Off, in Dual Watch only
+// (the single channel screen has room for them, #252), or All (the channel screen too). The VFO keeps its own
+// frequency: there is nothing to tune without it.
+enum { HIDE_FREQUENCY_OFF, HIDE_FREQUENCY_DUAL_WATCH, HIDE_FREQUENCY_ALL };
+
+static int hide_frequency_get(void)
+{
+    return extra_option(EXTRA_OPTION_HIDE_FREQUENCY)      ? HIDE_FREQUENCY_ALL
+           : extra_option(EXTRA_OPTION_HIDE_FREQUENCY_DW) ? HIDE_FREQUENCY_DUAL_WATCH
+                                                          : HIDE_FREQUENCY_OFF;
+}
+
+static void hide_frequency_format(char *buffer, size_t size)
+{
+    static const text_id_t names[] = {TEXT_OFF, TEXT_DUAL_WATCH, TEXT_ALL};
+
+    snprintf(buffer, size, "%s", text(names[hide_frequency_get()]));
+}
+
+static void hide_frequency_change(int direction, uint8_t modifiers)
+{
+    int value = CLAMP(hide_frequency_get() + direction, HIDE_FREQUENCY_OFF, HIDE_FREQUENCY_ALL);
+    extra_options_block_t block;
+
+    (void)modifiers;
+    extra_options_get_block(&block); // both bits, one flash write
+    block.bits &= ~(EXTRA_OPTION_HIDE_FREQUENCY | EXTRA_OPTION_HIDE_FREQUENCY_DW);
+    block.bits |= (value == HIDE_FREQUENCY_ALL)          ? EXTRA_OPTION_HIDE_FREQUENCY
+                  : (value == HIDE_FREQUENCY_DUAL_WATCH) ? EXTRA_OPTION_HIDE_FREQUENCY_DW
+                                                         : 0;
+    extra_options_set_block(&block);
+}
+
+static const ui_custom_t hide_frequency = {
+    .format = hide_frequency_format,
+    .change = hide_frequency_change,
 };
 
 static const ui_item_t display_options_items[] = {
@@ -219,9 +315,13 @@ static const ui_item_t display_options_items[] = {
     {TEXT_BACKLIGHT_TIMEOUT, ICONS_COUNT, UI_ITEM_NUMBER, &backlight_timeout, NULL},
     {TEXT_AUTO_NIGHT, ICONS_COUNT, UI_ITEM_BIT, &auto_night, NULL},
     {TEXT_LEDS, ICONS_COUNT, UI_ITEM_BIT, &leds, NULL},
+    {TEXT_AUTO_TIMEZONE, ICONS_COUNT, UI_ITEM_CUSTOM, &auto_timezone, NULL},
     {TEXT_TIMEZONE, ICONS_COUNT, UI_ITEM_CUSTOM, &timezone, NULL},
     {TEXT_TIME, ICONS_COUNT, UI_ITEM_CUSTOM, &time_shown, NULL},
     {TEXT_CALLER_PLACE, ICONS_COUNT, UI_ITEM_CUSTOM, &caller_place, NULL},
+    {TEXT_P25_ID_LOOKUP, ICONS_COUNT, UI_ITEM_CUSTOM, &p25_lookup, NULL},
+    {TEXT_SHOW_RECENT_CALLERS, ICONS_COUNT, UI_ITEM_CUSTOM, &recent_callers, NULL},
+    {TEXT_HIDE_FREQUENCY, ICONS_COUNT, UI_ITEM_CUSTOM, &hide_frequency, NULL},
     {TEXT_THEME, ICONS_COUNT, UI_ITEM_CUSTOM, &theme_item, NULL},
 };
 
@@ -231,22 +331,23 @@ static const ui_list_t display_options = {
     .count = sizeof(display_options_items) / sizeof(display_options_items[0]),
 };
 
-/* Language: English / Chinese / Spanish (language.c), each named in its own language */
+/* Language: English and the language files written by the CPS (language.c), each named in its own language */
 
 static void language_format(char *buffer, size_t size)
 {
-    snprintf(buffer, size, "%s", text(TEXT_LANGUAGE_NAME));
+    snprintf(buffer, size, "%s", language_name(language_get()));
 }
 
 static void language_change(int direction, uint8_t modifiers)
 {
     uint8_t language = language_get();
+    uint8_t count = language_count();
 
     (void)modifiers;
     if (direction > 0) {
-        language = (language + 1) % LANGUAGE_COUNT;
+        language = (language + 1) % count;
     } else {
-        language = (language == 0) ? (LANGUAGE_COUNT - 1) : (language - 1);
+        language = (language == 0) ? (count - 1) : (language - 1);
     }
     language_set(language);
 }
@@ -300,6 +401,7 @@ static const ui_item_t main_menu_items[] = {
     {TEXT_RSSI, ICONS_SIGNAL, UI_ITEM_SCREEN, &rssi_screen, NULL},
     {TEXT_FM_RADIO, ICONS_FM_RADIO, UI_ITEM_SCREEN, &fm_radio_screen, NULL},
     {TEXT_FIRMWARE_INFO, ICONS_INFO, UI_ITEM_SCREEN, &firmware_info_screen, NULL},
+    {TEXT_SMS, ICONS_MAIL, UI_ITEM_CUSTOM, &sms_menu_entry, NULL},
     {TEXT_OPTIONS, ICONS_SETTINGS, UI_ITEM_LIST, &options, NULL},
     {TEXT_LAST_HEARD, ICONS_HISTORY, UI_ITEM_SCREEN, &last_heard_screen, NULL},
     {TEXT_RADIO_INFO, ICONS_RADIO_INFO, UI_ITEM_SCREEN, &radio_info_screen, NULL},
@@ -324,9 +426,9 @@ static const struct {
     uint8_t menu;
     const ui_item_t *item;
 } quick_menus[] = {
-    {1, &main_menu_items[1]},  {2, &main_menu_items[0]},  {3, &main_menu_items[7]},  {4, &main_menu_items[2]},
-    {5, &main_menu_items[6]},  {6, &main_menu_items[5]},  {7, &options_items[0]},    {8, &options_items[1]},
-    {9, &options_items[2]},    {10, &options_items[3]},   {11, &main_menu_items[8]}, {12, &main_menu_items[9]},
+    {1, &main_menu_items[1]},  {2, &main_menu_items[0]},  {3, &main_menu_items[8]},  {4, &main_menu_items[2]},
+    {5, &main_menu_items[7]},  {6, &main_menu_items[6]},  {7, &options_items[0]},    {8, &options_items[1]},
+    {9, &options_items[2]},    {10, &options_items[3]},   {11, &main_menu_items[9]}, {12, &main_menu_items[10]},
     {19, &options_items[6]},   {23, &channel_details_item}, {24, &main_menu_items[4]},
     {25, &options_items[7]},   {26, &main_menu_items[3]}, // 20, the theme: not here (the design's colours)
 };

@@ -29,10 +29,10 @@
 /*
  * OpenDMR, screen: the key settings (options, "按键设置"): the shortcuts of keymap.c, one row an action with its
  * keys. The left key on a row waits for the new keys: the side keys held with a key, a short or long press (the key's
- * release or its long press time); SK1 or SK2 alone too (short). The right key there keeps the old ones. The menu, back and
- * PTT keys can't be taken, nor UP / DOWN and the digits without a side key (they move and enter on the screens).
- * Keys another action had are taken from it (shown). The last row puts the defaults (OpenGD77) back. Saved when the
- * screen is left.
+ * release or its long press time); SK1 or SK2 alone too, short only (held long: refused). The right key there keeps
+ * the old ones. The menu, back and PTT keys can't be taken, nor UP / DOWN and the digits without a side key (they
+ * move and enter on the screens). Keys another action had are taken from it (shown). The last row puts the defaults
+ * (OpenGD77) back. Saved when the screen is left.
  */
 
 #include <stdio.h>
@@ -40,6 +40,7 @@
 #include "list_screen.h"
 #include "sound.h"
 #include "keymap.h"
+#include "power.h"
 #include "key_settings.h"
 
 #define ROWS        (KEYMAP_ACTIONS + 1) // the actions (from 1), then the defaults
@@ -54,8 +55,18 @@ static struct {
     keymap_action_t lost;
 } state;
 
+// Switched off on this page with a change made (#194): saved, as leaving the page does
+static void power_off_save(void)
+{
+    if (state.changed) {
+        state.changed = false;
+        keymap_save();
+    }
+}
+
 static void enter(void *arg)
 {
+    power_off_save_register(power_off_save);
     if (arg != NULL) {
         state.capturing = false;
         state.changed = false;
@@ -116,7 +127,8 @@ static bool capture(const ui_event_t *ev, int32_t selected)
             }
             if (ev->long_press) {
                 if (is_side(ev->key)) {
-                    take(selected, true); // a side key held alone: its long press (acts on the release, keymap.c)
+                    state.capturing = false; // a side key held alone: no long press (keymap.c), the old keys kept
+                    ui_key_beep(SOUND_ERROR);
                     return true;
                 }
                 return false;
@@ -178,7 +190,7 @@ static void draw(void)
     char position[16];
 
     snprintf(position, sizeof(position), "%d/%d", (int)selected, ROWS - 1);
-    list_view_draw_title(text(TEXT_KEY_SETTINGS), position);
+    bars_draw_title(text(TEXT_KEY_SETTINGS), position);
 
     for (int row = 0; row < LIST_VIEW_ROWS; row++) {
         int at = list_row_index(row, selected - 1, ROWS - 1);
@@ -211,12 +223,37 @@ static void draw(void)
         char line[64];
 
         snprintf(line, sizeof(line), "%s: %s", text(TEXT_KEY_TAKEN_FROM), text(keymap_action_name(state.lost)));
-        bottom_bar_draw_soft_keys(line, NULL);
+        bars_draw_keys(line, NULL);
     } else if (state.capturing) {
-        bottom_bar_draw_soft_keys(NULL, text(TEXT_UI_CANCEL));
+        bars_draw_keys(NULL, text(TEXT_UI_CANCEL));
     } else {
-        bottom_bar_draw_soft_keys(text(TEXT_UI_EDIT), text(TEXT_UI_BACK));
+        bars_draw_keys(text(TEXT_UI_EDIT), text(TEXT_UI_BACK));
     }
+}
+
+bool key_settings_describe(char *out, size_t size)
+{
+    int32_t selected = (*ui_state() == 0) ? 1 : *ui_state();
+    const char *name = text(TEXT_KEY_DEFAULTS);
+    char value[32];
+
+    if (ui_top_screen() != &key_settings_screen) {
+        return false;
+    }
+    value[0] = '\0';
+    if (selected < (ROWS - 1)) {
+        keymap_action_t action = (keymap_action_t)selected;
+
+        name = text(keymap_action_name(action));
+        if (state.capturing) {
+            snprintf(value, sizeof(value), "%s", text(TEXT_KEY_PRESS_NEW));
+        } else {
+            keymap_format(keymap_binding(action), value, sizeof(value));
+        }
+    }
+    snprintf(out, size, "title=%s\nsel=%d\ncount=%d\nrow=%s\nvalue=%s\n", text(TEXT_KEY_SETTINGS), (int)(selected - 1),
+             ROWS - 1, name, value);
+    return true;
 }
 
 const ui_screen_t key_settings_screen = {

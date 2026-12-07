@@ -37,7 +37,11 @@
 // modem to the physical layer, records the blocks into p25_phy_buf and switches back when it is full.
 
 #define P25_PHY_BLOCK_BYTES 36
+#ifdef OPENDMR_DEBUG_MODEM
 #define P25_PHY_BLOCKS      64 // 1.9 s
+#else
+#define P25_PHY_BLOCKS      1 // no capture without DEBUG=modem (Makefile): p25_phy_capture() left out
+#endif
 
 typedef struct {
     uint32_t us;    // systime_get_us() at the system interrupt
@@ -103,11 +107,23 @@ uint32_t p25_phy_tx_level(void); // dibits in the FIFO
 void p25_phy_tx_pad(void);        // zeros up to a whole block (after the last data unit)
 uint32_t p25_phy_tx_room(void);
 int p25_phy_tx_begin(bool low_power);
+// ... its timing (the modem's send timer, from the physical layer reset) started at systime_get_us() at (0: at once;
+// at least TX_RF_SETUP_MS + ~2 ms ahead: else late), the reset's time kept in p25_phy_tx_reset_us
+int p25_phy_tx_begin_at(bool low_power, uint32_t at);
+extern volatile uint32_t p25_phy_tx_reset_us;
+extern volatile uint32_t p25_phy_tx_isr_first[4]; // the first transmit interrupts' times (tests)
 void p25_phy_tx_end(void);
+// the last transmit interrupt: its number n (block n being sent since some 2 ms; UINT32_MAX: none yet), when
+// (systime_get_us()), and whether block n + 1 (just written) has data (not an underrun's zeros)
+extern volatile uint32_t p25_phy_tx_isr_n, p25_phy_tx_isr_us, p25_phy_tx_isr_next;
 
 // The transmit log: event 0 begin / end (arg 0 before the set up, 1 the send enabled, 2 the end), 1 the transmit
 // interrupt (arg its number)
+#ifdef OPENDMR_DEBUG_MODEM
 #define P25_PHY_TXLOG 64
+#else
+#define P25_PHY_TXLOG 1 // the first event only (Makefile DEBUG=modem)
+#endif
 typedef struct {
     uint32_t us;     // systime_get_us()
     uint32_t status; // LAYER2_STATUS: [31] tx_slot_choose, [8:0] tx_bit_cnt
@@ -118,12 +134,18 @@ typedef struct {
 extern p25_phy_txlog_t p25_phy_txlog[P25_PHY_TXLOG];
 extern volatile uint32_t p25_phy_txlog_n;
 
-// The NXDN receiver (nxdn_radio.c): the modem in FM recording its AF input (8 kHz) all the time, the DMR handlers
-// standing aside; nxdn_fm_read(): the next half (256 samples) once the modem finished it (false: not yet)
-bool nxdn_fm_start(void);
-void nxdn_fm_stop(void);
-bool nxdn_fm_read(int16_t out[256]);
-extern volatile uint32_t nxdn_fm_rewrites;
+// The software receivers (afrx.c): the modem in FM recording its AF input (8 kHz) all the time, the DMR handlers
+// standing aside; afrec_read(): the samples recorded since (0: none yet; 256 a half, or 128 its quarters: the first
+// read while the modem writes the second), *half_end: they end a half. bw: the recording's FM_BANDWIDTH
+#define AFREC_BW_NXDN 0x1F // the de-emphasis on (undone in software), no band-pass
+#define AFREC_BW_FLAT 0x0F // neither (M17, DMR)
+bool afrec_start(uint32_t bw);
+void afrec_stop(void);
+int afrec_read(int16_t out[256], bool *half_end);
+bool afrec_half_switched(void); // the modem has finished a half afrec_read() hasn't seen yet
+extern volatile uint32_t afrec_early;
+extern volatile uint32_t afrec_half_us; // the time the last half was seen finished (systime_get_us())
+extern volatile uint32_t afrec_rewrites;
 
 // NXDN experiments: the FM receive recording (the AF input at 8 kHz) into p25_phy_buf (p25_phy.c)
 int nxdn_af_capture(int halves, uint32_t fm_bandwidth, int work_mode);

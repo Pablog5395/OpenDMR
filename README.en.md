@@ -8,22 +8,22 @@ permission (see "Licences").
 
 - Rewritten on FreeRTOS. The features come from RA4FHE's (Alexey's) OpenDM32 (the DM-32 port of OpenGD77, on
   uC/OS-III);
-- A new user interface (native 240×320, English / Chinese / Spanish);
+- A new user interface: true colour cards at the native 240×320, six themes; English / Chinese / Spanish / Turkish;
 - DMR uses our own AMBE+2 compatible vocoder (the `vocoder/` submodule), P25 our own IMBE vocoder and air interface
   (the `p25/` submodule): **no stock firmware code at all**.
 
-Features: DMR / FM / **P25** (Phase 1 simplex group calls) / **NXDN** (NXDN48 simplex group and individual calls)
+Features: DMR / FM / **P25** (Phase 1 simplex group calls) / **NXDN** (NXDN48 simplex group and individual calls) / **M17** / **YSF** (System Fusion DN simplex) / **D-STAR**
 receive and transmit, channels and VFO, scan, dual watch, contacts, last heard, FM broadcast
 radio, GPS, APRS beacons, amateur satellite passes, DMR hotspot (MMDVM), VOX, user-defined keys, ... See the
 [user manual](docs/manual.en.md).
 
 <p align="center">
-  <img src="docs/manual/zh/channel.png" width="240" alt="DMR receive (Chinese UI)">
+  <img src="docs/manual/en/channel-idle.png" width="240" alt="Channel">
   <img src="docs/manual/en/vfo-idle.png" width="240" alt="VFO">
   <img src="docs/manual/en/main-menu.png" width="240" alt="Main menu">
 </p>
 <p align="center">
-  <img src="docs/manual/en/last-heard.png" width="240" alt="Last heard">
+  <img src="docs/manual/en/dual-watch.png" width="240" alt="Dual watch">
   <img src="docs/manual/en/gps.png" width="240" alt="GPS">
   <img src="docs/manual/en/fm-radio.png" width="240" alt="FM broadcast radio">
 </p>
@@ -46,11 +46,13 @@ Users: download the package from [Releases](../../releases) and follow the
 | `src/` | The firmware source (`make`, see below) |
 | `vocoder/` | Submodule, repository [va3bpf/dmr-vocoder](https://github.com/va3bpf/dmr-vocoder): our DMR vocoder (AMBE+2 compatible): algorithm, Python verification, fixed-point C (`c/ambe/`, used by the firmware), tests, documents |
 | `p25/` | Submodule, repository [va3bpf/p25-core](https://github.com/va3bpf/p25-core): the P25 Phase 1 IMBE vocoder and air interface (frames, error correction), C code and tests on the PC; the radio side is in [docs/p25.md](docs/p25.md) (Chinese) |
+| `ysf/` | YSF (System Fusion) research and test tools: [README.md](ysf/README.md) (Chinese) the work and its results, [facts.md](ysf/facts.md) the air interface from Yaesu's public specification, `py/` model, demodulation, radio and hotspot tests, `c/` the firmware's YSF code built on the PC |
+| `dstar/` | D-STAR research and test tools: [README.md](dstar/README.md) (Chinese) the work and its results, [facts.md](dstar/facts.md) the air interface from JARL's public standard, `py/` model, demodulation, hotspot tests, `c/` the firmware's D-STAR code built on the PC |
 | `nxdn/` | NXDN48 research and test tools (our own, from the public NXDN TS 1-A): [README.md](nxdn/README.md) (Chinese) the work and its results, `py/` scripts for demodulation, frames, transmit and hotspot tests, `c/` the firmware's NXDN code built on the PC to compare |
 | `docs/` | [Installation guide](docs/installation.en.md), [user manual](docs/manual.en.md) (screenshots in `docs/manual/`); developer documents: [architecture.md](docs/architecture.md) (architecture, Chinese), [ui-design.en.md](docs/ui-design.en.md) (user interface), [coding-style.md](docs/coding-style.md), [fd6818-registers.md](docs/fd6818-registers.md) (RF chip registers), [i18n.en.md](docs/i18n.en.md) (languages: the design, read it to add one) |
 | `tools/backup/` | `dm32_dump.py`: backup / write tool through the chip's bootloader (and `dumper/`, which it uploads to the radio) |
 | `tools/debug/` | Cable update `fw_update.py` (and `updater/`), debug commands `dm32dbg.py`, screenshots `fshot.py`, simulated keys `fkey.py`, mic level `miclevel.py`, ... |
-| `tools/fonts/` | Font conversion (`mkfont.py`), the Chinese font (`mkcjk.py` → `build/cjk.bin`, `upload_cjk.py` writes it to the radio) |
+| `tools/fonts/` | Font conversion (`mkfont.py`), the font files (`mkfont_pack.py` → `build/cjk.bin`, written by the CPS; published in [opendmr-languages](https://github.com/va3bpf/opendmr-languages) with the languages) |
 | `tools/text/` | The generator of the interface text tables and the original language files (from OpenGD77) |
 | `tools/satellite/` | Writes the satellite keps (`write_keps.py`) |
 | `tools/ids/` | The DMR ID database with places (`id_db.py`: build it from RadioID's list, write it over the cable; the countries built into the firmware) |
@@ -69,22 +71,58 @@ Users: download the package from [Releases](../../releases) and follow the
    The default branch is `develop`, where development goes on; for the source of the releases add `-b main` (or
    `-b v<version>`). In a clone made without `--recursive`: `git submodule update --init` in the root.
 
-2. The toolchain (not in the repository): **Xuantie-800 GCC 13.3.0 (csky-elfabiv2)**, part of the C-Sky Development
-   Suite (CDS) 5.2.21: download it (after registering) from
-   <https://www.xrvm.cn/community/download?versionId=4498138066258563072>. Put the MinGW folder of the CDS into
-   `toolchain/` in the repository root, so that there are `toolchain/MinGW/csky-elfabiv2-tools/bin` and
-   `toolchain/MinGW/msys/1.0/bin` (make).
+2. The toolchain (not in the repository): **GNU GCC 13.3.0 + binutils 2.42 + newlib 4.2.0 (csky-elfabiv2)**, built
+   from the GNU sources by [tools/toolchain/build.sh](tools/toolchain/build.sh) (the source archives are checked
+   against their SHA-256).
 
-3. Put those two on the PATH and run `make` in `src/`:
+   - Windows: download `csky-gnu-win64.zip` from
+     [Releases](https://github.com/va3bpf/OpenDMR/releases/tag/toolchain-gcc-13.3.0) (or build it on Linux / WSL with
+     [tools/toolchain/build-windows.sh](tools/toolchain/build-windows.sh)) and unpack it in the repository root, so
+     that there is `toolchain/csky-gnu-win64/bin`. make comes from MSYS2 (<https://www.msys2.org>): `pacman -S make`
+     in an MSYS2 shell.
+   - Linux / WSL: `sudo apt install build-essential texinfo bison flex libgmp-dev libmpfr-dev libmpc-dev wget
+     xz-utils`, then `tools/toolchain/build.sh` (about 45 minutes with 8 cores), installed in `~/csky-gnu`.
+
+   Both give the same firmware, byte for byte. `make` checks that the image is CK803S code and stops with an error
+   otherwise (`make check-cpu`): a toolchain without the `csky-elfabiv2-gcc` driver loses `-mcpu` and the multilib,
+   links the ck810 libc and the radio does not boot. `ALLOW_WRONG_CPU=1` turns the check into a warning, for a
+   deliberate other target.
+
+3. Put the toolchain and make on the PATH and run `make` in `src/`:
 
    ```powershell
-   $env:PATH = "$PWD\toolchain\MinGW\csky-elfabiv2-tools\bin;$PWD\toolchain\MinGW\msys\1.0\bin;$env:PATH"
+   $env:PATH = "$PWD\toolchain\csky-gnu-win64\bin;C:\msys64\usr\bin;$env:PATH"
    cd src; make
    ```
 
+   Linux / WSL: `cd src && make CROSS=~/csky-gnu/bin/csky-elfabiv2-`.
+
 The output is `src/build/opendmr.bin` (and `.elf`, `.map`, and `opendmr_BFUV32.bin` with the header of the stock
-update mode). The vocoder is built straight from `vocoder/c/ambe/` by `src/Makefile`. The Chinese font:
-`py tools/fonts/mkcjk.py` → `tools/fonts/build/cjk.bin`.
+update mode). The vocoder is built straight from `vocoder/c/ambe/` by `src/Makefile`. The Chinese font file:
+`py tools/fonts/mkfont_pack.py` → `tools/fonts/build/cjk.bin`; languages and fonts are written by the CPS
+(or `tools/lang/lang_tool.py`), see [docs/i18n.en.md](docs/i18n.en.md).
+
+## Testing
+
+The tests in `tests/` build the C test programs with the PC's gcc and run them; no radio is needed and nothing is
+written in the repository.
+
+1. Once: `py -3 -m pip install pytest numpy`, and a gcc for the PC: MSYS2 (<https://www.msys2.org>), then in its UCRT64
+   shell `pacman -S mingw-w64-ucrt-x86_64-gcc` (`C:\msys64\ucrt64\bin\gcc.exe` is found by itself; `$env:GCC` to use
+   another gcc). Ubuntu: `sudo apt install gcc python3-pytest python3-numpy`; macOS: `xcode-select --install`.
+
+2. In the repository root:
+
+   ```powershell
+   py -3 -m pytest                    # every test (Linux, macOS: python3 -m pytest)
+   py -3 -m pytest -k sms             # only the ones whose name has "sms"
+   py -3 -m pytest tests\firmware     # only one folder
+   ```
+
+A test that cannot run here (no gcc, no numpy, the `p25` submodule not checked out) is skipped, and the summary at
+the end says what is missing and how to install it. With `$env:OPENDMR_REQUIRE = "all"` (or a list such as
+`gcc,numpy`) these are failures instead, for a CI run that must not pass by skipping. The scripts such as
+`tools\radio_fsm\run.py` still work on their own.
 
 ## Flashing (development)
 
@@ -97,7 +135,6 @@ Ports (COM & LPT).
 
   ```powershell
   py -u tools\backup\dm32_dump.py COM6 program src\build\opendmr.bin --write --start 0xC000
-  py -u tools\backup\dm32_dump.py COM6 data tools\fonts\build\cjk.bin --write --start 0x280000
   ```
 
 - Otherwise, with OpenDMR running and the cable in: `py tools\debug\fw_update.py src\build\opendmr.bin --port COM6`.
@@ -105,7 +142,8 @@ Ports (COM & LPT).
 
 ## Branches and releases
 
-- **`develop`**: the development branch, where changes are merged (send pull requests to `develop`);
+- **`develop`**: the development branch, where changes are merged (send pull requests to `develop`, after reading
+  [CONTRIBUTING.md](CONTRIBUTING.md): built with this toolchain and tested on a radio);
 - **`main`**: releases only. `develop` is merged into it once tested, and each release is tagged `v<version>` on
   `main`.
 
@@ -146,6 +184,8 @@ Each file's header decides; the full text is in [LICENSE](LICENSE):
 | `src/freertos/` | FreeRTOS, MIT |
 | `vocoder/` | Our own; the decoder is ported from mbelib (ISC). AMBE+2 is DVSI's patented technology: search the patents before any commercial use |
 | `p25/` | Our own; the IMBE parameter decoding and tables ported from mbelib, the positions in the frames from DSD (ISC). IMBE is DVSI's technology too: the same |
+| `ysf/`, `src/services/ysf_*` | Our own, from Yaesu's public "Amateur Radio Digital Standards"; of MMDVMHost and other open implementations only their facts (numbers, tables) were read, no code. YSF voice is AMBE+2: as `vocoder/` |
+| `dstar/`, `src/services/dstar_*` | Our own, from JARL's public D-STAR standard STD 7.0; DSD's header code is GPL and was not used; of MMDVM only the serial protocol's facts. D-STAR voice is AMBE 3600x2400 (DVSI's technology, as `vocoder/`), its codebooks from mbelib (ISC) |
 | `nxdn/`, `src/services/nxdn_*` | Our own, from the public NXDN TS 1-A specification only, no one else's code. NXDN voice is AMBE+2: as `vocoder/` |
 | Fonts `tools/fonts/ttf/` | Roboto Condensed and Noto Sans SC, both SIL Open Font License 1.1 (licence texts in the same folder) |
 

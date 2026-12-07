@@ -31,8 +31,11 @@
  * cable link tasks, then the UI with the channel screen as the home screen.
  */
 
+#include <stdio.h>
+#include "debug_log.h"
 #include "keymap.h"
 #include "quick_keys.h"
+#include "config_snapshot.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "hw.h"
@@ -62,6 +65,7 @@
 #include "datetime.h"
 #include "input.h"
 #include "ui.h"
+#include "trx.h"
 #include "list_screen.h"
 #include "channel_screen.h"
 #include "hotspot.h"
@@ -71,18 +75,25 @@
 #include "extra_options.h"
 #include "pin_screen.h"
 #include "lock_screen.h"
-#include "debug.h"
-#include "test_link.h"
+#include "boot_screen.h"
+#include "scan.h"
+#include "cli.h"
+#include "sms.h"
+#include "sms_screen.h"
+#include "p25_lockouts.h"
 
 volatile unsigned long freertos_assert_line = 0;
 
 // The screens that go over all others: the hotspot's (not while secured: security.h), the CPS's
 static bool screen_hooks(const ui_event_t *ev)
 {
-    if ((ev->type == UI_EVENT_DATA) && (ev->what & UI_DATA_TIME)) {
+    cli_ui_event(ev); // the command line's "set vfo=" and "dual on|off" (cli_ui.c)
+    language_poll(); // languages or fonts written by the CPS
+    if ((ev->type == UI_EVENT_DATA) && (ev->what & (UI_DATA_TIME | UI_DATA_GPS)) &&
+        (ui_top_screen() != &boot_screen)) {
         display_theme_apply(); // the auto theme: light by day, dark at night
     }
-    return (!security_secured() && hotspot_screen_hook(ev)) || cps_screen_hook(ev);
+    return (!security_secured() && hotspot_screen_hook(ev)) || cps_screen_hook(ev) || fm_radio_hook(ev);
 }
 
 int main(void)
@@ -93,8 +104,10 @@ int main(void)
     leds_init();
 
     flash_init();
+    debug_log_init();
     security_load();
     extra_options_load();
+    sms_init();
     panel_init();
     theme_init();
     backlight_set_percent(100);
@@ -105,12 +118,14 @@ int main(void)
     settings_load();
     display_light_start();
     codeplug_init();
+    p25_lockouts_load();
     dmr_ids_init();
     const ui_screen_t *lock = lock_screen_start();
     keymap_load();
     language_load();
     ui_list_places_load();
     quick_keys_init();
+    config_snapshot_init(); // the menus' OK / Cancel
     radio_init(); // the factory calibration, the FD6818 and the baseband
     datetime_init();
     adc_init();
@@ -118,8 +133,9 @@ int main(void)
 
     systick_init(configTICK_RATE_HZ);
     systime_init();
+    debug_log_start(); // the version, the clock, the last reset into the debug log
     hotspot_init();
-    debug_app_command = test_link_command; // the test interface (tools/debug/radio.py)
+    cable_link_cli = cli_command; // the command line over the cable (docs/cli.md, tools/debug/radio.py)
     cable_link_init();
     input_start();
     radio_start();
@@ -129,11 +145,28 @@ int main(void)
     sound_play_boot();
     display_theme_apply(); // the settings and the clock read
     ui_set_event_hook(screen_hooks);
-    ui_start(((settings_valid() && (settings.initial_menu_number == VFO_SCREEN_MENU_VFO)) ? &vfo_screen
-                                                                                          : &channel_screen),
-             // the power-on PIN first, else the lock screen (the lock PIN), else the FM radio if it was on
-             (security_boot_locked() ? &pin_screen
-                                     : (lock ? lock : (fm_radio_was_playing() ? &fm_radio_screen : NULL))));
+    sms_screen_init();
+    // the power-on PIN first, else the lock screen (the lock PIN), else the FM radio if it was on
+    const ui_screen_t *on_top = security_boot_locked()
+                                    ? &pin_screen
+                                    : (lock ? lock : (fm_radio_was_playing() ? &fm_radio_screen : boot_screen_start()));
+
+    if (on_top == &fm_radio_screen) {
+        scan_on_boot_cancel(); // the FM radio kept on: no scan behind it, nor when a call takes it home
+    }
+    ui_start(
+        ((settings_valid() && (settings.initial_menu_number == VFO_SCREEN_MENU_VFO)) ? &vfo_screen : &channel_screen),
+        on_top);
+    if (!trx_locked()) { // the RF chip's values didn't lock: say so, with what was read (no transmitting)
+        char detail[UI_NOTICE_TEXT_MAX + 1];
+        uint16_t rf_id, rf_3d;
+        const char *name = trx_chip_name();
+
+        trx_start_ids(&rf_id, &rf_3d);
+        snprintf(detail, sizeof(detail), "PLL no lock: %s %04X/%04X, TX off", name ? name : "?", (unsigned)rf_id,
+                 (unsigned)rf_3d);
+        ui_notify_text(TEXT_RF_NO_LOCK, detail, UI_NOTICE_ERROR, UI_NOTICE_MS_MAX);
+    }
     systime_watchdog_start(); // a stall from here on resets the radio
 
     vTaskStartScheduler();

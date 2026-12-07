@@ -31,7 +31,9 @@
  * (request framing, tick_com_request()), event driven: the UART interrupt wakes the cable link task with a notification.
  *
  *   'R' area(1) address(4) length(2)    read -> 'R' length(2) data, or '-'; area 1: the data flash window,
- *                                       area 9: radio info (dm32dbg.py info)
+ *                                       area 9: radio info (dm32dbg.py info), area 10: raw addresses of the language
+ *                                       slots and font files (language.h, font_cjk.h), area 11: raw addresses of the
+ *                                       debug area (debug_log.h, tools/debug/debug_log.py)
  *   'D' ...                             debug commands, see debug.c
  */
 
@@ -43,7 +45,6 @@
 #include "uart.h"
 #include "systime.h"
 #include "cable_link.h"
-#include "debug.h"
 #include "flash.h"
 #include "hal.h"
 #include "settings.h"
@@ -57,15 +58,24 @@
 #include "cps_screen.h"
 #include "security.h"
 #include "extra_options.h"
+#include "language.h"
+#include "font_cjk.h"
+#include "debug_log.h"
+#include "crc.h"
 
 #define CPS_REQUEST_IDLE_MS   5   // a request without a known length is complete after this silence
-#define CPS_REQUEST_LOST_MS   200 // a debug request with a known length that stopped short is handled anyway
+#define CPS_REQUEST_LOST_MS   200 // a request with a known length that stopped short: a debug one is handled anyway, any
+                                  // other dropped (refused), else it would take the next request's bytes as its own
 #define CPS_LINK_BUSY_MS      1000
 #define CPS_ACCESS_FLASH      1 // the window of the data flash (flash.h), as the CPS sees it
 #define CPS_ACCESS_EEPROM     2 // the same window on the DM-32 (the emulated EEPROM is at its start)
 #define CPS_ACCESS_MCU_ROM    5 // memory, at the address + 0x8000000 (the STM32 flash base of the MD-UV380 CPS)
 #define MCU_ROM_OFFSET        0x8000000
 #define CPS_ACCESS_RADIO_INFO 9
+#define CPS_ACCESS_LANGUAGES  10       // raw addresses of the language slots and the font files (language.h, font_cjk.h)
+#define CPS_ACCESS_DEBUG_LOG  11       // raw addresses of the debug area (debug_log.h), read only
+#define CPS_RAW_SECTOR        0x800000 // 'X' 1: a sector number with this bit is a raw sector of that area
+#define CPS_RAW_CRC           0x80000000 // 'D' 'K': an address with this bit is a raw one of that area
 #define CPS_RADIO_TYPE_DM32   11 // what the OpenDM32 releases report
 #define CPS_WRITE_PREPARE     1  // 'X': a sector into the buffer
 #define CPS_WRITE_DATA        2  // 'X': bytes into it
@@ -109,7 +119,8 @@ static uint32_t fast_since = 0;
 #define SECTOR_IGNORED (-2)
 
 static int32_t write_sector = SECTOR_NONE;
-static uint8_t sector_buffer[FLASH_SECTOR_SIZE];
+static bool write_raw = false; // write_sector is a raw sector of the language area (CPS_RAW_SECTOR)
+static uint8_t sector_buffer[FLASH_SECTOR_SIZE]; // also the packed read's and the font upload's
 
 static StaticTask_t task_tcb;
 static StackType_t task_stack[512];
@@ -149,18 +160,35 @@ static uint32_t expected_length(uint32_t received)
     if (request[0] == 'R') {
         return 8;
     }
+    // an 'X' header not complete yet (#323): waited for, not taken after a short pause with the bytes of an earlier
+    // request still in the buffer (a request that stops there is refused when it times out)
+    if (request[0] == 'X') {
+        if (received < 2) {
+            return 2;
+        }
+        if (request[1] == CPS_WRITE_PREPARE) {
+            return 5;
+        }
+        if (((request[1] == CPS_WRITE_DATA) || (request[1] == CPS_WRITE_EEPROM)) && (received < 8)) {
+            return 8;
+        }
+    }
     if (((request[0] == 'X') || (request[0] == 'W')) && (received >= 8) &&
         ((request[1] == CPS_WRITE_DATA) || (request[1] == CPS_WRITE_EEPROM))) {
-        return 8 + ((request[6] << 8) | request[7]);
+        uint32_t length = 8 + ((request[6] << 8) | request[7]);
+
+        // more than the buffer holds (a length byte garbled on the cable): taken now and refused (handle_write()),
+        // else it never completes and the link stays deaf until a power cycle (#125)
+        return (length > CABLE_LINK_BUFFER_SIZE) ? 8 : length;
     }
     if ((request[0] == 'D') && (received >= 2) && (request[1] == 'U')) {
         return 6; // 'D' 'U' "UPD!": the firmware update
     }
-    if ((request[0] == 'D') && (received >= 2) && (request[1] == 'F')) {
-        return 9 + 1024; // font upload: a gap in the UART must not end it early
-    }
-    if ((request[0] == 'D') && (received >= 2) && ((request[1] == 'k') || (request[1] == 'q'))) {
-        return (request[1] == 'k') ? 5 : 2; // the test interface (app/test_link.c): no wait for the line to go quiet
+    if ((request[0] == 'D') && (received >= 2) && (request[1] == 't')) {
+        // the test interface (app/cli.c): two length bytes, then the command line
+        uint32_t length = (received < 4) ? 4 : (4 + (((uint32_t)request[2] << 8) | request[3]));
+
+        return (length > CABLE_LINK_BUFFER_SIZE) ? 4 : length;
     }
     if ((request[0] == 'D') && (received >= 2) && (request[1] == 'Z')) {
         return 8; // a packed read (debug.c)
@@ -188,6 +216,12 @@ static void build_date_time(char *out, size_t size)
              ((date[4] == ' ') ? 0 : ((date[4] - '0') * 10)) + (date[5] - '0'), &time[0], &time[3], &time[6]);
 }
 
+// The language slots and the font files: the only raw addresses the CPS may read and write
+static bool in_language_area(uint32_t address, uint32_t length)
+{
+    return (address >= LANGUAGE_FLASH_ADDRESS) && (address < FONT_FLASH_END) && (length <= (FONT_FLASH_END - address));
+}
+
 static uint32_t handle_read(void)
 {
     uint32_t address = ((uint32_t)request[2] << 24) | ((uint32_t)request[3] << 16) | (request[4] << 8) | request[5];
@@ -206,8 +240,14 @@ static uint32_t handle_read(void)
         return length + 3;
     }
 
-    if (((request[1] == CPS_ACCESS_FLASH) || (request[1] == CPS_ACCESS_EEPROM)) &&
-        flash_read(address, (uint8_t *)&reply[3], length)) {
+    if ((((request[1] == CPS_ACCESS_FLASH) || (request[1] == CPS_ACCESS_EEPROM)) &&
+         flash_read(address, (uint8_t *)&reply[3], length)) ||
+        ((request[1] == CPS_ACCESS_LANGUAGES) && in_language_area(address, length) &&
+         flash_read_raw(address, (uint8_t *)&reply[3], length)) ||
+        ((request[1] == CPS_ACCESS_DEBUG_LOG) && (address >= DEBUG_AREA_BASE) &&
+         (address < (DEBUG_AREA_BASE + (DEBUG_AREA_SECTORS * FLASH_SECTOR_SIZE))) &&
+         (length <= ((DEBUG_AREA_BASE + (DEBUG_AREA_SECTORS * FLASH_SECTOR_SIZE)) - address)) &&
+         flash_read_raw(address, (uint8_t *)&reply[3], length))) {
         reply[0] = 'R';
         reply[1] = (length >> 8) & 0xFF;
         reply[2] = length & 0xFF;
@@ -253,7 +293,76 @@ static uint32_t request_u32(int at)
            request[at + 3];
 }
 
-// 'X': the CPS writes the codeplug a 4 KB sector at a time, in the window of the flash
+uint32_t (*cable_link_cli)(volatile uint8_t *request, volatile uint8_t *reply, uint32_t reply_size) = NULL;
+
+uint8_t *cable_link_sector_buffer(void)
+{
+    return (write_sector == SECTOR_NONE) ? sector_buffer : NULL;
+}
+
+// 'X': the CPS writes the codeplug a 4 KB sector at a time, in the window of the flash; with CPS_RAW_SECTOR in the
+// sector number of 'X' 1, a raw sector of the language slots and font files (its 'X' 2 addresses are raw too)
+// 'D' 'Z' addr(4) len(2): bytes of the data flash window (up to a sector), packed: a byte c < 0x80, then c + 1 bytes as
+// they are; c >= 0x80, then one byte repeated c - 0x80 + 3 times (the codeplug is mostly 0xFF and 0x00: the CPS reads
+// it ten times faster) -> 'D' 'Z' ok(1) length(2) packed; ok 0: it did not fit the reply (the CPS reads it unpacked)
+static uint32_t pack(const uint8_t *in, uint32_t n, volatile uint8_t *out, uint32_t room)
+{
+    uint32_t i = 0;
+    uint32_t o = 0;
+
+    while (i < n) {
+        uint32_t run = 1;
+
+        while (((i + run) < n) && (in[i + run] == in[i]) && (run < 130)) {
+            run++;
+        }
+        if (run >= 3) {
+            if ((o + 2) > room) {
+                return 0;
+            }
+            out[o++] = (uint8_t)(0x80 + (run - 3));
+            out[o++] = in[i];
+            i += run;
+            continue;
+        }
+
+        uint32_t start = i;
+        uint32_t length = 0;
+
+        while ((i < n) && (length < 128) &&
+               !(((i + 2) < n) && (in[i] == in[i + 1]) && (in[i] == in[i + 2]))) { // literals until a run of 3
+            i++;
+            length++;
+        }
+        if ((o + 1 + length) > room) {
+            return 0;
+        }
+        out[o++] = (uint8_t)(length - 1);
+        for (uint32_t k = 0; k < length; k++) {
+            out[o++] = in[start + k];
+        }
+    }
+    return o;
+}
+
+// The sector buffer as the scratch: a CPS doesn't read packed while it writes a sector
+static uint32_t handle_packed_read(void)
+{
+    uint32_t address = request_u32(2);
+    uint32_t length = (request[6] << 8) | request[7];
+    uint32_t n = 0;
+
+    if ((length > 0) && (length <= FLASH_SECTOR_SIZE) && flash_read(address, sector_buffer, length)) {
+        n = pack(sector_buffer, length, &reply[5], CABLE_LINK_BUFFER_SIZE - 5);
+    }
+    reply[0] = 'D';
+    reply[1] = 'Z';
+    reply[2] = (n > 0) ? 1 : 0;
+    reply[3] = (uint8_t)(n >> 8);
+    reply[4] = (uint8_t)n;
+    return 5 + n;
+}
+
 static uint32_t handle_write(void)
 {
     bool ok = false;
@@ -264,7 +373,15 @@ static uint32_t handle_write(void)
                 uint32_t sector = ((uint32_t)request[2] << 16) | ((uint32_t)request[3] << 8) | request[4];
                 uint32_t address = sector * FLASH_SECTOR_SIZE;
 
-                if (address == CPS_CALIBRATION) {
+                write_raw = ((sector & CPS_RAW_SECTOR) != 0);
+                if (write_raw) {
+                    address = (sector & ~CPS_RAW_SECTOR) * FLASH_SECTOR_SIZE;
+                    if (in_language_area(address, FLASH_SECTOR_SIZE) &&
+                        flash_read_raw(address, sector_buffer, FLASH_SECTOR_SIZE)) {
+                        write_sector = (int32_t)(address / FLASH_SECTOR_SIZE);
+                        ok = true;
+                    }
+                } else if (address == CPS_CALIBRATION) {
                     write_sector = SECTOR_IGNORED;
                     ok = true;
                 } else if (flash_read(address, sector_buffer, FLASH_SECTOR_SIZE)) {
@@ -278,7 +395,7 @@ static uint32_t handle_write(void)
             uint32_t length = (request[6] << 8) | request[7];
 
             if (length > (CABLE_LINK_BUFFER_SIZE - 8)) {
-                length = CABLE_LINK_BUFFER_SIZE - 8;
+                break; // a garbled length (expected_length()): refused, the CPS starts the sector again
             }
             cps_screen_transfer(CPS_ACCESS_FLASH, address, length, true);
             if (write_sector == SECTOR_IGNORED) {
@@ -296,6 +413,9 @@ static uint32_t handle_write(void)
         case CPS_WRITE_SECTOR:
             if (write_sector == SECTOR_IGNORED) {
                 ok = true;
+            } else if ((write_sector >= 0) && write_raw) {
+                // a language slot or a font file sector: the CPS asks 'C' 8 after the last one
+                ok = flash_write_sector_raw((uint32_t)write_sector * FLASH_SECTOR_SIZE, sector_buffer);
             } else if ((write_sector >= 0) && (((uint32_t)write_sector * FLASH_SECTOR_SIZE) < FLASH_WINDOW_SIZE)) {
                 uint32_t address = (uint32_t)write_sector * FLASH_SECTOR_SIZE;
 
@@ -328,11 +448,14 @@ static uint32_t handle_write(void)
 
 // 'C' (cpsHandleCommand()): 0 - 5 the CPS's screen: only 5 (close) is taken, ours (cps_screen.c) opens with the first
 // codeplug data read or written and says what it is. 6: 0 / 1 the settings saved and a restart (the codeplug is read
-// again at start), 2 the settings saved, 7 the date and time
+// again at start), 2 the settings saved, 7 the date and time. 8: the language slots or font files were written
 static uint32_t handle_command(void)
 {
     if (request[1] == 5) {
         cps_screen_close();
+    }
+    if (request[1] == 8) {
+        language_rescan_ask(); // the languages and fonts written: read again by the UI task (language_poll())
     }
     if (request[1] == 6) {
         switch (request[2]) {
@@ -383,7 +506,8 @@ static uint32_t handle_update(void)
 }
 
 // 'D' 'S' divisor(2): the speed after the reply 'D' 'S' (1 ok); 'D' 'Y' at it keeps it, reply 'D' 'Y'
-// 'D' 'K' address(4): the CRC-32 (zlib's) of the 4 KB sector of the window there, reply 'D' 'K' crc(4) (big endian)
+// 'D' 'K' address(4): the CRC-32 (zlib's) of the 4 KB sector of the window there, reply 'D' 'K' crc(4) (big endian);
+// with CPS_RAW_CRC in the address, of a raw sector of the language slots and font files
 static uint32_t handle_speed(void)
 {
     uint32_t divisor = ((uint32_t)request[2] << 8) | request[3];
@@ -400,25 +524,23 @@ static uint32_t handle_speed(void)
 
 static uint32_t handle_sector_crc(void)
 {
-    uint32_t address = request_u32(2) & ~(FLASH_SECTOR_SIZE - 1);
-    uint32_t crc = 0xFFFFFFFF;
+    bool raw = ((request_u32(2) & CPS_RAW_CRC) != 0);
+    uint32_t address = request_u32(2) & ~CPS_RAW_CRC & ~(FLASH_SECTOR_SIZE - 1);
+    uint32_t crc = CRC32_IEEE.start;
     uint8_t buffer[256];
-    bool ok = (address < FLASH_WINDOW_SIZE);
+    bool ok = raw ? in_language_area(address, FLASH_SECTOR_SIZE) : (address < FLASH_WINDOW_SIZE);
 
     for (uint32_t at = 0; ok && (at < FLASH_SECTOR_SIZE); at += sizeof(buffer)) {
-        ok = flash_read(address + at, buffer, sizeof(buffer));
-        for (uint32_t i = 0; ok && (i < sizeof(buffer)); i++) {
-            crc ^= buffer[i];
-            for (int bit = 0; bit < 8; bit++) {
-                crc = (crc >> 1) ^ (0xEDB88320 & (0 - (crc & 1)));
-            }
+        ok = raw ? flash_read_raw(address + at, buffer, sizeof(buffer)) : flash_read(address + at, buffer, sizeof(buffer));
+        if (ok) {
+            crc = crc32_add(&CRC32_IEEE, crc, buffer, sizeof(buffer));
         }
     }
     if (!ok) {
         reply[0] = '-';
         return 1;
     }
-    crc = ~crc;
+    crc ^= CRC32_IEEE.xor_out;
     reply[0] = 'D';
     reply[1] = 'K';
     for (int i = 0; i < 4; i++) {
@@ -435,6 +557,11 @@ static void speed_check(void)
                  (fast_confirmed && ((now - used_ms) >= SPEED_IDLE_MS)))) {
         fast = false;
         uart0_set_divisor(uart0_divisor(115200));
+        if (!handling) { // a request cut short at the old speed: not completed by the bytes at the new one
+            handling = true;
+            request_length = 0;
+            handling = false;
+        }
     }
 }
 
@@ -459,6 +586,16 @@ void cable_link_handle_pending(bool from_monitor)
 
     uint32_t expected = expected_length(received);
 
+    if ((expected != 0) && (received < expected) && (request[0] != 'D') && silent_for(CPS_REQUEST_LOST_MS)) {
+        // bytes lost on the cable (#125): dropped and refused; a sector being written stays prepared (the CPS sends
+        // the same 'X' 2 again, and checks the sector's CRC at the end)
+        handling = true;
+        reply[0] = '-';
+        uart0_write((const uint8_t *)reply, 1);
+        request_length = 0;
+        handling = false;
+        return;
+    }
     if (!(((expected != 0) && (received >= expected)) ||
           ((expected == 0) && silent_for(CPS_REQUEST_IDLE_MS)) ||
           ((request[0] == 'D') && silent_for(CPS_REQUEST_LOST_MS)))) {
@@ -501,8 +638,13 @@ void cable_link_handle_pending(bool from_monitor)
                 reply_length = 2;
             } else if (request[1] == 'K') {
                 reply_length = handle_sector_crc();
+            } else if (request[1] == 'Z') {
+                reply_length = handle_packed_read();
+            } else if ((request[1] == 't') && cable_link_cli) {
+                reply_length = cable_link_cli(request, reply, CABLE_LINK_BUFFER_SIZE); // the command line (app/cli.c)
             } else {
-                reply_length = debug_handle_command(request, reply, CABLE_LINK_BUFFER_SIZE);
+                reply[0] = '-';
+                reply_length = 1;
             }
             break;
         default:
@@ -527,8 +669,8 @@ void cable_link_handle_pending(bool from_monitor)
     handling = false;
 }
 
-// In the 1 ms interrupt (services/systime.c, the watchdog): from RAM
-bool RAM_CODE cable_link_used_within(uint32_t ms)
+// The cable used lately (the auto power off, the keypad lock: idle.c, lock_screen.c)
+bool cable_link_used_within(uint32_t ms)
 {
     return handling || (used && ((systime_get_ms() - used_ms) < ms));
 }
