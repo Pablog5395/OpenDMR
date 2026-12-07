@@ -288,6 +288,9 @@ bool ysf_wiresx_list_request(void)
     tmp.rx_all = true;
     tmp.rx_direct_ok = false;
     tmp.rx_frames = 0;
+    tmp.rx_bt = 0;
+    tmp.rx_cur_bn = 0;
+    tmp.dbg_len = 0;
     wx = tmp;
     return true;
 }
@@ -310,6 +313,9 @@ bool ysf_wiresx_list_next(void)
     tmp.rx_all = true;
     tmp.rx_direct_ok = false;
     tmp.rx_frames = 0;
+    tmp.rx_bt = 0;
+    tmp.rx_cur_bn = 0;
+    tmp.dbg_len = 0;
     wx = tmp;
     return true;
 }
@@ -331,6 +337,9 @@ bool ysf_wiresx_connect(const uint8_t room_id[5])
     tmp.rx_len = 0;
     tmp.rx_all = true;
     tmp.rx_frames = 0;
+    tmp.rx_bt = 0;
+    tmp.rx_cur_bn = 0;
+    tmp.dbg_len = 0;
     wx = tmp;
     return true;
 }
@@ -351,8 +360,23 @@ bool ysf_wiresx_disconnect(void)
     tmp.rx_len = 0;
     tmp.rx_all = true;
     tmp.rx_frames = 0;
+    tmp.rx_bt = 0;
+    tmp.rx_cur_bn = 0;
+    tmp.dbg_len = 0;
     wx = tmp;
     return true;
+}
+
+/* Guarda un resumen de lo recibido justo antes de parsear, para poder verlo
+   en pantalla si el parseo falla (marcador, byte 28, longitud). */
+static void wx_dbg_capture(void)
+{
+    wx.dbg_len = wx.rx_len;
+    wx.dbg_hdr[0] = (wx.rx_len > 1) ? wx.rx_buf[1] : 0;
+    wx.dbg_hdr[1] = (wx.rx_len > 2) ? wx.rx_buf[2] : 0;
+    wx.dbg_hdr[2] = (wx.rx_len > 3) ? wx.rx_buf[3] : 0;
+    wx.dbg_hdr[3] = (wx.rx_len > 4) ? wx.rx_buf[4] : 0;
+    wx.dbg_28 = (wx.rx_len > 28) ? wx.rx_buf[28] : 0;
 }
 
 void ysf_wiresx_tick(uint32_t now_ms)
@@ -366,6 +390,7 @@ void ysf_wiresx_tick(uint32_t now_ms)
         /* Solo mientras esperamos la respuesta. Una vez parseada (rx_all=false)
            el estado WX_LIST se mantiene aunque pase el tiempo. */
         if (now_ms - wx.started_ms >= WX_TIMEOUT_MS) {
+            wx_dbg_capture();
             if (wx.rx_len >= 40 && wx_parse_reply(wx.rx_buf, wx.rx_len)) {
                 /* parse ok */
             } else {
@@ -391,18 +416,19 @@ bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int 
     if (fich->fi == YSF_FI_HC) {
         if (wx.rx_all) {
             wx.rx_len = 0;
+            wx.rx_bt = fich->bt;
+            wx.rx_cur_bn = 0;
         }
         return true;
     }
 
     /* Terminator: the reply is complete (or as complete as it will get). */
     if (fich->fi == YSF_FI_TC) {
-        if (wx.rx_all && wx.rx_len >= 40) {
-            if (!wx_parse_reply(wx.rx_buf, wx.rx_len)) {
+        if (wx.rx_all) {
+            wx_dbg_capture();
+            if (wx.rx_len < 40 || !wx_parse_reply(wx.rx_buf, wx.rx_len)) {
                 wx.state = WX_TIMEOUT;
             }
-        } else if (wx.rx_all) {
-            wx.state = WX_TIMEOUT;
         }
         wx.rx_len = 0;
         wx.rx_all = false;
@@ -413,6 +439,18 @@ bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int 
 
     uint8_t fn = fich->fn;
     uint8_t bn = fich->bn;
+
+    /* BT = ultimo bloque de la respuesta. BN solo tiene 2 bits, asi que despues
+       del ultimo bloque YSFGateway sigue mandando un bloque de relleno cuyo BN
+       vuelve a 0. Si lo reensamblaramos, escribiria ceros encima del principio
+       (marcador 5D 46 5F 26) y el parseo fallaria. */
+    wx.rx_bt = fich->bt;
+    if (bn == 0) {
+        if (wx.rx_cur_bn != 0) return true; /* bloque de relleno: ignorar */
+    } else if (bn > fich->bt) {
+        return true; /* bloque fuera de la respuesta */
+    }
+    wx.rx_cur_bn = bn;
 
     /* fn=0: for VD2, DCH-1 carries the destination/first data bytes. */
     if (fn == 0) {

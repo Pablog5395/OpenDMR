@@ -43,6 +43,12 @@ typedef struct {
     uint8_t  rx_direct[20];       // ultimos 20 bytes de respuesta directa
     bool     rx_direct_ok;        // se recibio una respuesta ALL directa
     uint16_t rx_frames;           // tramas Data FR de respuesta aceptadas (HC/CC/TC)
+    uint8_t  rx_bt;               // ultimo bloque (BT) de la respuesta en curso
+    uint8_t  rx_cur_bn;           // bloque (BN) en el que vamos
+    // diagnostico del ultimo intento de parseo
+    uint16_t dbg_len;             // rx_len en el momento de parsear
+    uint8_t  dbg_hdr[4];          // rx_buf[1..4] (marcador 5D 46 5F 26)
+    uint8_t  dbg_28;              // rx_buf[28] (0x0D si el formato es el esperado)
 } wx_view_t;
 
 extern volatile wx_view_t wx;

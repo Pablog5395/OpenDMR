@@ -287,8 +287,9 @@ static void draw(void)
         /* Diagnostico de recepcion: tramas Data FR de respuesta que llegaron,
            y salas parseadas de la ultima lista. */
         if (wx.rx_frames > 0) {
-            snprintf(buffer, sizeof(buffer), "RX tramas:%u  salas:%u",
-                     (unsigned)wx.rx_frames, (unsigned)wx.list_count);
+            snprintf(buffer, sizeof(buffer), "RX t:%u L:%u s:%u/%u",
+                     (unsigned)wx.rx_frames, (unsigned)wx.dbg_len,
+                     (unsigned)wx.list_count, (unsigned)wx.list_total);
         } else if (wx.rx_direct_ok) {
             snprintf(buffer, sizeof(buffer), "RX directo ok  salas:%u",
                      (unsigned)wx.list_count);
@@ -322,6 +323,13 @@ static void draw(void)
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     } else if (st == WX_TIMEOUT || st == WX_REFUSED) {
         draw_text(WIDGET_SAFE, LIST_Y, "Reintenta con 1",
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+        /* Diagnostico: marcador (deberia ser 5D 46 5F 26) y byte 28 (0D) */
+        snprintf(buffer, sizeof(buffer), "h:%02X%02X%02X%02X b28:%02X",
+                 (unsigned)wx.dbg_hdr[0], (unsigned)wx.dbg_hdr[1],
+                 (unsigned)wx.dbg_hdr[2], (unsigned)wx.dbg_hdr[3],
+                 (unsigned)wx.dbg_28);
+        draw_text(WIDGET_SAFE, LIST_Y + ROW_H, buffer,
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     } else if (st == WX_IDLE || st == WX_CONNECTING || st == WX_DISCONNECTING) {
         draw_text(WIDGET_SAFE, LIST_Y, "Esperando respuesta del gateway...",
