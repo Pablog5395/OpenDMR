@@ -239,13 +239,12 @@ static void draw(void)
     draw_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, THEME_COLOUR_BACKGROUND);
 
     wx_state_t st = ysf_wiresx_state();
+    char buffer[96];
 
     draw_text(WIDGET_MARGIN, TITLE_Y, text(TEXT_KEY_YSF_MENU),
               &font_roboto17_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
 
-    char buffer[96];
-    snprintf(buffer, sizeof(buffer), "Estado: %s", state_text(st));
-    draw_text(WIDGET_MARGIN, STATUS_Y, buffer,
+    draw_text(WIDGET_MARGIN, STATUS_Y, state_text(st),
               &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
 
     /* Mensaje de feedback temporal (conectando, ok, error) */
@@ -298,6 +297,9 @@ static void draw(void)
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     } else if (st == WX_TIMEOUT || st == WX_REFUSED) {
         draw_text(WIDGET_MARGIN, LIST_Y, "Reintenta con 1",
+                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    } else if (st == WX_IDLE || st == WX_CONNECTING || st == WX_DISCONNECTING) {
+        draw_text(WIDGET_MARGIN, LIST_Y, "Esperando respuesta del gateway...",
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     }
 
