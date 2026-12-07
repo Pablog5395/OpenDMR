@@ -156,6 +156,8 @@ static void search_begin(void)
     search_pages = 0;
     search_count = 0;
     search_selected = 0;
+    /* Pedir la pagina 0 de entrada (sin esperar el primer tick). */
+    search_waiting = ysf_wiresx_request_page(0);
     ui_timer_start(WX_REFRESH_MS);
 }
 
@@ -196,7 +198,13 @@ static void search_step(void)
             search_scan = false;
             search_done = true;
         } else {
+            /* Siguiente pagina ya mismo (sin esperar el tick): el recorrido
+               tarda mucho menos. Si el gateway aun esta ocupado, el proximo
+               tick reintenta. */
             search_page++;
+            if (ysf_wiresx_request_page(search_page)) {
+                search_waiting = true;
+            }
         }
     }
 }
