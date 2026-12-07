@@ -405,7 +405,13 @@ def main():
         sys.exit('\nstill different: %s (the radio stays in the update: run again)' % ', '.join(hex(a) for a in bad))
     screen.line('title', 'Update done', GREEN)
     screen.line('chip', 'Restarting', GREEN)
-    u.restart()
+    try:
+        u.restart()
+    except RuntimeError as exc:
+        # El firmware ya quedo escrito y verificado: si la rutina de apagado del
+        # watchdog no responde, no es un fallo de la grabacion.
+        print('\naviso: %s' % exc)
+        print('la grabacion ya estaba verificada; si la radio no arranca, apagala y encendela')
     print('\ndone in %.0f s, %d sectors written; the radio restarts' % (time.time() - t0, written))
 
 
