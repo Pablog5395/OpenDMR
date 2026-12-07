@@ -50,6 +50,7 @@
 #include "codeplug.h"
 #include "battery.h"
 #include "datetime.h"
+#include "theme.h"
 #include "channel_screen.h"
 #include "tones.h"
 #include "menus.h"
@@ -481,6 +482,7 @@ static void enter(void *arg)
     (void)arg;
     /* Al entrar (también al volver de otra pantalla: Wires-X, last heard...) se
        dibuja el cuadro entero para no dejar fantasmas de la pantalla anterior. */
+    fb_clear(theme_colour(THEME_COLOUR_BACKGROUND));
     fb_invalidate();
     ysf_hash_cancel();
     green_down = false;
@@ -929,7 +931,7 @@ static bool handle(const ui_event_t *ev)
     // * abre el menu WIRES-X (nuevo) en modo YSF
     if ((ev->type == UI_EVENT_KEY_RELEASE) && (channel.mode == CODEPLUG_MODE_YSF) &&
         (ev->key == UI_KEY_STAR)) {
-        /* Abrir la lista de salas de Wires-X; no se push porque la pantalla del canal ya muestra su contenido */
+        ui_push(&ysf_wiresx_screen, NULL);
         return true;
     }
     ysf_wiresx_tick(systime_get_ms());
