@@ -615,6 +615,24 @@ void ysf_tx_vd2_dtmf(const ysf_fich_t *f, const uint8_t dch[10], uint8_t symbol,
     }
 }
 
+/* A Data FR frame (FI=CC, DT=DATA_FR) carrying up to 40 raw bytes: dch1 in the first data channel,
+   dch2 in the second. Pass NULL to leave a channel empty. Used for Wires-X commands (DX, ALL,
+   CONNECT, DISCONNECT) sent to a YSFGateway hotspot. No voice is encoded. */
+void ysf_tx_dfr(const ysf_fich_t *f, const uint8_t *dch1, const uint8_t *dch2,
+                uint8_t out[YSF_FRAME_DIBITS])
+{
+    static const uint8_t spaces[20] = {' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
+                                       ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
+    ysf_fich_t h = *f;
+    h.fi = YSF_FI_CC;
+    h.dt = YSF_DT_DFR;
+    memset(out, 0, YSF_FRAME_DIBITS);
+    put_sync(out);
+    fich_put(&h, out);
+    dch_put(dch1 ? dch1 : spaces, 20, 0, out);
+    dch_put(dch2 ? dch2 : spaces, 20, 1, out);
+}
+
 // DT1 (FN 6) as MMDVM_CM's DMR2YSF sends it to Yaesu radios (DMR2YSF.ini DT1=1,34,97,95,43,3,17,0,0,0; a real FTM-400D
 // sends 48 22 61 5F 25 03 52 ...): the bytes' meaning is not in the spec (radio model, GPS), all zeros may keep a Yaesu
 // radio from showing the caller (#319)

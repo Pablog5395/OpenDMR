@@ -204,7 +204,9 @@ static void draw_host_row(int y, int list_index, bool sel)
 {
     if (list_index >= wx.list_count) return;
     wx_host_t h;
-    memcpy(&h, &wx.list[list_index], sizeof(h));
+    memcpy(h.id, wx.list[list_index].id, sizeof(h.id));
+    memcpy(h.name, wx.list[list_index].name, sizeof(h.name));
+    memcpy(h.activity, wx.list[list_index].activity, sizeof(h.activity));
     char id_str[16];
     snprintf(id_str, sizeof(id_str), "%.*s", WX_ROOM_ID_LEN, (const char *)h.id);
 
@@ -232,10 +234,6 @@ static void draw(void)
     uint32_t now = systime_get_ms();
     if (now - last_redraw_ms < 100) return;  /* evita parpadeo */
     last_redraw_ms = now;
-
-    status_bar_data_t bar = {0};
-    bar.state = STATUS_BAR_IDLE;
-    status_bar_draw(&bar);
 
     wx_state_t st = ysf_wiresx_state();
 

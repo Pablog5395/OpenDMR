@@ -449,6 +449,7 @@ static volatile bool wx_cmd_pending;
 // between them also survive a frame lost on the air; about 3 seconds for the six-digit command.
 #define DTMF_FRAMES_PER_DIGIT 4
 #define DTMF_GAP_FRAMES       1
+#define DTMF_LEAD_FRAMES      3 // silent lead frames so the YSF gateway locks sync before the DTMF digits
 
 // The whole command is ~30 frames (~14400 dibits), far more than the 4096-dibit TX FIFO. Key the transmitter as soon
 // as the FIFO is full enough, then append the remaining frames while the modem drains it (as the voice transmit()

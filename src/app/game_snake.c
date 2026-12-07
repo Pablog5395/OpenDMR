@@ -279,7 +279,8 @@ static void draw(void)
                   THEME_COLOUR_TEXT_DIM);
     }
 
-    bottom_bar_draw_soft_keys(NULL, text(TEXT_UI_BACK));
+    draw_text(WIDGET_MARGIN, FB_HEIGHT - 24, text(TEXT_UI_BACK), &font_roboto17, FONT_ALIGN_LEFT,
+              THEME_COLOUR_TEXT_LABEL);
 }
 
 const ui_screen_t game_snake_screen = {

@@ -502,6 +502,11 @@
     "TEXT_KEY_MONITOR": "Monitor",
     "TEXT_MONITOR_ANALOG_ONLY": "FM, AM, SSB only",
     "TEXT_KEY_MONITOR_HOLD": "Monitor (hold)",
-    "TEXT_P25_ID_LOOKUP": "P25 ID lookup"
+    "TEXT_P25_ID_LOOKUP": "P25 ID lookup",
+    "TEXT_UI_GRID": "Grid",
+    "TEXT_YSF_VIEW_ONLY": "YSF view only",
+    "TEXT_HIDE_FREQUENCY": "Hide frequency",
+    "TEXT_GAME": "Game",
+    "TEXT_KEY_YSF_MENU": "YSF / WIRES-X menu"
   }
 }

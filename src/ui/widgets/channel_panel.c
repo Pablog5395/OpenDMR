@@ -50,6 +50,8 @@ static const int16_t row_heights[ROWS] = {24, 48, 30, 30, 32, 44};
 #define UNIT_RIGHT        (FB_WIDTH - WIDGET_SAFE - 8) // "MHz" ends here
 #define RECENT_ROW_HEIGHT 22
 #define RECENT_DOT_Q      12 // the dot before a caller: 3 px radius in quarter pixels
+#define RECENT_TITLE_Y    140 // the "Last Heard" title row
+#define RECENT_Y          165 // first recent-caller row
 
 // The colour edge and the RX / TX label of a frequency card: green RX, red TX, dimmed (as the VFO card the keys don't
 // change: a channel's frequencies are not changed here)
@@ -233,7 +235,7 @@ void channel_panel_draw(const channel_panel_data_t *data)
         right_width = when ? font_text_width(&font_roboto17, when) : 0;
         name_width = (FB_WIDTH - WIDGET_MARGIN) - lx - ((right_width > 0) ? (right_width + 8) : 0);
         if (name_width > 0) {
-            draw_fitted(lx, y, name, &font_roboto17, name_width, THEME_COLOUR_TEXT);
+            draw_text_fitted(lx, y, name, &font_roboto17, name_width, THEME_COLOUR_TEXT);
         }
         if (when) {
             draw_text(FB_WIDTH - WIDGET_MARGIN, y, when, &font_roboto17, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_LABEL);
