@@ -53,6 +53,8 @@
 #include "dmr.h"
 #include "p25_radio.h"
 #include "nxdn_radio.h"
+#include "aprs_radio.h"
+#include "aprs.h"
 #include "m17_radio.h"
 #include "ysf_radio.h"
 #include "dstar_radio.h"
@@ -199,6 +201,83 @@ static void RAM_CODE audio_amp(bool on)
     taskEXIT_CRITICAL();
 }
 
+/* The APRS receiver (#366): the FD6818's audio through the baseband (the switch low) into the modem's recording,
+   aprs_radio.c decoding it. On the channels radio.h names: the channel's rule worked out when it is set up */
+
+static volatile uint8_t aprs_rx_asked; // RADIO_APRS_RX_* bits
+static bool aprs_rx_channel;           // the channel's APRS configuration beacons on it
+static uint8_t aprs_rx_config;         // the configuration last read, its beacon frequency (a satellite's Doppler
+static uint32_t aprs_rx_config_freq;   // retunes every few seconds: the codeplug not read each time)
+
+void radio_aprs_receive(uint8_t who, bool on)
+{
+    taskENTER_CRITICAL();
+    aprs_rx_asked = on ? (uint8_t)(aprs_rx_asked | who) : (uint8_t)(aprs_rx_asked & ~who);
+    taskEXIT_CRITICAL();
+    radio_wake();
+}
+
+static bool aprs_rx_rule(const codeplug_channel_t *c)
+{
+    static codeplug_aprs_config_t config; // not on the radio task's stack
+
+    if ((c->mode != CODEPLUG_MODE_FM) || (c->aprs_config_index == 0)) {
+        return false;
+    }
+    if (c->aprs_config_index != aprs_rx_config) {
+        if (!codeplug_get_aprs_config(c->aprs_config_index, &config)) {
+            return false;
+        }
+        aprs_rx_config = c->aprs_config_index;
+        aprs_rx_config_freq = aprs_config_frequency(&config);
+    }
+    return (aprs_rx_config_freq == 0) || (aprs_rx_config_freq == c->rx_freq);
+}
+
+// The FD6818's audio out with the squelch closed: muted, but on for the APRS receiver on an FM channel (#393). It
+// decodes the baseband, so a muted audio out left it deaf until the squelch opened, at a high squelch level not even
+// under a strong packet; the speaker stays quiet, its amplifier off until the squelch opens
+static bool af_out_closed(void)
+{
+    return rs.aprs_running && is_fm();
+}
+
+// Started or stopped as the channel and the requests want it (the radio task: set up, each receive tick)
+void aprs_rx_update(void)
+{
+    bool want = is_fm() && !rs.is_transmitting && !rs.is_scanning && !aprs_tuned_away() &&
+                (aprs_rx_asked || aprs_rx_channel);
+
+    if (want == rs.aprs_running) {
+        return;
+    }
+    if (want) {
+        rs.aprs_running = aprs_radio_start();
+    } else {
+        aprs_radio_stop();
+        rs.aprs_running = false;
+    }
+    if (is_fm() && !rs.is_transmitting) {
+        trx_af_out(rs.has_carrier || af_out_closed());
+    }
+    taskENTER_CRITICAL();
+    audio_sw_fm = is_analog() && !rs.aprs_running;
+    audio_switch();
+    taskEXIT_CRITICAL();
+}
+
+void aprs_rx_stop(void)
+{
+    if (rs.aprs_running) {
+        aprs_radio_stop();
+        rs.aprs_running = false;
+        taskENTER_CRITICAL();
+        audio_sw_fm = is_analog();
+        audio_switch();
+        taskEXIT_CRITICAL();
+    }
+}
+
 /* Receive */
 
 void post_signal(void)
@@ -211,7 +290,7 @@ void post_signal(void)
 void squelch_close(void)
 {
     audio_amp(false);
-    trx_af_out(false);
+    trx_af_out(af_out_closed());
     leds_green(false);
     if (rs.has_carrier || rs.speaker_open) {
         rs.has_carrier = false;
@@ -321,6 +400,8 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         lna(true, rs.channel.rx_freq);
         trx_tune(rs.channel.rx_freq);
         trx_am_gain_reset(); // AM: the gain from the top on the new frequency
+        aprs_rx_channel = aprs_rx_rule(&rs.channel);
+        aprs_rx_update();
         return;
     }
 
@@ -333,6 +414,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         nxdn_radio_stop();
         rs.nxdn_running = false;
     }
+    aprs_rx_stop();
     if (rs.m17_running) {
         m17_radio_stop();
         rs.m17_running = false;
@@ -399,6 +481,8 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         }
         modem_set_frequency_calibration(cal->valid, cal->osc_tune, cal->rx_adjust, factory_cal_mod_bias(rs.channel.tx_freq));
         receive_on();
+        aprs_rx_channel = aprs_rx_rule(&rs.channel);
+        aprs_rx_update();
     } else {
         // DMR (trxSetModeAndBandwidth(), trxSetFrequency()): the FD6818 DMR table the first time, the engine stopped
         // while the frequency changes, then started on the channel
