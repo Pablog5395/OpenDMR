@@ -81,6 +81,10 @@ wx_state_t ysf_wiresx_state(void);
 /* Solicita la lista de hosts (comando ALL, pagina 0). */
 bool ysf_wiresx_list_request(void);
 
+/* Solicita una pagina concreta (0, 1, 2 ..) de hosts: la busqueda la recorre
+   de a 20 salas. */
+bool ysf_wiresx_request_page(uint8_t page);
+
 /* Solicita la siguiente pagina de hosts (indice +20). */
 bool ysf_wiresx_list_next(void);
 

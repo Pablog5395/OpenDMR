@@ -350,6 +350,11 @@ static bool wx_request_page(uint8_t page)
     return true;
 }
 
+bool ysf_wiresx_request_page(uint8_t page)
+{
+    return wx_request_page(page);
+}
+
 bool ysf_wiresx_list_next(void)
 {
     if (wx.state != WX_LIST) return false;

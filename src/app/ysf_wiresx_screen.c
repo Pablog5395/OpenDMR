@@ -24,9 +24,13 @@
 #include "ysf_wiresx.h"
 #include "ysf_wiresx_screen.h"
 #include "ysf_radio.h"
+#include "text_entry.h"
 #include "systime.h"
 
 #define WX_REFRESH_MS 250
+
+#define WX_QUERY_MAX   12   /* letras de la consulta de busqueda */
+#define WX_SEARCH_MAX  40   /* coincidencias guardadas del recorrido */
 
 #define WX_ROWS      LIST_VIEW_ROWS2      /* filas de dos lineas visibles */
 #define CARD_Y       (WIDGET_MAIN_TOP + 10)
@@ -37,6 +41,21 @@ static wx_snapshot_t snap;
 static uint32_t snap_frame;
 static bool snap_ok;
 static bool send_failed;  /* el ultimo comando no se pudo mandar (PTT ocupado...) */
+
+/* Busqueda por subcadena del nombre: recorre las paginas de 20 salas del
+   gateway y guarda solo las coincidencias. */
+static bool     search_entry;          /* escribiendo la consulta */
+static text_entry_t search_te;
+static char     search_query[WX_QUERY_MAX + 1];
+static bool     search_scan;           /* recorriendo las paginas */
+static bool     search_waiting;        /* pedimos una pagina y esperamos */
+static uint8_t  search_page;           /* pagina que estamos pidiendo */
+static uint8_t  search_pages;          /* total de paginas (se conoce al recibir la 0) */
+static bool     search_done;           /* mostrando los resultados */
+static bool     search_failed;         /* una pagina no respondio */
+static wx_host_t search_results[WX_SEARCH_MAX];
+static uint8_t  search_count;
+static int32_t  search_selected;
 
 /* Copia de los datos una vez por cuadro: las pasadas de dibujo del mismo
    cuadro (ui.c) ven todas lo mismo. */
@@ -72,6 +91,127 @@ static void host_name(const wx_host_t *h, char *out, size_t size)
     }
 }
 
+static char lower_char(char c)
+{
+    return ((c >= 'A') && (c <= 'Z')) ? (char)(c - 'A' + 'a') : c;
+}
+
+/* El nombre de la sala contiene la consulta (sin distinguir mayusculas). */
+static bool host_matches(const wx_host_t *h, const char *query)
+{
+    char name[WX_ROOM_NAME_LEN + 1];
+    size_t qn = strlen(query);
+
+    if (qn == 0) {
+        return false;
+    }
+    host_name(h, name, sizeof(name));
+    for (size_t i = 0; name[i] != '\0'; i++) {
+        size_t j = 0;
+        while ((j < qn) && (name[i + j] != '\0') && (lower_char(name[i + j]) == lower_char(query[j]))) {
+            j++;
+        }
+        if (j == qn) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void search_reset(void)
+{
+    search_entry = false;
+    search_scan = false;
+    search_waiting = false;
+    search_done = false;
+    search_failed = false;
+    search_page = 0;
+    search_pages = 0;
+    search_count = 0;
+    search_selected = 0;
+    search_query[0] = '\0';
+}
+
+/* Izquierda: abrir el teclado para escribir la consulta. */
+static void search_start(void)
+{
+    search_reset();
+    search_entry = true;
+    text_entry_start(&search_te, search_query, WX_QUERY_MAX, false);
+    ui_timer_start(WX_REFRESH_MS);
+}
+
+/* Verde/OK escribiendo: recorrer las paginas buscando la consulta. */
+static void search_begin(void)
+{
+    search_entry = false;
+    if (search_query[0] == '\0') {
+        return; /* nada que buscar */
+    }
+    search_scan = true;
+    search_waiting = false;
+    search_done = false;
+    search_failed = false;
+    search_page = 0;
+    search_pages = 0;
+    search_count = 0;
+    search_selected = 0;
+    ui_timer_start(WX_REFRESH_MS);
+}
+
+/* Un paso del recorrido: pide la pagina en curso y, cuando llega, guarda las
+   coincidencias y pasa a la siguiente. */
+static void search_step(void)
+{
+    wx_state_t st;
+
+    if (!search_scan) {
+        return;
+    }
+    st = ysf_wiresx_state();
+    if (st == WX_TIMEOUT) {
+        search_failed = true;
+        search_scan = false;
+        search_done = true;
+        return;
+    }
+    if (!search_waiting) {
+        if (ysf_wiresx_request_page(search_page)) {
+            search_waiting = true;
+        }
+        return;
+    }
+    /* Esperando: la pagina llego con entradas (o vacia: rx_all ya no espera) */
+    if ((st == WX_LIST) && (wx.list_page == search_page) && ((wx.list_count > 0) || !wx.rx_all)) {
+        search_waiting = false;
+        if (search_pages == 0) {
+            search_pages = (uint8_t)page_count(wx.list_total);
+        }
+        for (int i = 0; (i < wx.list_count) && (search_count < WX_SEARCH_MAX); i++) {
+            if (host_matches(&wx.list[i], search_query)) {
+                search_results[search_count++] = wx.list[i];
+            }
+        }
+        if (((int)search_page + 1) >= (int)search_pages) {
+            search_scan = false;
+            search_done = true;
+        } else {
+            search_page++;
+        }
+    }
+}
+
+static void connect_result(void)
+{
+    if ((search_count > 0) && (search_selected >= 0) && (search_selected < search_count)) {
+        uint8_t room_id[WX_ROOM_ID_LEN];
+
+        memcpy(room_id, (const void *)search_results[search_selected].id, WX_ROOM_ID_LEN);
+        send_failed = !ysf_wiresx_connect(room_id);
+        search_reset();
+    }
+}
+
 static void enter(void *arg)
 {
     int32_t *selected = ui_state();
@@ -80,6 +220,7 @@ static void enter(void *arg)
     (void)arg;
     snap_ok = false;
     send_failed = false;
+    search_reset();
     /* La pantalla anterior puede tener cualquier cosa debajo: el primer cuadro
        de esta se dibuja entero (una vez por entrada, no cada cuadro). */
     fb_invalidate();
@@ -157,16 +298,77 @@ static bool handle(const ui_event_t *ev)
     ysf_wiresx_tick(systime_get_ms());
 
     if (ev->type == UI_EVENT_TIMER) {
+        if (search_entry) {
+            text_entry_handle(&search_te, ev);
+        }
+        if (search_scan) {
+            search_step();
+        }
         ui_timer_start(WX_REFRESH_MS);
         return true;
     }
 
+    /* Escribiendo la consulta: el teclado T9 la maneja; Verde busca, Rojo cancela. */
+    if (search_entry) {
+        if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) {
+            if ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1)) {
+                text_entry_commit(&search_te); /* toma la ultima letra tocada */
+                search_begin();
+                return true;
+            }
+            if (ev->key == UI_KEY_RED) {
+                search_entry = false;
+                return true;
+            }
+        }
+        return text_entry_handle(&search_te, ev);
+    }
+
+    /* Recorriendo las paginas: solo se puede cancelar. */
+    if (search_scan) {
+        if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press && (ev->key == UI_KEY_RED)) {
+            search_reset();
+            return true;
+        }
+        return true;
+    }
+
+    /* Resultados: flechas para elegir, Verde conecta, Rojo/Izquierda vuelven. */
+    if (search_done) {
+        if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
+            if ((ev->key == UI_KEY_DOWN) && (search_selected < (search_count - 1))) {
+                search_selected++;
+                return true;
+            }
+            if ((ev->key == UI_KEY_UP) && (search_selected > 0)) {
+                search_selected--;
+                return true;
+            }
+            return true;
+        }
+        if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) {
+            if ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1)) {
+                connect_result();
+                return true;
+            }
+            if (ev->key == UI_KEY_LEFT) {
+                search_start(); /* nueva busqueda */
+                return true;
+            }
+            if (ev->key == UI_KEY_RED) {
+                search_reset();
+                return true;
+            }
+        }
+        return true;
+    }
+
     if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
-        if ((ev->key == UI_KEY_DOWN) || (ev->key == UI_KEY_SK2)) {
+        if (ev->key == UI_KEY_DOWN) {
             move(+1);
             return true;
         }
-        if ((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_SK1)) {
+        if (ev->key == UI_KEY_UP) {
             move(-1);
             return true;
         }
@@ -180,20 +382,19 @@ static bool handle(const ui_event_t *ev)
             action();
             return true;
         }
-        if (ev->key == UI_KEY_RIGHT) {
+        /* Paginas: SK1 anterior, SK2 siguiente, flecha derecha siguiente. */
+        if ((ev->key == UI_KEY_RIGHT) || (ev->key == UI_KEY_SK2)) {
             if (((int)wx.list_page + 1) < page_count(wx.list_total) && ysf_wiresx_list_next()) {
                 *ui_state() = 0;
             }
             return true;
         }
-        if (ev->key == UI_KEY_LEFT) {
-            if (ysf_wiresx_list_prev()) {
+        if ((ev->key == UI_KEY_SK1) || (ev->key == UI_KEY_LEFT)) {
+            if (ev->key == UI_KEY_LEFT) {
+                search_start(); /* izquierda: abrir el teclado de busqueda */
+            } else if (ysf_wiresx_list_prev()) {
                 *ui_state() = 0;
             }
-            return true;
-        }
-        if (ev->key == UI_KEY_3) {
-            ui_pop();
             return true;
         }
     }
@@ -261,12 +462,104 @@ static void draw_linked(const wx_snapshot_t *v)
     draw_text(x, CARD_Y + 66, line, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
 }
 
+static void draw_search_entry(void)
+{
+    char shown[WX_QUERY_MAX + 3];
+    int32_t pos = search_te.pos;
+    int32_t len = (int32_t)strlen(search_query);
+
+    if (pos < 0) {
+        pos = 0;
+    }
+    if (pos > len) {
+        pos = len;
+    }
+    snprintf(shown, sizeof(shown), "%.*s|%s", (int)pos, search_query, &search_query[pos]);
+
+    bars_draw_title("Buscar salas", NULL);
+    bars_draw_keys("Buscar", text(TEXT_UI_BACK));
+    draw_text(WIDGET_SAFE + 2, LIST_VIEW_TOP + 12, shown, &font_roboto24_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
+    draw_fill_rect(WIDGET_SAFE + 2, LIST_VIEW_TOP + 46, FB_WIDTH - (2 * WIDGET_SAFE) - 4, 2, THEME_COLOUR_ACCENT);
+    draw_text_fitted(WIDGET_SAFE, FOOTER_Y + 4, "0-9 = letras   Izq/Der = cursor   SK2+Izq = borra",
+                     &font_roboto14, FB_WIDTH - (2 * WIDGET_SAFE), THEME_COLOUR_TEXT_LABEL);
+}
+
+static void draw_search_scan(void)
+{
+    char line[48];
+
+    snprintf(line, sizeof(line), "pagina %u/%u", (unsigned)(search_page + 1), (unsigned)search_pages);
+    bars_draw_title("Buscando", NULL);
+    bars_draw_keys("Cancelar", text(TEXT_UI_BACK));
+    list_view_draw_text("Buscando salas ...", line, THEME_COLOUR_TEXT_LABEL);
+}
+
+static void draw_search_results(void)
+{
+    char position[24];
+    char footer[48];
+
+    position[0] = '\0';
+    if (search_count > 0) {
+        snprintf(position, sizeof(position), "%d/%d", (int)(search_selected + 1), (int)search_count);
+    }
+    bars_draw_title("Resultados", (position[0] != '\0') ? position : NULL);
+    bars_draw_keys("Conectar", text(TEXT_UI_BACK));
+
+    if (search_count == 0) {
+        list_view_draw_text(search_failed ? "Busqueda incompleta" : "Sin resultados",
+                            "Izq = nueva busqueda", THEME_COLOUR_TEXT_LABEL);
+        return;
+    }
+    for (int row = 0; row < WX_ROWS; row++) {
+        int index = list_row_index(row, search_selected, search_count);
+        list_view_row_t data;
+        char name[WX_ROOM_NAME_LEN + 1];
+        char sub[40];
+        char act[4];
+
+        if (index < 0) {
+            break;
+        }
+        host_name(&search_results[index], name, sizeof(name));
+        memcpy(act, search_results[index].activity, 3);
+        act[3] = '\0';
+        snprintf(sub, sizeof(sub), "ID %.*s   activos %s", WX_ROOM_ID_LEN,
+                 (const char *)search_results[index].id, act);
+
+        memset(&data, 0, sizeof(data));
+        data.icon = ICONS_TALKGROUP;
+        data.name = name;
+        data.sub = sub;
+        data.selected = (index == search_selected);
+        list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
+    }
+    snprintf(footer, sizeof(footer), "%u salas", (unsigned)search_count);
+    draw_text(WIDGET_SAFE, FOOTER_Y, footer, &font_roboto14, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+}
+
 static void draw(void)
 {
-    const wx_snapshot_t *v = view();
-    int32_t selected = *ui_state();
+    const wx_snapshot_t *v;
+    int32_t selected;
     char position[24];
     char buffer[64];
+
+    if (search_entry) {
+        draw_search_entry();
+        return;
+    }
+    if (search_scan) {
+        draw_search_scan();
+        return;
+    }
+    if (search_done) {
+        draw_search_results();
+        return;
+    }
+
+    v = view();
+    selected = *ui_state();
 
     /* Posicion en la lista (como las demas listas) */
     position[0] = '\0';
