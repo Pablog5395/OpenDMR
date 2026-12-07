@@ -25,10 +25,13 @@
 /* Cuantas filas entran en pantalla: espacio entre LIST_Y y HINT_Y, menos margen */
 #define ROWS_ON_SCREEN  ((HINT_Y - LIST_Y) / ROW_H)   /* ~10 filas */
 
+/* Refresco periodico: el listado llega por radio (otra tarea) y hay que
+   repintar y comprobar timeouts aunque el usuario no pulse nada. */
+#define WX_REFRESH_MS   250
+
 static int selected = 0;          /* fila seleccionada relativa a la pantalla (0..rows-1) */
 static int scroll_offset = 0;     /* indice del primer host mostrado en pantalla */
 static bool shown = false;
-static uint32_t last_redraw_ms = 0;
 static char status_msg[48];       /* mensaje de feedback temporal (conectando, ok, error) */
 static uint32_t status_msg_ms = 0; /* tiempo del mensaje */
 
@@ -71,7 +74,6 @@ static void enter(void *arg)
     shown = true;
     selected = 0;
     scroll_offset = 0;
-    last_redraw_ms = 0;
     /* Siempre pedimos la lista de hosts al entrar al menu, salvo que ya
        tengamos una lista valida (WX_LIST con datos). Si quedamos en
        TIMEOUT/REFUSED de una sesion anterior, volvemos a pedirla. */
@@ -79,6 +81,9 @@ static void enter(void *arg)
     if (st != WX_LIST || wx.list_count == 0) {
         show_send_result(ysf_wiresx_list_request());
     }
+    /* La respuesta del gateway llega de forma asincrona: refrescamos la
+       pantalla periodicamente para verla y para detectar el timeout. */
+    ui_timer_start(WX_REFRESH_MS);
 }
 
 static void leave(void)
@@ -125,6 +130,12 @@ static void scroll_up(void)
 static bool handle(const ui_event_t *ev)
 {
     ysf_wiresx_tick(systime_get_ms());
+
+    /* Timer de refresco: repinta (la lista pudo llegar) y lo relanza. */
+    if (ev->type == UI_EVENT_TIMER) {
+        ui_timer_start(WX_REFRESH_MS);
+        return true;
+    }
 
     if (ev->type == UI_EVENT_KEY_RELEASE) {
         /* SK1 / SK2 (botones laterales): navegacion arriba / abajo */
@@ -231,13 +242,11 @@ static void draw_host_row(int y, int list_index, bool sel)
 
 static void draw(void)
 {
-    uint32_t now = systime_get_ms();
-    if (now - last_redraw_ms < 100) return;  /* evita parpadeo */
-    last_redraw_ms = now;
-
-    /* Limpia el fondo para evitar pantalla negra al entrar al menu */
-    draw_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, THEME_COLOUR_BACKGROUND);
-
+    /* El framework llama a draw() varias veces por frame (una para calcular
+       las zonas cambiadas y luego una por cada ventana a refrescar). Cada
+       llamada debe dibujar el MISMO cuadro: nada de throttling ni de cambiar
+       estado aqui, o las ventanas se limpian y quedan en blanco. */
+    uint32_t now = ui_frame_ms();
     wx_state_t st = ysf_wiresx_state();
     char buffer[96];
 
@@ -252,7 +261,6 @@ static void draw(void)
         draw_text(WIDGET_MARGIN, STATUS_Y + 24, status_msg,
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     } else {
-        status_msg[0] = '\0';
         /* Diagnostico temporal: por que no se puede enviar un comando WIRES-X,
            y cuantos comandos salieron (ok) y cuantos no pudieron keyear (err). */
         const char *why = ysf_radio_wx_block_reason();
