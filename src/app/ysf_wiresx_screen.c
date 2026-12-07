@@ -25,7 +25,6 @@
 #include "ysf_wiresx_screen.h"
 #include "ysf_radio.h"
 #include "systime.h"
-#include "theme.h"
 
 #define WX_REFRESH_MS 250
 
@@ -83,7 +82,6 @@ static void enter(void *arg)
     send_failed = false;
     /* La pantalla anterior puede tener cualquier cosa debajo: el primer cuadro
        de esta se dibuja entero (una vez por entrada, no cada cuadro). */
-    fb_clear(theme_colour(THEME_COLOUR_BACKGROUND));
     fb_invalidate();
 
     st = ysf_wiresx_state();
