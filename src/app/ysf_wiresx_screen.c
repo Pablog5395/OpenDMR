@@ -16,14 +16,14 @@
 #include "ysf_radio.h"
 #include "systime.h"
 
-#define TITLE_Y   44
-#define STATUS_Y  78
+#define STATUS_Y  64
+#define INFO2_Y   88
 #define LIST_Y    110
 #define ROW_H     22
-#define HINT_Y    218
+#define HINT_Y    248
 
 /* Cuantas filas entran en pantalla: espacio entre LIST_Y y HINT_Y, menos margen */
-#define ROWS_ON_SCREEN  ((HINT_Y - LIST_Y) / ROW_H)   /* ~10 filas */
+#define ROWS_ON_SCREEN  ((HINT_Y - LIST_Y) / ROW_H)   /* ~6 filas */
 
 /* Refresco periodico: el listado llega por radio (otra tarea) y hay que
    repintar y comprobar timeouts aunque el usuario no pulse nada. */
@@ -137,7 +137,18 @@ static bool handle(const ui_event_t *ev)
         return true;
     }
 
+    /* Tecla derecha (Home/Back) mantenida: volver al inicio. */
+    if (ev->type == UI_EVENT_KEY_LONG && ev->key == UI_KEY_RED) {
+        ui_home();
+        return true;
+    }
+
     if (ev->type == UI_EVENT_KEY_RELEASE) {
+        /* Tecla derecha (Home/Back): volver atras. */
+        if (ev->key == UI_KEY_RED && !ev->long_press) {
+            ui_pop();
+            return true;
+        }
         /* SK1 / SK2 (botones laterales): navegacion arriba / abajo */
         if (ev->key == UI_KEY_SK1) {
             scroll_up();
@@ -250,19 +261,20 @@ static void draw(void)
     wx_state_t st = ysf_wiresx_state();
     char buffer[96];
 
-    draw_text(WIDGET_MARGIN, TITLE_Y, text(TEXT_KEY_YSF_MENU),
-              &font_roboto17_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
+    /* Barras del UI nuevo: titulo arriba (tapa la barra de estado anterior) y
+       teclas abajo (tapa la barra inferior anterior: nada queda "detras"). */
+    bars_draw_title(text(TEXT_KEY_YSF_MENU), NULL);
 
-    draw_text(WIDGET_MARGIN, STATUS_Y, state_text(st),
-              &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
+    /* Estado actual en la linea de cabecera. */
+    header_line_draw(HEADER_LINE_Y, state_text(st), NULL);
 
     /* Mensaje de feedback temporal (conectando, ok, error) */
     if (status_msg[0] != '\0' && (now - status_msg_ms) < 4000U) {
-        draw_text(WIDGET_MARGIN, STATUS_Y + 24, status_msg,
+        draw_text(WIDGET_SAFE, STATUS_Y, status_msg,
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     } else {
-        /* Diagnostico temporal: por que no se puede enviar un comando WIRES-X,
-           y cuantos comandos salieron (ok) y cuantos no pudieron keyear (err). */
+        /* Diagnostico: por que no se puede enviar un comando WIRES-X, y cuantos
+           comandos salieron (ok) y cuantos no pudieron keyear (err). */
         const char *why = ysf_radio_wx_block_reason();
         if (why) {
             snprintf(buffer, sizeof(buffer), "TX: %s", why);
@@ -270,25 +282,29 @@ static void draw(void)
             snprintf(buffer, sizeof(buffer), "TX libre  ok:%u err:%u",
                      (unsigned)ysf_wx_tx_ok, (unsigned)ysf_wx_tx_fail);
         }
-        draw_text(WIDGET_MARGIN, STATUS_Y + 24, buffer,
+        draw_text(WIDGET_SAFE, STATUS_Y, buffer,
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
-        /* Diagnostico de recepcion: respuesta ALL recibida del gateway */
-        if (wx.rx_direct_ok) {
-            snprintf(buffer, sizeof(buffer), "RX ALL ok  hosts:%u",
-                     (unsigned)wx.list_total);
+        /* Diagnostico de recepcion: tramas Data FR de respuesta que llegaron,
+           y salas parseadas de la ultima lista. */
+        if (wx.rx_frames > 0) {
+            snprintf(buffer, sizeof(buffer), "RX tramas:%u  salas:%u",
+                     (unsigned)wx.rx_frames, (unsigned)wx.list_count);
+        } else if (wx.rx_direct_ok) {
+            snprintf(buffer, sizeof(buffer), "RX directo ok  salas:%u",
+                     (unsigned)wx.list_count);
         } else {
-            snprintf(buffer, sizeof(buffer), "RX ALL: --");
+            snprintf(buffer, sizeof(buffer), "RX: sin respuesta");
         }
-        draw_text(WIDGET_MARGIN, STATUS_Y + 48, buffer,
+        draw_text(WIDGET_SAFE, INFO2_Y, buffer,
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     }
 
     if (st == WX_LINKED) {
         snprintf(buffer, sizeof(buffer), "Sala: %.*s", WX_ROOM_ID_LEN, (const char *)wx.room_id);
-        draw_text(WIDGET_MARGIN, STATUS_Y + 24, buffer,
+        draw_text(WIDGET_SAFE, STATUS_Y, buffer,
                   &font_roboto17_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
         snprintf(buffer, sizeof(buffer), "Nombre: %s", wx.room_name);
-        draw_text(WIDGET_MARGIN, STATUS_Y + 48, buffer,
+        draw_text(WIDGET_SAFE, INFO2_Y, buffer,
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     }
 
@@ -300,27 +316,20 @@ static void draw(void)
             bool sel = (i == selected);
             draw_host_row(y, list_index, sel);
         }
-        snprintf(buffer, sizeof(buffer), "Pagina %u  (totales: %u)", wx.list_page + 1, wx.list_total);
-        draw_text(WIDGET_MARGIN, HINT_Y, buffer,
+        snprintf(buffer, sizeof(buffer), "Pagina %u   salas: %u   1=conectar",
+                 wx.list_page + 1, wx.list_total);
+        draw_text(WIDGET_SAFE, HINT_Y, buffer,
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     } else if (st == WX_TIMEOUT || st == WX_REFUSED) {
-        draw_text(WIDGET_MARGIN, LIST_Y, "Reintenta con 1",
+        draw_text(WIDGET_SAFE, LIST_Y, "Reintenta con 1",
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     } else if (st == WX_IDLE || st == WX_CONNECTING || st == WX_DISCONNECTING) {
-        draw_text(WIDGET_MARGIN, LIST_Y, "Esperando respuesta del gateway...",
+        draw_text(WIDGET_SAFE, LIST_Y, "Esperando respuesta del gateway...",
                   &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     }
 
-    draw_hline(WIDGET_MARGIN, HINT_Y + 22, FB_WIDTH - 2 * WIDGET_MARGIN, THEME_COLOUR_LINE);
-    if (st == WX_LIST) {
-        draw_text(WIDGET_MARGIN, HINT_Y + 32,
-                  "SK1/SK2=Navegar  1=Conectar  3=Desconectar",
-                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
-    } else {
-        draw_text(WIDGET_MARGIN, HINT_Y + 32,
-                  "1=Lista hosts  3=Volver",
-                  &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
-    }
+    /* Barra inferior: la tecla derecha (Home/Back) vuelve. */
+    bars_draw_keys(NULL, text(TEXT_UI_BACK));
 }
 
 const ui_screen_t ysf_wiresx_screen = {

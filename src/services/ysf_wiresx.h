@@ -42,6 +42,7 @@ typedef struct {
     // diagnostico: ultima respuesta ALL recibida directamente (frame VD2)
     uint8_t  rx_direct[20];       // ultimos 20 bytes de respuesta directa
     bool     rx_direct_ok;        // se recibio una respuesta ALL directa
+    uint16_t rx_frames;           // tramas Data FR de respuesta aceptadas (HC/CC/TC)
 } wx_view_t;
 
 extern volatile wx_view_t wx;
