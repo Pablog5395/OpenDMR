@@ -327,14 +327,22 @@ static bool handle(const ui_event_t *ev)
 
     /* Escribiendo la consulta: el teclado T9 la maneja; Verde busca, Rojo cancela. */
     if (search_entry) {
-        if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) {
-            if ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1)) {
+        if (ev->type == UI_EVENT_KEY_RELEASE) {
+            if (!ev->long_press && ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1))) {
                 text_entry_commit(&search_te); /* toma la ultima letra tocada */
                 search_begin();
                 return true;
             }
             if (ev->key == UI_KEY_RED) {
-                search_entry = false;
+                if (ev->long_press) {
+                    search_entry = false; /* mantener Rojo: salir del teclado */
+                } else {
+                    /* Rojo corto: borrar el caracter anterior al cursor */
+                    ui_event_t del = {.type = UI_EVENT_KEY_PRESS, .key = UI_KEY_LEFT,
+                                      .modifiers = UI_MODIFIER_SK2};
+
+                    text_entry_handle(&search_te, &del);
+                }
                 return true;
             }
         }
@@ -501,7 +509,8 @@ static void draw_search_entry(void)
     bars_draw_keys("Buscar", text(TEXT_UI_BACK));
     draw_text(WIDGET_SAFE + 2, LIST_VIEW_TOP + 12, shown, &font_roboto24_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
     draw_fill_rect(WIDGET_SAFE + 2, LIST_VIEW_TOP + 46, FB_WIDTH - (2 * WIDGET_SAFE) - 4, 2, THEME_COLOUR_ACCENT);
-    draw_text_fitted(WIDGET_SAFE, FOOTER_Y + 4, "0-9 = letras   Izq/Der = cursor   SK2+Izq = borra",
+    draw_text_fitted(WIDGET_SAFE, FOOTER_Y + 4,
+                     "0-9 letras (mantener = numero)   Rojo = borra   Verde = buscar",
                      &font_roboto14, FB_WIDTH - (2 * WIDGET_SAFE), THEME_COLOUR_TEXT_LABEL);
 }
 
