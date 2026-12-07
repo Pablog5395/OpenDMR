@@ -56,6 +56,10 @@ static bool     search_failed;         /* una pagina no respondio */
 static wx_host_t search_results[WX_SEARCH_MAX];
 static uint8_t  search_count;
 static int32_t  search_selected;
+static uint32_t search_page_ms;        /* cuando se pidio la pagina en curso */
+static uint8_t  search_tries;          /* reintentos de la pagina en curso */
+
+#define WX_PAGE_TIMEOUT_MS 4000        /* por pagina; si no llega, reintenta una vez */
 
 /* Copia de los datos una vez por cuadro: las pasadas de dibujo del mismo
    cuadro (ui.c) ven todas lo mismo. */
@@ -156,8 +160,12 @@ static void search_begin(void)
     search_pages = 0;
     search_count = 0;
     search_selected = 0;
+    search_tries = 0;
     /* Pedir la pagina 0 de entrada (sin esperar el primer tick). */
-    search_waiting = ysf_wiresx_request_page(0);
+    if (ysf_wiresx_request_page(0)) {
+        search_waiting = true;
+        search_page_ms = systime_get_ms();
+    }
     ui_timer_start(WX_REFRESH_MS);
 }
 
@@ -180,6 +188,8 @@ static void search_step(void)
     if (!search_waiting) {
         if (ysf_wiresx_request_page(search_page)) {
             search_waiting = true;
+            search_page_ms = systime_get_ms();
+            search_tries = 0;
         }
         return;
     }
@@ -204,7 +214,23 @@ static void search_step(void)
             search_page++;
             if (ysf_wiresx_request_page(search_page)) {
                 search_waiting = true;
+                search_page_ms = systime_get_ms();
+                search_tries = 0;
             }
+        }
+        return;
+    }
+    /* Pagina perdida: reintentar una vez; si no, cortar con lo encontrado. */
+    if ((systime_get_ms() - search_page_ms) >= WX_PAGE_TIMEOUT_MS) {
+        if (search_tries < 1) {
+            search_tries++;
+            if (ysf_wiresx_request_page(search_page)) {
+                search_page_ms = systime_get_ms();
+            }
+        } else {
+            search_failed = true;
+            search_scan = false;
+            search_done = true;
         }
     }
 }
@@ -332,11 +358,18 @@ static bool handle(const ui_event_t *ev)
         return text_entry_handle(&search_te, ev);
     }
 
-    /* Recorriendo las paginas: solo se puede cancelar. */
+    /* Recorriendo: Verde corta y muestra lo encontrado; Rojo cancela. */
     if (search_scan) {
-        if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press && (ev->key == UI_KEY_RED)) {
-            search_reset();
-            return true;
+        if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) {
+            if ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1)) {
+                search_scan = false;
+                search_done = true;
+                return true;
+            }
+            if (ev->key == UI_KEY_RED) {
+                search_reset();
+                return true;
+            }
         }
         return true;
     }
@@ -495,11 +528,13 @@ static void draw_search_entry(void)
 static void draw_search_scan(void)
 {
     char line[48];
+    char found[48];
 
     snprintf(line, sizeof(line), "pagina %u/%u", (unsigned)(search_page + 1), (unsigned)search_pages);
+    snprintf(found, sizeof(found), "encontradas: %u", (unsigned)search_count);
     bars_draw_title("Buscando", NULL);
-    bars_draw_keys("Cancelar", text(TEXT_UI_BACK));
-    list_view_draw_text("Buscando salas ...", line, THEME_COLOUR_TEXT_LABEL);
+    bars_draw_keys("Ver resultados", text(TEXT_UI_BACK));
+    list_view_draw_text(line, found, THEME_COLOUR_TEXT_LABEL);
 }
 
 static void draw_search_results(void)
