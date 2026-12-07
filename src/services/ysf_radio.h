@@ -57,6 +57,8 @@ bool ysf_radio_transmitting(void);
 // task). code: 0 - 15 ("0123456789ABCD*#"), 0xFF after the last one; e.g. {15, 1, 2, 3, 4, 5, 0xFF} for "#12345".
 // The DG-ID of the call is not changed. false: no YSF receiver running, nothing pending, or an empty code.
 bool ysf_radio_send_dtmf(const uint8_t *code);
+// A Wires-X command over the air (list, connect, search): framed as the radio sends it
+bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len);
 
 // counters, read over the cable
 typedef struct {

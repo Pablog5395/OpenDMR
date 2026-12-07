@@ -537,6 +537,21 @@ void ysf_tx_hc_tc(const ysf_fich_t *f, int fi, const char *dst, const char *src,
     dch_put(csd, 20, 1, out);
 }
 
+void ysf_tx_dfr(const ysf_fich_t *f, const uint8_t *dch1, const uint8_t *dch2,
+                uint8_t out[YSF_FRAME_DIBITS])
+{
+    static const uint8_t spaces[20] = {' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ',
+                                       ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
+    ysf_fich_t h = *f;
+    h.fi = YSF_FI_CC;
+    h.dt = YSF_DT_DFR;
+    memset(out, 0, YSF_FRAME_DIBITS);
+    put_sync(out);
+    fich_put(&h, out);
+    dch_put(dch1 ? dch1 : spaces, 20, 0, out);
+    dch_put(dch2 ? dch2 : spaces, 20, 1, out);
+}
+
 void ysf_tx_vd2(const ysf_fich_t *f, const uint8_t dch[10], const uint8_t voice[5][9], uint8_t out[YSF_FRAME_DIBITS])
 {
     ysf_fich_t h = *f;

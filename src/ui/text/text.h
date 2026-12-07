@@ -509,6 +509,7 @@ typedef enum {
     TEXT_SCAN_HINT_SCANNING,
     TEXT_SCAN_HINT_SIGNAL,
     TEXT_SCAN_HINT_STOPPED,
+    TEXT_KEY_YSF_MENU,
     TEXT_COUNT
 } text_id_t;
 

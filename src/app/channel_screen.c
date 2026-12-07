@@ -76,6 +76,8 @@
 #include "tx_target.h"
 #include "number_entry.h"
 #include "ysf_hash.h"
+#include "ysf_wiresx.h"
+#include "ysf_wiresx_screen.h"
 #include "fm_radio.h"
 #include "contacts.h"
 #include "aprs.h"
@@ -925,6 +927,13 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
     }
+    // * abre el menu WIRES-X en modo YSF
+    if ((ev->type == UI_EVENT_KEY_RELEASE) && (channel.mode == CODEPLUG_MODE_YSF) &&
+        (ev->key == UI_KEY_STAR)) {
+        ui_push(&ysf_wiresx_screen, NULL);
+        return true;
+    }
+    ysf_wiresx_tick(systime_get_ms());
 
     switch (ev->type) {
         case UI_EVENT_ROTARY:

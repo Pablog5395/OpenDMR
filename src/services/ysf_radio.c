@@ -59,6 +59,7 @@
 #include "codeplug.h"
 #include "ysf_core.h"
 #include "ysf_radio.h"
+#include "ysf_wiresx.h"
 #include "ui.h"
 #include "last_heard.h"
 #include "voice_play.h"
@@ -84,8 +85,7 @@ volatile uint32_t ysf_tx_lead = 192;
 volatile uint32_t ysf_tx_low_power;    // not 0: 50 mW (tests with the radios side by side)
 volatile uint32_t ysf_tx_stats[4];     // calls, frames, the longest AMBE encoding (us), underruns (the last call's)
 
-// hunting: 17 of 20 signs right; the equaliser's middle tap YSF's (p25_demod.h)
-static const p25_demod_sync DEMOD_SYNC = {YSF_SYNC, YSF_SYNC_DIBITS, 17, 259};
+static const p25_demod_sync DEMOD_SYNC = {YSF_SYNC, YSF_SYNC_DIBITS, 17, 259}; // hunting: 17 of 20 signs right; YSF needs 259 through the 12.5 kHz filter
 
 static p25_demod dm OVERLAY_BSS;
 static ysf_rx rx OVERLAY_BSS;
@@ -256,6 +256,20 @@ static void on_end(void)
     ysf_radio_stats.rep_err = rx.rep_err;
     ysf_radio_stats.rep_bits = rx.rep_bits;
     log_frame();
+    // Wires-X Data FR frames: pass raw command data to the WIRES-X service
+    if (f->dt == YSF_DT_DFR && rx.dch_ok[0]) {
+        ysf_wiresx_rx_data(rx.dch[0], 20,
+                           (rx.dch_ok[1]) ? rx.dch[1] : NULL,
+                           (rx.dch_ok[1]) ? 20 : 0,
+                           f);
+    }
+    // Wires-X reply in a normal YSF frame (VD2): the gateway sends the ALL/CONNECT
+    // reply as network data and MMDVMHost retransmits it as a VD2 frame whose
+    // DCH-1(fn=0) starts with 0x5D. Detect it and feed it to the WIRES-X service.
+    if (f->dt == YSF_DT_VD2 && f->fn == 0 && rx.dch_ok[0] &&
+        (rx.dch[0][0] == 0x5D || rx.dch[0][1] == 0x5D)) {
+        ysf_wiresx_rx_vd2(rx.dch[0], 20);
+    }
     if (!call.active || !rx.dch_ok[0] || ((f->fi != YSF_FI_HC) && !taken)) {
         return;
     }
@@ -425,14 +439,20 @@ static uint8_t dtmf_seq[CODEPLUG_DTMF_CODE_LENGTH];
 static uint8_t dtmf_len;
 static volatile bool dtmf_pending;
 
+/* A Wires-X command, sent as a one-shot data transmission through the afrx task (like the DTMF):
+   the receiver has to be stopped before p25_phy_tx_begin(), or it returns -1 and nothing goes out. */
+#define WX_CMD_MAX 64  /* bytes del comando ya enmarcado (seq + datos + 0x03 + crc) */
+static uint8_t wx_cmd[WX_CMD_MAX];
+static uint8_t wx_cmd_total;   /* bytes usados en wx_cmd */
+static uint8_t wx_cmd_frames;  /* tramas de datos FR que lo llevan (ft) */
+static volatile bool wx_cmd_pending;
+
 // The gateway needs the same symbol in at least three consecutive slices (CDTMF::decodeVDMode2Slice()) and a
 // symbol-free frame between digits to release the previous one. Four 100 ms frames per digit and one silence frame
-// between them also survive a frame lost on the air; with the lead below about 4 seconds for the six-digit command.
+// between them also survive a frame lost on the air; about 3 seconds for the six-digit command.
 #define DTMF_FRAMES_PER_DIGIT 4
 #define DTMF_GAP_FRAMES       1
-// Silence frames after the header, before the first digit: a hotspot coming from idle with DMR and YSF both enabled
-// (MMDVM) missed ~0.9 s of the start whatever the preamble (late entry), the '#' with it. A command is not in a hurry
-#define DTMF_LEAD_FRAMES 10
+#define DTMF_LEAD_FRAMES      3 // silent lead frames so the YSF gateway locks sync before the DTMF digits
 
 // The whole command is ~30 frames (~14400 dibits), far more than the 4096-dibit TX FIFO. Key the transmitter as soon
 // as the FIFO is full enough, then append the remaining frames while the modem drains it (as the voice transmit()
@@ -454,8 +474,15 @@ static void dtmf_put_frame(const uint8_t *dibits)
     p25_phy_tx_put(dibits, YSF_FRAME_DIBITS);
 }
 
+static void wx_cmd_send(void);
+
 static void dtmf_data(void)
 {
+    if (wx_cmd_pending) {
+        wx_cmd_send();
+        return;
+    }
+
     uint8_t length = dtmf_len;
 
     if (length == 0) {
@@ -539,6 +566,155 @@ done:
     dtmf_pending = false;
 }
 
+/* ---- Wires-X command as Data FR frames ----
+   The radio sends the same layout a Yaesu transceiver does, as decoded by YSFGateway's CWiresX::process():
+
+     m_command[0]      = sequence byte (ignored by the gateway)
+     m_command[1..]    = the command, starting with 5D <cmd> 5F (ALL/CONNECT/DISCONNECT/DX)
+     ...               = command payload
+     m_command[last-1] = 0x03 end marker
+     m_command[last]   = 8-bit sum of every preceding byte (CCRC::addCRC)
+
+   The first data frame is fn=1 and carries m_command[0..19] in DCH-2 (DCH-1 is the CSD3 field). The gateway
+   ignores the header and terminator for command decoding. */
+
+volatile uint8_t ysf_wx_tx_ok;   // commands put on the air
+volatile uint8_t ysf_wx_tx_fail; // transmissions that could not key
+volatile uint8_t ysf_wx_underruns;
+
+const char *ysf_radio_wx_block_reason(void)
+{
+    if (!afrx_running(&ops)) return "YSF no activo";
+    if (afrx_transmitting()) return "TX ocupado";
+    if (wx_cmd_pending) return "comando pendiente";
+    if (dtmf_pending) return "DTMF pendiente";
+    return NULL;
+}
+
+bool ysf_radio_running(void)
+{
+    return afrx_running(&ops);
+}
+
+bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
+{
+    if (data == NULL || len == 0 || len > 40 ||
+        wx_cmd_pending || dtmf_pending || afrx_transmitting() || !afrx_running(&ops)) {
+        return false;
+    }
+
+    /* Wrap the command the way a Yaesu radio does: [seq][datos..][0x03][crc]. */
+    memset(wx_cmd, 0, sizeof(wx_cmd));
+    wx_cmd[0] = 0x00; // sequence byte
+    memcpy(wx_cmd + 1, data, len);
+    wx_cmd[len + 1] = 0x03; // end of data marker
+    uint8_t crc = 0;
+    for (uint8_t i = 0; i <= (uint8_t)(len + 1); i++) {
+        crc = (uint8_t)(crc + wx_cmd[i]);
+    }
+    wx_cmd[len + 2] = crc;
+    wx_cmd_total = (uint8_t)(len + 3);
+
+    /* Tramas: fn=1 lleva 20 bytes en DCH-2; cada fn siguiente otros 40
+       (DCH-1 + DCH-2). Un comando de 9 bytes entra en una; el SEARCH (25) usa dos. */
+    if (wx_cmd_total <= 20) {
+        wx_cmd_frames = 1;
+    } else {
+        wx_cmd_frames = (uint8_t)(1 + ((wx_cmd_total - 20 + 39) / 40));
+    }
+
+    /* Queue it: afrx_data() makes the receiver's task stop RX, send, and restart RX. */
+    wx_cmd_pending = true;
+    afrx_data();
+    return true;
+}
+
+/* Runs in the afrx task (through dtmf_data), with the receiver already stopped. */
+static void wx_cmd_send(void)
+{
+    afrx_fifo_prepare(ysf_tx_dev);
+
+    char src[16];
+    codeplug_get_radio_name(src);
+    src[YSF_CALL_LEN] = 0;
+    const char *dst = "**********"; // ALL, as the voice calls
+    ysf_fich_t f = {.fi = YSF_FI_HC, .cs = 2, .cm = 0, .dev = 0, .dt = YSF_DT_DFR,
+                    .ft = 1, .sc = (uint8_t)(tx_dgid & 0x7F)};
+
+    /* Preamble and header. More preamble and three header frames so the hotspot's
+       modem has time to lock sync on the first frame (Data FR has no late entry;
+       if the first HC is missed, nothing is decoded). MMDVMHost ignores the
+       repeated headers. */
+    uint32_t lead = TX_LEAD_MAX;   /* 480 dibits ~ 100 ms, like a real Yaesu radio */
+    while (lead > 0) {
+        uint32_t k = (lead > YSF_FRAME_DIBITS) ? YSF_FRAME_DIBITS : lead;
+        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        ysf_tx_preamble(tx_dibits, (int)k);
+        p25_phy_tx_put(tx_dibits, (int)k);
+        lead -= k;
+    }
+
+    f.fn = 0;
+    ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
+    while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+    p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
+
+    bool started = afrx_fifo_key(ysf_tx_low_power != 0);
+    if (started) {
+        /* Repeat the header twice more: the hotspot may miss the first one while
+           locking sync. */
+        for (int i = 0; i < 2; i++) {
+            f.fn = 0;
+            ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
+            while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+                vTaskDelay(pdMS_TO_TICKS(2));
+            }
+            p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
+        }
+
+        /* Data FR frames: fn=1 -> DCH-2 = primeros 20 bytes; fn>=2 -> DCH-1 y
+           DCH-2 = 40 bytes cada uno (mismo mapeo que lee YSFGateway). ft = ultima. */
+        for (uint8_t fn = 1; fn <= wx_cmd_frames; fn++) {
+            const uint8_t *d1 = NULL;
+            const uint8_t *d2 = wx_cmd;
+
+            if (fn >= 2) {
+                uint8_t base = (uint8_t)(20 + (fn - 2) * 40);
+                d1 = &wx_cmd[base];
+                d2 = &wx_cmd[base + 20];
+            }
+            f.fn = fn;
+            f.ft = wx_cmd_frames;
+            ysf_tx_dfr(&f, d1, d2, tx_dibits);
+            while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+                vTaskDelay(pdMS_TO_TICKS(2));
+            }
+            p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
+        }
+
+        /* Terminator. */
+        f.fn = 0;
+        ysf_tx_hc_tc(&f, YSF_FI_TC, dst, src, tx_dibits);
+        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
+    }
+
+    uint32_t underruns = afrx_fifo_finish(started);
+    if (started) {
+        ysf_wx_tx_ok++;
+        ysf_wx_underruns = (uint8_t)underruns;
+    } else {
+        ysf_wx_tx_fail++;
+    }
+    wx_cmd_pending = false;
+}
+
 bool ysf_radio_send_dtmf(const uint8_t *code)
 {
     uint8_t length = 0;
@@ -549,7 +725,8 @@ bool ysf_radio_send_dtmf(const uint8_t *code)
     while ((length < CODEPLUG_DTMF_CODE_LENGTH) && (code[length] != 0xFF)) {
         length++;
     }
-    if ((length == 0) || dtmf_pending || afrx_transmitting() || !afrx_running(&ops)) {
+    if ((length == 0) || dtmf_pending || wx_cmd_pending || afrx_transmitting() ||
+        !afrx_running(&ops)) {
         return false;
     }
     for (uint8_t i = 0; i < length; i++) {

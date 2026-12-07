@@ -93,6 +93,7 @@ void ysf_tx_preamble(uint8_t *out, int n);
 // a header (YSF_FI_HC) or terminator (YSF_FI_TC) for a V/D mode 2 call: CSD1 = dst + src, CSD2 = spaces; the FICH's
 // other fields from f (fn 0)
 void ysf_tx_hc_tc(const ysf_fich_t *f, int fi, const char *dst, const char *src, uint8_t out[YSF_FRAME_DIBITS]);
+void ysf_tx_dfr(const ysf_fich_t *f, const uint8_t *dch1, const uint8_t *dch2, uint8_t out[YSF_FRAME_DIBITS]);
 // a V/D mode 2 communication frame: FICH f (fi CC, fn, ft), its DCH (10 bytes, by fn) and 5 voice frames (DMR's 72-bit
 // AMBE+2 frames, 9 bytes each)
 void ysf_tx_vd2(const ysf_fich_t *f, const uint8_t dch[10], const uint8_t voice[5][9], uint8_t out[YSF_FRAME_DIBITS]);
