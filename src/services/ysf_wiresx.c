@@ -58,15 +58,44 @@ static uint8_t wx_build_dx(uint8_t *out)
 static uint8_t wx_build_all(uint8_t *out, void *arg)
 {
     uint8_t page = *(uint8_t *)arg;
-    uint8_t index = (uint8_t)(page * 20 + 1); // 001, 021, 041 ..
+    uint16_t index = (uint16_t)(page * 20 + 1); // 001, 021, 041 .. (hasta 999)
     out[0] = 0x5D; out[1] = WX_CMD_ALL; out[2] = 0x5F;
-    out[3] = 0x00;                               // filler (m_command[4])
-    out[4] = '0';                                // m_command[5] = data[0]
-    out[5] = '1';                                // m_command[6] = data[1]
-    out[6] = (uint8_t)('0' + index / 100);       // m_command[7] = index[0]
-    out[7] = (uint8_t)('0' + (index % 100) / 10);// m_command[8] = index[1]
-    out[8] = (uint8_t)('0' + index % 10);        // m_command[9] = index[2]
+    out[3] = 0x00;                                // filler (m_command[4])
+    out[4] = '0';                                 // m_command[5] = data[0]  ('0' = ALL)
+    out[5] = '1';                                 // m_command[6] = data[1]
+    out[6] = (uint8_t)('0' + (index / 100) % 10); // m_command[7] = index[0]
+    out[7] = (uint8_t)('0' + (index / 10) % 10);  // m_command[8] = index[1]
+    out[8] = (uint8_t)('0' + index % 10);         // m_command[9] = index[2]
     return 9;
+}
+
+/* SEARCH command (YSFGateway processAll(): data[0]=='1' && data[1]=='1'):
+   5D 66 5F 00 '1' '1' index(3) + 16 caracteres del texto (mayusculas, relleno
+   con espacios). El gateway filtra las salas por subcadena del nombre y
+   responde con el mismo formato que ALL (entradas que empiezan con '1'). */
+static uint8_t wx_build_search(uint8_t *out, uint8_t page, const char *text)
+{
+    uint16_t index = (uint16_t)(page * 20 + 1);
+    int j = 0;
+
+    out[0] = 0x5D; out[1] = WX_CMD_ALL; out[2] = 0x5F;
+    out[3] = 0x00;
+    out[4] = '1';                                 // data[0]: SEARCH
+    out[5] = '1';                                 // data[1]
+    out[6] = (uint8_t)('0' + (index / 100) % 10);
+    out[7] = (uint8_t)('0' + (index / 10) % 10);
+    out[8] = (uint8_t)('0' + index % 10);
+    for (int i = 0; i < 16; i++) {
+        char c = text[j];
+
+        if (c == '\0') {
+            out[9 + i] = ' ';
+        } else {
+            out[9 + i] = ((c >= 'a') && (c <= 'z')) ? (uint8_t)(c - 'a' + 'A') : (uint8_t)c;
+            j++;
+        }
+    }
+    return 25;
 }
 
 /* CONNECT command: 5D 23 5F + filler(0x00) + room_id(5 digits ASCII)
@@ -353,6 +382,44 @@ static bool wx_request_page(uint8_t page)
 bool ysf_wiresx_request_page(uint8_t page)
 {
     return wx_request_page(page);
+}
+
+/* Busca salas por subcadena del nombre en el propio gateway (comando SEARCH):
+   el gateway filtra y devuelve solo coincidencias (20 por pagina, total en
+   wx.list_total). El texto se manda tal cual (el gateway lo pasa a mayusculas). */
+bool ysf_wiresx_search(const char *text, uint8_t page)
+{
+    if ((wx.state == WX_CONNECTING) || (wx.state == WX_DISCONNECTING)) {
+        return false;
+    }
+    if (!text || (text[0] == '\0')) {
+        return false;
+    }
+    if (wx.rx_all && ((systime_get_ms() - wx.started_ms) < 2000U)) {
+        return false;
+    }
+
+    uint8_t buf[32];
+    uint8_t len = wx_build_search(buf, page, text);
+    if (!ysf_radio_send_wx_command(buf, len)) {
+        return false;
+    }
+
+    wx_view_t tmp = wx;
+    tmp.list_page = page;
+    tmp.list_count = 0;
+    tmp.list_total = 0;
+    tmp.state = WX_LIST;
+    tmp.started_ms = systime_get_ms();
+    tmp.rx_len = 0;
+    tmp.rx_all = true;
+    tmp.rx_direct_ok = false;
+    tmp.rx_frames = 0;
+    tmp.rx_bt = 0;
+    tmp.rx_cur_bn = 0;
+    tmp.dbg_len = 0;
+    wx = tmp;
+    return true;
 }
 
 bool ysf_wiresx_list_next(void)

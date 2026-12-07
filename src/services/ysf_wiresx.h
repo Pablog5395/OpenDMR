@@ -85,6 +85,10 @@ bool ysf_wiresx_list_request(void);
    de a 20 salas. */
 bool ysf_wiresx_request_page(uint8_t page);
 
+/* Busca salas por subcadena del nombre EN EL GATEWAY (comando SEARCH): el
+   gateway filtra y devuelve solo coincidencias, 20 por pagina. page: 0, 1 .. */
+bool ysf_wiresx_search(const char *text, uint8_t page);
+
 /* Solicita la siguiente pagina de hosts (indice +20). */
 bool ysf_wiresx_list_next(void);
 

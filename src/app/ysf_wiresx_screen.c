@@ -42,24 +42,25 @@ static uint32_t snap_frame;
 static bool snap_ok;
 static bool send_failed;  /* el ultimo comando no se pudo mandar (PTT ocupado...) */
 
-/* Busqueda por subcadena del nombre: recorre las paginas de 20 salas del
-   gateway y guarda solo las coincidencias. */
+/* Busqueda por subcadena del nombre EN EL GATEWAY (comando SEARCH): una sola
+   consulta devuelve las coincidencias (20 por pagina). */
 static bool     search_entry;          /* escribiendo la consulta */
 static text_entry_t search_te;
 static char     search_query[WX_QUERY_MAX + 1];
-static bool     search_scan;           /* recorriendo las paginas */
-static bool     search_waiting;        /* pedimos una pagina y esperamos */
-static uint8_t  search_page;           /* pagina que estamos pidiendo */
-static uint8_t  search_pages;          /* total de paginas (se conoce al recibir la 0) */
+static bool     search_scan;           /* consultando al gateway */
+static bool     search_waiting;        /* pedimos la busqueda y esperamos */
+static bool     search_more;           /* pidiendo mas paginas de la misma busqueda */
+static uint8_t  search_page;           /* pagina de resultados pedida */
+static uint16_t search_total;          /* coincidencias totales (wx.list_total) */
 static bool     search_done;           /* mostrando los resultados */
-static bool     search_failed;         /* una pagina no respondio */
+static bool     search_failed;         /* no respondio */
 static wx_host_t search_results[WX_SEARCH_MAX];
 static uint8_t  search_count;
 static int32_t  search_selected;
-static uint32_t search_page_ms;        /* cuando se pidio la pagina en curso */
-static uint8_t  search_tries;          /* reintentos de la pagina en curso */
+static uint32_t search_page_ms;        /* cuando se pidio la consulta */
+static uint8_t  search_tries;          /* reintentos */
 
-#define WX_PAGE_TIMEOUT_MS 4000        /* por pagina; si no llega, reintenta una vez */
+#define WX_PAGE_TIMEOUT_MS 4000        /* por consulta; si no llega, reintenta una vez */
 
 /* Copia de los datos una vez por cuadro: las pasadas de dibujo del mismo
    cuadro (ui.c) ven todas lo mismo. */
@@ -95,44 +96,19 @@ static void host_name(const wx_host_t *h, char *out, size_t size)
     }
 }
 
-static char lower_char(char c)
-{
-    return ((c >= 'A') && (c <= 'Z')) ? (char)(c - 'A' + 'a') : c;
-}
-
-/* El nombre de la sala contiene la consulta (sin distinguir mayusculas). */
-static bool host_matches(const wx_host_t *h, const char *query)
-{
-    char name[WX_ROOM_NAME_LEN + 1];
-    size_t qn = strlen(query);
-
-    if (qn == 0) {
-        return false;
-    }
-    host_name(h, name, sizeof(name));
-    for (size_t i = 0; name[i] != '\0'; i++) {
-        size_t j = 0;
-        while ((j < qn) && (name[i + j] != '\0') && (lower_char(name[i + j]) == lower_char(query[j]))) {
-            j++;
-        }
-        if (j == qn) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static void search_reset(void)
 {
     search_entry = false;
     search_scan = false;
     search_waiting = false;
+    search_more = false;
     search_done = false;
     search_failed = false;
     search_page = 0;
-    search_pages = 0;
+    search_total = 0;
     search_count = 0;
     search_selected = 0;
+    search_tries = 0;
     search_query[0] = '\0';
 }
 
@@ -145,7 +121,7 @@ static void search_start(void)
     ui_timer_start(WX_REFRESH_MS);
 }
 
-/* Verde/OK escribiendo: recorrer las paginas buscando la consulta. */
+/* Verde/OK escribiendo: pedir la busqueda al gateway (comando SEARCH). */
 static void search_begin(void)
 {
     search_entry = false;
@@ -154,23 +130,35 @@ static void search_begin(void)
     }
     search_scan = true;
     search_waiting = false;
+    search_more = false;
     search_done = false;
     search_failed = false;
     search_page = 0;
-    search_pages = 0;
+    search_total = 0;
     search_count = 0;
     search_selected = 0;
     search_tries = 0;
-    /* Pedir la pagina 0 de entrada (sin esperar el primer tick). */
-    if (ysf_wiresx_request_page(0)) {
+    if (ysf_wiresx_search(search_query, 0)) {
         search_waiting = true;
         search_page_ms = systime_get_ms();
     }
     ui_timer_start(WX_REFRESH_MS);
 }
 
-/* Un paso del recorrido: pide la pagina en curso y, cuando llega, guarda las
-   coincidencias y pasa a la siguiente. */
+/* Agregar las salas de la pagina recibida a los resultados. */
+static void search_collect(void)
+{
+    if (!search_more) {
+        search_count = 0; /* primera pagina: empezar de cero */
+    }
+    for (int i = 0; (i < wx.list_count) && (search_count < WX_SEARCH_MAX); i++) {
+        search_results[search_count++] = wx.list[i];
+    }
+    search_total = wx.list_total;
+}
+
+/* Un paso de la consulta: si no hay pedido en curso, lo manda; cuando llega la
+   respuesta, junta las coincidencias y muestra los resultados. */
 static void search_step(void)
 {
     wx_state_t st;
@@ -178,53 +166,29 @@ static void search_step(void)
     if (!search_scan) {
         return;
     }
-    st = ysf_wiresx_state();
-    if (st == WX_TIMEOUT) {
-        search_failed = true;
-        search_scan = false;
-        search_done = true;
-        return;
-    }
     if (!search_waiting) {
-        if (ysf_wiresx_request_page(search_page)) {
+        if (ysf_wiresx_search(search_query, search_page)) {
             search_waiting = true;
             search_page_ms = systime_get_ms();
             search_tries = 0;
         }
         return;
     }
-    /* Esperando: la pagina llego con entradas (o vacia: rx_all ya no espera) */
+    st = ysf_wiresx_state();
+    /* La respuesta llego: la lista trae solo las coincidencias de esta pagina. */
     if ((st == WX_LIST) && (wx.list_page == search_page) && ((wx.list_count > 0) || !wx.rx_all)) {
         search_waiting = false;
-        if (search_pages == 0) {
-            search_pages = (uint8_t)page_count(wx.list_total);
-        }
-        for (int i = 0; (i < wx.list_count) && (search_count < WX_SEARCH_MAX); i++) {
-            if (host_matches(&wx.list[i], search_query)) {
-                search_results[search_count++] = wx.list[i];
-            }
-        }
-        if (((int)search_page + 1) >= (int)search_pages) {
-            search_scan = false;
-            search_done = true;
-        } else {
-            /* Siguiente pagina ya mismo (sin esperar el tick): el recorrido
-               tarda mucho menos. Si el gateway aun esta ocupado, el proximo
-               tick reintenta. */
-            search_page++;
-            if (ysf_wiresx_request_page(search_page)) {
-                search_waiting = true;
-                search_page_ms = systime_get_ms();
-                search_tries = 0;
-            }
-        }
+        search_collect();
+        search_more = false;
+        search_scan = false;
+        search_done = true;
         return;
     }
-    /* Pagina perdida: reintentar una vez; si no, cortar con lo encontrado. */
+    /* Sin respuesta: reintentar una vez; si no, cortar con lo que haya. */
     if ((systime_get_ms() - search_page_ms) >= WX_PAGE_TIMEOUT_MS) {
         if (search_tries < 1) {
             search_tries++;
-            if (ysf_wiresx_request_page(search_page)) {
+            if (ysf_wiresx_search(search_query, search_page)) {
                 search_page_ms = systime_get_ms();
             }
         } else {
@@ -233,6 +197,25 @@ static void search_step(void)
             search_done = true;
         }
     }
+}
+
+/* Desde los resultados: pedir la pagina siguiente de la misma busqueda. */
+static void search_more_begin(void)
+{
+    if (search_count >= search_total) {
+        return;
+    }
+    search_page++;
+    search_more = true;
+    search_scan = true;
+    search_done = false;
+    search_failed = false;
+    search_tries = 0;
+    if (ysf_wiresx_search(search_query, search_page)) {
+        search_waiting = true;
+        search_page_ms = systime_get_ms();
+    }
+    ui_timer_start(WX_REFRESH_MS);
 }
 
 static void connect_result(void)
@@ -358,18 +341,11 @@ static bool handle(const ui_event_t *ev)
         return text_entry_handle(&search_te, ev);
     }
 
-    /* Recorriendo: Verde corta y muestra lo encontrado; Rojo cancela. */
+    /* Consultando al gateway: solo se puede cancelar. */
     if (search_scan) {
-        if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) {
-            if ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1)) {
-                search_scan = false;
-                search_done = true;
-                return true;
-            }
-            if (ev->key == UI_KEY_RED) {
-                search_reset();
-                return true;
-            }
+        if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press && (ev->key == UI_KEY_RED)) {
+            search_reset();
+            return true;
         }
         return true;
     }
@@ -390,6 +366,10 @@ static bool handle(const ui_event_t *ev)
         if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) {
             if ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1)) {
                 connect_result();
+                return true;
+            }
+            if ((ev->key == UI_KEY_RIGHT) || (ev->key == UI_KEY_SK2)) {
+                search_more_begin(); /* pagina siguiente de la busqueda */
                 return true;
             }
             if (ev->key == UI_KEY_LEFT) {
@@ -528,13 +508,11 @@ static void draw_search_entry(void)
 static void draw_search_scan(void)
 {
     char line[48];
-    char found[48];
 
-    snprintf(line, sizeof(line), "pagina %u/%u", (unsigned)(search_page + 1), (unsigned)search_pages);
-    snprintf(found, sizeof(found), "encontradas: %u", (unsigned)search_count);
+    snprintf(line, sizeof(line), "buscando \"%s\"", search_query);
     bars_draw_title("Buscando", NULL);
-    bars_draw_keys("Ver resultados", text(TEXT_UI_BACK));
-    list_view_draw_text(line, found, THEME_COLOUR_TEXT_LABEL);
+    bars_draw_keys("Cancelar", text(TEXT_UI_BACK));
+    list_view_draw_text("Consultando al gateway ...", line, THEME_COLOUR_TEXT_LABEL);
 }
 
 static void draw_search_results(void)
@@ -577,7 +555,11 @@ static void draw_search_results(void)
         data.selected = (index == search_selected);
         list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
     }
-    snprintf(footer, sizeof(footer), "%u salas", (unsigned)search_count);
+    if (search_count < search_total) {
+        snprintf(footer, sizeof(footer), "%u de %u   Der = mas", (unsigned)search_count, (unsigned)search_total);
+    } else {
+        snprintf(footer, sizeof(footer), "%u salas", (unsigned)search_count);
+    }
     draw_text(WIDGET_SAFE, FOOTER_Y, footer, &font_roboto14, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
 }
 

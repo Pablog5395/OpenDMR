@@ -441,7 +441,10 @@ static volatile bool dtmf_pending;
 
 /* A Wires-X command, sent as a one-shot data transmission through the afrx task (like the DTMF):
    the receiver has to be stopped before p25_phy_tx_begin(), or it returns -1 and nothing goes out. */
-static uint8_t wx_cmd[20];
+#define WX_CMD_MAX 64  /* bytes del comando ya enmarcado (seq + datos + 0x03 + crc) */
+static uint8_t wx_cmd[WX_CMD_MAX];
+static uint8_t wx_cmd_total;   /* bytes usados en wx_cmd */
+static uint8_t wx_cmd_frames;  /* tramas de datos FR que lo llevan (ft) */
 static volatile bool wx_cmd_pending;
 
 // The gateway needs the same symbol in at least three consecutive slices (CDTMF::decodeVDMode2Slice()) and a
@@ -595,13 +598,13 @@ bool ysf_radio_running(void)
 
 bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
 {
-    if (data == NULL || len == 0 || len > 17 ||
+    if (data == NULL || len == 0 || len > 40 ||
         wx_cmd_pending || dtmf_pending || afrx_transmitting() || !afrx_running(&ops)) {
         return false;
     }
 
-    /* Wrap the command the way a Yaesu radio does. */
-    memset(wx_cmd, ' ', sizeof(wx_cmd));
+    /* Wrap the command the way a Yaesu radio does: [seq][datos..][0x03][crc]. */
+    memset(wx_cmd, 0, sizeof(wx_cmd));
     wx_cmd[0] = 0x00; // sequence byte
     memcpy(wx_cmd + 1, data, len);
     wx_cmd[len + 1] = 0x03; // end of data marker
@@ -610,6 +613,15 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
         crc = (uint8_t)(crc + wx_cmd[i]);
     }
     wx_cmd[len + 2] = crc;
+    wx_cmd_total = (uint8_t)(len + 3);
+
+    /* Tramas: fn=1 lleva 20 bytes en DCH-2; cada fn siguiente otros 40
+       (DCH-1 + DCH-2). Un comando de 9 bytes entra en una; el SEARCH (25) usa dos. */
+    if (wx_cmd_total <= 20) {
+        wx_cmd_frames = 1;
+    } else {
+        wx_cmd_frames = (uint8_t)(1 + ((wx_cmd_total - 20 + 39) / 40));
+    }
 
     /* Queue it: afrx_data() makes the receiver's task stop RX, send, and restart RX. */
     wx_cmd_pending = true;
@@ -664,14 +676,25 @@ static void wx_cmd_send(void)
             p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
         }
 
-        /* One command frame: fn=1, ft=1. The gateway reads the command from DCH-2. */
-        f.fn = 1;
-        f.ft = 1;
-        ysf_tx_dfr(&f, NULL, wx_cmd, tx_dibits);
-        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
-            vTaskDelay(pdMS_TO_TICKS(2));
+        /* Data FR frames: fn=1 -> DCH-2 = primeros 20 bytes; fn>=2 -> DCH-1 y
+           DCH-2 = 40 bytes cada uno (mismo mapeo que lee YSFGateway). ft = ultima. */
+        for (uint8_t fn = 1; fn <= wx_cmd_frames; fn++) {
+            const uint8_t *d1 = NULL;
+            const uint8_t *d2 = wx_cmd;
+
+            if (fn >= 2) {
+                uint8_t base = (uint8_t)(20 + (fn - 2) * 40);
+                d1 = &wx_cmd[base];
+                d2 = &wx_cmd[base + 20];
+            }
+            f.fn = fn;
+            f.ft = wx_cmd_frames;
+            ysf_tx_dfr(&f, d1, d2, tx_dibits);
+            while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+                vTaskDelay(pdMS_TO_TICKS(2));
+            }
+            p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
         }
-        p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
 
         /* Terminator. */
         f.fn = 0;
