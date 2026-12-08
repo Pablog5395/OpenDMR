@@ -93,17 +93,13 @@ void ysf_tx_preamble(uint8_t *out, int n);
 // a header (YSF_FI_HC) or terminator (YSF_FI_TC) for a V/D mode 2 call: CSD1 = dst + src, CSD2 = spaces; the FICH's
 // other fields from f (fn 0)
 void ysf_tx_hc_tc(const ysf_fich_t *f, int fi, const char *dst, const char *src, uint8_t out[YSF_FRAME_DIBITS]);
+void ysf_tx_dfr(const ysf_fich_t *f, const uint8_t *dch1, const uint8_t *dch2, uint8_t out[YSF_FRAME_DIBITS]);
 // a V/D mode 2 communication frame: FICH f (fi CC, fn, ft), its DCH (10 bytes, by fn) and 5 voice frames (DMR's 72-bit
 // AMBE+2 frames, 9 bytes each)
 void ysf_tx_vd2(const ysf_fich_t *f, const uint8_t dch[10], const uint8_t voice[5][9], uint8_t out[YSF_FRAME_DIBITS]);
 // A V/D mode 2 frame whose five voice channels carry one DTMF symbol (0 - 15, "0123456789ABCD*#"): the Wires-X
 // command a YSF hotspot's gateway decodes to change rooms. Written as raw channel bits, not vocoded audio.
 void ysf_tx_vd2_dtmf(const ysf_fich_t *f, const uint8_t dch[10], uint8_t symbol, uint8_t out[YSF_FRAME_DIBITS]);
-// A Data FR frame (FI=CC, DT=DATA_FR) carrying up to 40 raw bytes: dch1 in the first data channel, dch2 in the
-// second. Pass NULL to leave a channel empty. Used for Wires-X commands (DX, ALL, CONNECT, DISCONNECT) sent to a
-// YSFGateway hotspot. No voice is encoded.
-void ysf_tx_dfr(const ysf_fich_t *f, const uint8_t *dch1, const uint8_t *dch2,
-                uint8_t out[YSF_FRAME_DIBITS]);
 // the DCH of V/D mode 2 frame fn (FT 6): 0 dst, 1 src, 2 downlink, 3 uplink, 4 Rem1+2, 5 Rem3+Rem4 (radio_id, 5
 // characters, in Rem4), 6 DT1 (as MMDVM_CM's DMR2YSF)
 #define YSF_RADIO_ID "*****" // our Rem4: MMDVM_CM DMR2YSF's default RadioID (Yaesu radios show its calls' callsigns)

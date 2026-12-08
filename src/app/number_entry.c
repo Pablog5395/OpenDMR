@@ -54,9 +54,11 @@
 #include "dmr.h"
 #include "tx_screen.h"
 #include "ysf_radio.h"
+#include "lock_screen.h"
 #include "number_entry.h"
 #include "nxdn_id.h"
 #include "extra_options.h"
+#include "ysf_wiresx_screen.h"
 
 #define DIGITS     CODEPLUG_CONTACT_ID_DIGITS
 #define NAME_SIZE  48
@@ -168,6 +170,21 @@ void number_entry_open_dgid(uint8_t current, void (*set)(uint8_t dgid))
     dgid_current = (current <= CODEPLUG_YSF_DGID_MAX) ? current : 0;
     dgid_set = set;
     ui_push(&number_entry_screen, NUMBER_ENTRY_DGID);
+}
+
+// YSF: # goes through DG-ID, the DTMF room and the Wires-X host list, as it goes through the DMR entries
+static void ysf_next_type(void)
+{
+    if (entry.type == ENTRY_DGID) {
+        entry.type = ENTRY_DTMF_ROOM;
+        entry.digits[0] = '#';
+        entry.digits[1] = '\0';
+        entry.length = 1;
+        entry.fresh = false;
+    } else {
+        ui_pop();
+        ui_push(&ysf_wiresx_screen, NULL);
+    }
 }
 
 static void take(void)
@@ -297,6 +314,9 @@ static void send_ysf_room(void)
     // modem sends corrupts what it sends (the header went out wrong, the hotspot took the command as a late entry)
     ui_key_beep(NULL);
     ui_pop();
+    if (lock_screen_refuses_tx()) {
+        return;
+    }
     if (!ysf_radio_send_dtmf(code)) {
         ui_notify_text(TEXT_UI_OK, "YSF busy", UI_NOTICE_ERROR, 1500);
         return;
@@ -356,7 +376,10 @@ static bool handle(const ui_event_t *ev)
     int digit = ui_key_digit(ev->key);
 
     if (ev->type == UI_EVENT_ROTARY) {
-        step(ev->steps);
+        // as UP / DOWN: the all call and a DTMF code are not numbers to step
+        if ((entry.type != ENTRY_ALL) && (entry.type != ENTRY_DTMF) && (entry.type != ENTRY_DTMF_ROOM)) {
+            step(ev->steps);
+        }
         return true;
     }
     if (press) {
@@ -366,6 +389,11 @@ static bool handle(const ui_event_t *ev)
     if ((ev->type == UI_EVENT_KEY_RELEASE) && (ev->key == UI_KEY_RED) && entry.red_down) {
         ui_pop();
         return false;
+    }
+    if (press && (ev->key == UI_KEY_HASH) &&
+        ((entry.type == ENTRY_DGID) || (entry.type == ENTRY_DTMF_ROOM))) {
+        ysf_next_type();
+        return true;
     }
     if ((entry.type == ENTRY_DTMF) || (entry.type == ENTRY_DTMF_ROOM)) {
         return handle_dtmf(ev);
@@ -489,7 +517,7 @@ static void draw(void)
             draw_fill_rect(end, DTMF_Y + font_roboto32_bold.line_height - 2, 16, CURSOR_H, THEME_COLOUR_ACCENT);
         }
         if (entry.type == ENTRY_DTMF_ROOM) {
-            draw_text(WIDGET_SAFE, HINT_Y, "YSF: # + 5 digits -> hotspot room", &font_roboto17, FONT_ALIGN_LEFT,
+            draw_text(WIDGET_SAFE, HINT_Y, text(TEXT_YSF_ROOM_HINT), &font_roboto17, FONT_ALIGN_LEFT,
                       THEME_COLOUR_TEXT_LABEL);
         }
         bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_BACK));
@@ -497,7 +525,7 @@ static void draw(void)
     }
     if (entry.type == ENTRY_DGID) {
         shown.max = DGID_DIGITS;
-        draw_field("DG-ID", NULL);
+        draw_field("DG-ID", text(TEXT_YSF_DGID_HINT));
         memcpy(shown.digits, entry.digits, DGID_DIGITS);
         shown.count = (uint8_t)entry.length;
         digit_entry_draw(&shown, WIDGET_SAFE, DIGITS_Y);

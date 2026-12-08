@@ -67,6 +67,7 @@ typedef enum {
     KEYMAP_UNLOCK,             // SK1 + # while locked: unlocked (only there: the same keys as the lock can be set)
     KEYMAP_MONITOR,            // none by default: the squelch held open on an analog channel, on / off (#313)
     KEYMAP_MONITOR_HOLD,       // none by default: the same while held (keymap_held()); not a side key alone
+    KEYMAP_WIRESX,             // none by default: the Wires-X host list (YSF only)
     KEYMAP_ACTIONS
 } keymap_action_t;
 

@@ -76,8 +76,8 @@
 #include "tx_target.h"
 #include "number_entry.h"
 #include "ysf_hash.h"
-#include "ysf_wiresx_screen.h"
 #include "ysf_wiresx.h"
+#include "ysf_wiresx_screen.h"
 #include "fm_radio.h"
 #include "contacts.h"
 #include "aprs.h"
@@ -734,6 +734,12 @@ static bool do_action(keymap_action_t action)
             return true;
         case KEYMAP_TG_FROM_CALL:
             reply_to_call();
+            break;
+        case KEYMAP_WIRESX:
+            if (channel.mode != CODEPLUG_MODE_YSF) {
+                return false;
+            }
+            ui_push(&ysf_wiresx_screen, NULL);
             break;
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);

@@ -1,16 +1,16 @@
 /*
- * Pantalla de YSF / WIRES-X.
- * Accesible con * en una pantalla VFO/Canal en modo YSF.
+ * YSF / WIRES-X screen.
+ * Opened from the channel and VFO quick menus or the Wires-X keymap action in
+ * YSF mode, and by the # cycle there (DG-ID -> DTMF -> Wires-X).
  *
- * Usa los widgets de la UI moderna (docs/ui-design.md): barra de titulo, filas
- * de lista de dos lineas y barra de teclas. Muestra la lista de salas que
- * manda el gateway (20 por pagina), permite conectarse con 1 / OK y
- * desconectarse.
+ * Uses the modern UI widgets (docs/ui-design.md): title bar, two-line list rows
+ * and the key bar. Shows the room list the gateway sends (20 per page), connects
+ * with 1 / OK and disconnects.
  *
- * La respuesta ALL llega por radio (otra tarea) mientras el framework dibuja
- * el cuadro en varias pasadas (una por ventana): la pantalla toma una copia de
- * wx una vez por cuadro (ysf_wiresx_snapshot()) y dibuja siempre esa copia, o
- * las ventanas no coinciden y queda la pantalla anterior debajo.
+ * The ALL reply arrives over the air (another task) while the framework draws
+ * the frame in several passes (one per window): the screen takes a copy of the
+ * published data once a frame (ysf_wiresx_snapshot()) and always draws that
+ * copy, or the windows do not match and the previous screen stays below.
  */
 
 #include <stdio.h>
@@ -29,10 +29,10 @@
 
 #define WX_REFRESH_MS 250
 
-#define WX_QUERY_MAX   12   /* letras de la consulta de busqueda */
-#define WX_SEARCH_MAX  40   /* coincidencias guardadas del recorrido */
+#define WX_QUERY_MAX   12   /* letters of the search query */
+#define WX_SEARCH_MAX  40   /* matches kept from the walk */
 
-#define WX_ROWS      LIST_VIEW_ROWS2      /* filas de dos lineas visibles */
+#define WX_ROWS      LIST_VIEW_ROWS2      /* visible two-line rows */
 #define CARD_Y       (WIDGET_MAIN_TOP + 10)
 #define CARD_H       104
 #define FOOTER_Y     263
@@ -40,30 +40,34 @@
 static wx_snapshot_t snap;
 static uint32_t snap_frame;
 static bool snap_ok;
-static bool send_failed;  /* el ultimo comando no se pudo mandar (PTT ocupado...) */
+static bool send_failed;  /* the last command could not be sent (PTT busy ...) */
 
-/* Busqueda por subcadena del nombre EN EL GATEWAY (comando SEARCH): una sola
-   consulta devuelve las coincidencias (20 por pagina). */
-static bool     search_entry;          /* escribiendo la consulta */
+/* Search by name substring IN THE GATEWAY (SEARCH command): one query returns
+   the matches (20 per page). */
+static bool     search_entry;          /* typing the query */
 static text_entry_t search_te;
 static char     search_query[WX_QUERY_MAX + 1];
-static bool     search_scan;           /* consultando al gateway */
-static bool     search_waiting;        /* pedimos la busqueda y esperamos */
-static bool     search_more;           /* pidiendo mas paginas de la misma busqueda */
-static uint8_t  search_page;           /* pagina de resultados pedida */
-static uint16_t search_total;          /* coincidencias totales (wx.list_total) */
-static bool     search_done;           /* mostrando los resultados */
-static bool     search_failed;         /* no respondio */
+static bool     search_scan;           /* asking the gateway */
+static bool     search_waiting;        /* the search was asked and we wait */
+static bool     search_more;           /* asking more pages of the same search */
+static uint8_t  search_page;           /* requested results page */
+static uint16_t search_total;          /* total matches (list_total) */
+static bool     search_done;           /* showing the results */
+static bool     search_failed;         /* no reply */
 static wx_host_t search_results[WX_SEARCH_MAX];
 static uint8_t  search_count;
 static int32_t  search_selected;
-static uint32_t search_page_ms;        /* cuando se pidio la consulta */
-static uint8_t  search_tries;          /* reintentos */
+static uint32_t search_page_ms;        /* when the query was asked */
+static uint8_t  search_tries;          /* retries */
+static bool     search_after_unlink;   /* disconnect before searching */
+static uint32_t search_unlink_ms;      /* when the UNLINK was asked */
+static bool     list_after_unlink;     /* disconnect before asking the list (green on a room) */
+static uint32_t list_unlink_ms;        /* when the UNLINK was asked */
 
-#define WX_PAGE_TIMEOUT_MS 4000        /* por consulta; si no llega, reintenta una vez */
+#define WX_PAGE_TIMEOUT_MS 4000        /* per query; retried once if it does not arrive */
 
-/* Copia de los datos una vez por cuadro: las pasadas de dibujo del mismo
-   cuadro (ui.c) ven todas lo mismo. */
+/* One copy of the data per frame: the drawing passes of the same frame (ui.c)
+   all see the same one. */
 static const wx_snapshot_t *view(void)
 {
     uint32_t frame = ui_frame();
@@ -76,6 +80,14 @@ static const wx_snapshot_t *view(void)
     return &snap;
 }
 
+/* A fresh copy for the event handlers (the frame may not have changed yet). */
+static void refresh_snapshot(void)
+{
+    ysf_wiresx_snapshot(&snap);
+    snap_frame = ui_frame();
+    snap_ok = true;
+}
+
 static int page_count(uint16_t total)
 {
     int pages = ((int)total + WX_LIST_PER_PAGE - 1) / WX_LIST_PER_PAGE;
@@ -83,7 +95,7 @@ static int page_count(uint16_t total)
     return (pages > 0) ? pages : 1;
 }
 
-/* Nombre de la sala sin los espacios de relleno del gateway */
+/* Room name without the gateway's padding spaces */
 static void host_name(const wx_host_t *h, char *out, size_t size)
 {
     snprintf(out, size, "%.*s", WX_ROOM_NAME_LEN, (const char *)h->name);
@@ -92,7 +104,7 @@ static void host_name(const wx_host_t *h, char *out, size_t size)
         out[--n] = '\0';
     }
     if (n == 0) {
-        snprintf(out, size, "Sala %.*s", WX_ROOM_ID_LEN, (const char *)h->id);
+        snprintf(out, size, text(TEXT_YSF_ROOM), WX_ROOM_ID_LEN, (const char *)h->id);
     }
 }
 
@@ -109,10 +121,11 @@ static void search_reset(void)
     search_count = 0;
     search_selected = 0;
     search_tries = 0;
+    search_after_unlink = false;
     search_query[0] = '\0';
 }
 
-/* Izquierda: abrir el teclado para escribir la consulta. */
+/* P1: open the keyboard to type the query. */
 static void search_start(void)
 {
     search_reset();
@@ -121,12 +134,12 @@ static void search_start(void)
     ui_timer_start(WX_REFRESH_MS);
 }
 
-/* Verde/OK escribiendo: pedir la busqueda al gateway (comando SEARCH). */
+/* Green / OK while typing: ask the gateway for the search (SEARCH command). */
 static void search_begin(void)
 {
     search_entry = false;
     if (search_query[0] == '\0') {
-        return; /* nada que buscar */
+        return; /* nothing to search */
     }
     search_scan = true;
     search_waiting = false;
@@ -138,33 +151,46 @@ static void search_begin(void)
     search_count = 0;
     search_selected = 0;
     search_tries = 0;
-    if (ysf_wiresx_search(search_query, 0)) {
+    if (ysf_wiresx_state() == WX_LINKED) {
+        /* The gateway does not answer SEARCH while in a room: disconnect first. */
+        if (ysf_wiresx_disconnect()) {
+            search_after_unlink = true;
+            search_unlink_ms = systime_get_ms();
+        }
+    } else if (ysf_wiresx_search(search_query, 0)) {
         search_waiting = true;
         search_page_ms = systime_get_ms();
     }
     ui_timer_start(WX_REFRESH_MS);
 }
 
-/* Agregar las salas de la pagina recibida a los resultados. */
+/* Add the rooms of the page just received to the results. */
 static void search_collect(void)
 {
     if (!search_more) {
-        search_count = 0; /* primera pagina: empezar de cero */
+        search_count = 0; /* first page: start over */
     }
-    for (int i = 0; (i < wx.list_count) && (search_count < WX_SEARCH_MAX); i++) {
-        search_results[search_count++] = wx.list[i];
+    for (int i = 0; (i < snap.list_count) && (search_count < WX_SEARCH_MAX); i++) {
+        search_results[search_count++] = snap.list[i];
     }
-    search_total = wx.list_total;
+    search_total = snap.list_total;
 }
 
-/* Un paso de la consulta: si no hay pedido en curso, lo manda; cuando llega la
-   respuesta, junta las coincidencias y muestra los resultados. */
+/* One step of the query: send it when none is in flight; when the reply arrives,
+   collect the matches and show the results. */
 static void search_step(void)
 {
     wx_state_t st;
 
     if (!search_scan) {
         return;
+    }
+    if (search_after_unlink) {
+        if ((ysf_wiresx_state() == WX_DISCONNECTING) &&
+            ((systime_get_ms() - search_unlink_ms) < WX_PAGE_TIMEOUT_MS)) {
+            return; /* waiting for the UNLINK */
+        }
+        search_after_unlink = false; /* done, or no reply: search anyway */
     }
     if (!search_waiting) {
         if (ysf_wiresx_search(search_query, search_page)) {
@@ -175,8 +201,8 @@ static void search_step(void)
         return;
     }
     st = ysf_wiresx_state();
-    /* La respuesta llego: la lista trae solo las coincidencias de esta pagina. */
-    if ((st == WX_LIST) && (wx.list_page == search_page) && ((wx.list_count > 0) || !wx.rx_all)) {
+    /* The reply arrived: the list has only this page's matches. */
+    if ((st == WX_LIST) && (snap.list_page == search_page) && (snap.list_count > 0)) {
         search_waiting = false;
         search_collect();
         search_more = false;
@@ -184,7 +210,7 @@ static void search_step(void)
         search_done = true;
         return;
     }
-    /* Sin respuesta: reintentar una vez; si no, cortar con lo que haya. */
+    /* No reply: retry once; then stop with what we have. */
     if ((systime_get_ms() - search_page_ms) >= WX_PAGE_TIMEOUT_MS) {
         if (search_tries < 1) {
             search_tries++;
@@ -199,7 +225,7 @@ static void search_step(void)
     }
 }
 
-/* Desde los resultados: pedir la pagina siguiente de la misma busqueda. */
+/* From the results: ask the next page of the same search. */
 static void search_more_begin(void)
 {
     if (search_count >= search_total) {
@@ -237,35 +263,37 @@ static void enter(void *arg)
     (void)arg;
     snap_ok = false;
     send_failed = false;
+    list_after_unlink = false;
     search_reset();
-    /* La pantalla anterior puede tener cualquier cosa debajo: el primer cuadro
-       de esta se dibuja entero (una vez por entrada, no cada cuadro). */
+    refresh_snapshot();
+    /* The previous screen may have anything below: this screen's first frame is
+       drawn whole (once per entry, not per frame). */
     fb_invalidate();
 
     st = ysf_wiresx_state();
     if ((st != WX_LIST) && (st != WX_LINKED) && (st != WX_CONNECTING) && (st != WX_DISCONNECTING)) {
-        /* Sin lista (o con un intento fallido anterior): pedirla de nuevo. */
+        /* No list (or a failed attempt before): ask for it again. */
         send_failed = !ysf_wiresx_list_request();
     }
-    if (wx.list_count == 0) {
+    if (snap.list_count == 0) {
         *selected = 0;
-    } else if (*selected >= wx.list_count) {
-        *selected = wx.list_count - 1;
+    } else if (*selected >= snap.list_count) {
+        *selected = snap.list_count - 1;
     }
     ui_timer_start(WX_REFRESH_MS);
 }
 
 static void leave(void)
 {
-    /* nada: el estado queda en el servicio para volver a entrar sin pedirla */
+    /* nothing: the state stays in the service, so entering again does not ask */
 }
 
-/* Mueve la seleccion; al pasar del ultimo (o antes del primero) cambia de
-   pagina del gateway. */
+/* Move the selection; past the last one (or before the first) change the
+   gateway page. */
 static void move(int step)
 {
     int32_t *selected = ui_state();
-    int count = wx.list_count;
+    int count = snap.list_count;
 
     if (count <= 0) {
         return;
@@ -273,7 +301,7 @@ static void move(int step)
     if (step > 0) {
         if (*selected < (count - 1)) {
             (*selected)++;
-        } else if (((int)wx.list_page + 1) < page_count(wx.list_total) && ysf_wiresx_list_next()) {
+        } else if (((int)snap.list_page + 1) < page_count(snap.list_total) && ysf_wiresx_list_next()) {
             *selected = 0;
         } else {
             *selected = 0;
@@ -281,7 +309,7 @@ static void move(int step)
     } else {
         if (*selected > 0) {
             (*selected)--;
-        } else if ((wx.list_page > 0) && ysf_wiresx_list_prev()) {
+        } else if ((snap.list_page > 0) && ysf_wiresx_list_prev()) {
             *selected = 0;
         } else {
             *selected = count - 1;
@@ -289,20 +317,27 @@ static void move(int step)
     }
 }
 
-/* 1 / OK: conectar a la sala elegida, desconectar, o pedir la lista */
+/* 1 / OK: connect to the selected room, disconnect, or ask for the list */
 static void action(void)
 {
     wx_state_t st = ysf_wiresx_state();
 
     if (st == WX_LINKED) {
+        /* Drop the room first: the gateway does not answer ALL while in one.
+           The list is asked for when the UNLINK reply arrives. */
+        list_after_unlink = true;
+        list_unlink_ms = systime_get_ms();
         send_failed = !ysf_wiresx_disconnect();
-    } else if ((st == WX_LIST) && (wx.list_count > 0)) {
+        if (send_failed) {
+            list_after_unlink = false;
+        }
+    } else if ((st == WX_LIST) && (snap.list_count > 0)) {
         int32_t *selected = ui_state();
 
-        if ((*selected >= 0) && (*selected < wx.list_count)) {
+        if ((*selected >= 0) && (*selected < snap.list_count)) {
             uint8_t room_id[WX_ROOM_ID_LEN];
 
-            memcpy(room_id, (const void *)wx.list[*selected].id, WX_ROOM_ID_LEN);
+            memcpy(room_id, (const void *)snap.list[*selected].id, WX_ROOM_ID_LEN);
             send_failed = !ysf_wiresx_connect(room_id);
         }
     } else {
@@ -310,9 +345,28 @@ static void action(void)
     }
 }
 
+/* A list request that waited for the room to be dropped (green on a room). */
+static void list_after_unlink_step(void)
+{
+    wx_state_t st;
+
+    if (!list_after_unlink) {
+        return;
+    }
+    st = ysf_wiresx_state();
+    if (((st == WX_DISCONNECTING) || (st == WX_LINKED)) &&
+        ((systime_get_ms() - list_unlink_ms) < WX_PAGE_TIMEOUT_MS)) {
+        return; /* still dropping the room */
+    }
+    list_after_unlink = false;
+    send_failed = !ysf_wiresx_list_request();
+}
+
 static bool handle(const ui_event_t *ev)
 {
     ysf_wiresx_tick(systime_get_ms());
+    refresh_snapshot();
+    list_after_unlink_step();
 
     if (ev->type == UI_EVENT_TIMER) {
         if (search_entry) {
@@ -325,19 +379,23 @@ static bool handle(const ui_event_t *ev)
         return true;
     }
 
-    /* Escribiendo la consulta: el teclado T9 la maneja; Verde busca, Rojo cancela. */
+    /* Typing the query: the T9 keyboard handles it; Green searches, Red cancels. */
     if (search_entry) {
+        if ((ev->type == UI_EVENT_KEY_LONG) && (ui_key_digit(ev->key) >= 0)) {
+            text_entry_put_digit(&search_te, ui_key_digit(ev->key)); /* held: the number */
+            return true;
+        }
         if (ev->type == UI_EVENT_KEY_RELEASE) {
             if (!ev->long_press && ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1))) {
-                text_entry_commit(&search_te); /* toma la ultima letra tocada */
+                text_entry_commit(&search_te); /* takes the last tapped letter */
                 search_begin();
                 return true;
             }
             if (ev->key == UI_KEY_RED) {
-                if (ev->long_press) {
-                    search_entry = false; /* mantener Rojo: salir del teclado */
+                if (ev->long_press || (search_query[0] == '\0')) {
+                    search_entry = false; /* Red held, or nothing typed: leave the keyboard */
                 } else {
-                    /* Rojo corto: borrar el caracter anterior al cursor */
+                    /* Short Red: delete the character before the cursor */
                     ui_event_t del = {.type = UI_EVENT_KEY_PRESS, .key = UI_KEY_LEFT,
                                       .modifiers = UI_MODIFIER_SK2};
 
@@ -349,7 +407,7 @@ static bool handle(const ui_event_t *ev)
         return text_entry_handle(&search_te, ev);
     }
 
-    /* Consultando al gateway: solo se puede cancelar. */
+    /* Asking the gateway: only cancelling is possible. */
     if (search_scan) {
         if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press && (ev->key == UI_KEY_RED)) {
             search_reset();
@@ -358,11 +416,19 @@ static bool handle(const ui_event_t *ev)
         return true;
     }
 
-    /* Resultados: flechas para elegir, Verde conecta, Rojo/Izquierda vuelven. */
+    /* Results: arrows to choose, Green connects, Red / P1 goes back. */
     if (search_done) {
         if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
-            if ((ev->key == UI_KEY_DOWN) && (search_selected < (search_count - 1))) {
-                search_selected++;
+            if (ev->key == UI_KEY_LEFT) {
+                search_start(); /* P1: new search */
+                return true;
+            }
+            if (ev->key == UI_KEY_DOWN) {
+                if (search_selected < (search_count - 1)) {
+                    search_selected++;
+                } else if (search_count < search_total) {
+                    search_more_begin(); /* past the last one: the next page */
+                }
                 return true;
             }
             if ((ev->key == UI_KEY_UP) && (search_selected > 0)) {
@@ -374,14 +440,6 @@ static bool handle(const ui_event_t *ev)
         if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) {
             if ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1)) {
                 connect_result();
-                return true;
-            }
-            if ((ev->key == UI_KEY_RIGHT) || (ev->key == UI_KEY_SK2)) {
-                search_more_begin(); /* pagina siguiente de la busqueda */
-                return true;
-            }
-            if (ev->key == UI_KEY_LEFT) {
-                search_start(); /* nueva busqueda */
                 return true;
             }
             if (ev->key == UI_KEY_RED) {
@@ -403,6 +461,10 @@ static bool handle(const ui_event_t *ev)
         }
     }
 
+    if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_LEFT)) {
+        search_start(); /* P1: open the search keyboard */
+        return true;
+    }
     if (ev->type == UI_EVENT_KEY_RELEASE) {
         if (ev->long_press) {
             return false;
@@ -411,34 +473,19 @@ static bool handle(const ui_event_t *ev)
             action();
             return true;
         }
-        /* Paginas: SK1 anterior, SK2 siguiente, flecha derecha siguiente. */
-        if ((ev->key == UI_KEY_RIGHT) || (ev->key == UI_KEY_SK2)) {
-            if (((int)wx.list_page + 1) < page_count(wx.list_total) && ysf_wiresx_list_next()) {
-                *ui_state() = 0;
-            }
-            return true;
-        }
-        if ((ev->key == UI_KEY_SK1) || (ev->key == UI_KEY_LEFT)) {
-            if (ev->key == UI_KEY_LEFT) {
-                search_start(); /* izquierda: abrir el teclado de busqueda */
-            } else if (ysf_wiresx_list_prev()) {
-                *ui_state() = 0;
-            }
-            return true;
-        }
     }
 
-    list_handle_back(ev); /* tecla roja: volver; mantenida: inicio */
+    list_handle_back(ev); /* Red: back; held: home */
     return false;
 }
 
-/* La etiqueta de la tecla izquierda segun el estado */
+/* The left key's label for the state */
 static const char *action_label(const wx_snapshot_t *v)
 {
     if (v->state == WX_LINKED) {
-        return "Desconectar";
+        return text(TEXT_YSF_DISCONNECT);
     }
-    return "Conectar";
+    return text(TEXT_YSF_CONNECT);
 }
 
 static void draw_rows(const wx_snapshot_t *v, int32_t selected)
@@ -456,7 +503,7 @@ static void draw_rows(const wx_snapshot_t *v, int32_t selected)
         host_name(&v->list[index], name, sizeof(name));
         memcpy(act, v->list[index].activity, 3);
         act[3] = '\0';
-        snprintf(sub, sizeof(sub), "ID %.*s   activos %s", WX_ROOM_ID_LEN,
+        snprintf(sub, sizeof(sub), text(TEXT_YSF_ID_ACTIVE), WX_ROOM_ID_LEN,
                  (const char *)v->list[index].id, act);
 
         memset(&data, 0, sizeof(data));
@@ -481,13 +528,14 @@ static void draw_linked(const wx_snapshot_t *v)
         name[--n] = '\0';
     }
     if (n == 0) {
-        snprintf(name, sizeof(name), "Sala %.*s", WX_ROOM_ID_LEN, (const char *)v->room_id);
+        snprintf(name, sizeof(name), text(TEXT_YSF_ROOM), WX_ROOM_ID_LEN, (const char *)v->room_id);
     }
 
     card_draw(CARD_Y, CARD_Y + CARD_H, CARD_RADIUS, true, theme_colour(THEME_COLOUR_RX));
-    draw_text(x, CARD_Y + 12, "Conectado", &font_roboto14, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
+    draw_text(x, CARD_Y + 12, text(TEXT_YSF_CONNECTED), &font_roboto14, FONT_ALIGN_LEFT,
+              THEME_COLOUR_TEXT_LABEL);
     draw_text_fitted(x, CARD_Y + 32, name, &font_roboto20, width, THEME_COLOUR_TEXT);
-    snprintf(line, sizeof(line), "Sala %.*s", WX_ROOM_ID_LEN, (const char *)v->room_id);
+    snprintf(line, sizeof(line), text(TEXT_YSF_ROOM), WX_ROOM_ID_LEN, (const char *)v->room_id);
     draw_text(x, CARD_Y + 66, line, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
 }
 
@@ -505,12 +553,11 @@ static void draw_search_entry(void)
     }
     snprintf(shown, sizeof(shown), "%.*s|%s", (int)pos, search_query, &search_query[pos]);
 
-    bars_draw_title("Buscar salas", NULL);
-    bars_draw_keys("Buscar", text(TEXT_UI_BACK));
+    bars_draw_title(text(TEXT_YSF_SEARCH_ROOMS), NULL);
+    bars_draw_keys(text(TEXT_YSF_SEARCH), text(TEXT_UI_BACK));
     draw_text(WIDGET_SAFE + 2, LIST_VIEW_TOP + 12, shown, &font_roboto24_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
     draw_fill_rect(WIDGET_SAFE + 2, LIST_VIEW_TOP + 46, FB_WIDTH - (2 * WIDGET_SAFE) - 4, 2, THEME_COLOUR_ACCENT);
-    draw_text_fitted(WIDGET_SAFE, FOOTER_Y + 4,
-                     "0-9 letras (mantener = numero)   Rojo = borra   Verde = buscar",
+    draw_text_fitted(WIDGET_SAFE, FOOTER_Y + 4, text(TEXT_YSF_SEARCH_HINT),
                      &font_roboto14, FB_WIDTH - (2 * WIDGET_SAFE), THEME_COLOUR_TEXT_LABEL);
 }
 
@@ -518,10 +565,16 @@ static void draw_search_scan(void)
 {
     char line[48];
 
-    snprintf(line, sizeof(line), "buscando \"%s\"", search_query);
-    bars_draw_title("Buscando", NULL);
-    bars_draw_keys("Cancelar", text(TEXT_UI_BACK));
-    list_view_draw_text("Consultando al gateway ...", line, THEME_COLOUR_TEXT_LABEL);
+    if (search_after_unlink) {
+        bars_draw_title(text(TEXT_YSF_SEARCHING), NULL);
+        bars_draw_keys(text(TEXT_UI_CANCEL), text(TEXT_UI_BACK));
+        list_view_draw_text(text(TEXT_YSF_DISCONNECTING), text(TEXT_YSF_TO_SEARCH), THEME_COLOUR_TEXT_LABEL);
+        return;
+    }
+    snprintf(line, sizeof(line), text(TEXT_YSF_SEARCHING_Q), search_query);
+    bars_draw_title(text(TEXT_YSF_SEARCHING), NULL);
+    bars_draw_keys(text(TEXT_UI_CANCEL), text(TEXT_UI_BACK));
+    list_view_draw_text(text(TEXT_YSF_QUERYING), line, THEME_COLOUR_TEXT_LABEL);
 }
 
 static void draw_search_results(void)
@@ -533,12 +586,12 @@ static void draw_search_results(void)
     if (search_count > 0) {
         snprintf(position, sizeof(position), "%d/%d", (int)(search_selected + 1), (int)search_count);
     }
-    bars_draw_title("Resultados", (position[0] != '\0') ? position : NULL);
-    bars_draw_keys("Conectar", text(TEXT_UI_BACK));
+    bars_draw_title(text(TEXT_YSF_RESULTS), (position[0] != '\0') ? position : NULL);
+    bars_draw_keys(text(TEXT_YSF_CONNECT), text(TEXT_UI_BACK));
 
     if (search_count == 0) {
-        list_view_draw_text(search_failed ? "Busqueda incompleta" : "Sin resultados",
-                            "Izq = nueva busqueda", THEME_COLOUR_TEXT_LABEL);
+        list_view_draw_text(search_failed ? text(TEXT_YSF_INCOMPLETE) : text(TEXT_YSF_NO_RESULTS),
+                            text(TEXT_YSF_NEW_SEARCH_LEFT), THEME_COLOUR_TEXT_LABEL);
         return;
     }
     for (int row = 0; row < WX_ROWS; row++) {
@@ -554,7 +607,7 @@ static void draw_search_results(void)
         host_name(&search_results[index], name, sizeof(name));
         memcpy(act, search_results[index].activity, 3);
         act[3] = '\0';
-        snprintf(sub, sizeof(sub), "ID %.*s   activos %s", WX_ROOM_ID_LEN,
+        snprintf(sub, sizeof(sub), text(TEXT_YSF_ID_ACTIVE), WX_ROOM_ID_LEN,
                  (const char *)search_results[index].id, act);
 
         memset(&data, 0, sizeof(data));
@@ -565,9 +618,9 @@ static void draw_search_results(void)
         list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
     }
     if (search_count < search_total) {
-        snprintf(footer, sizeof(footer), "%u de %u   Der = mas", (unsigned)search_count, (unsigned)search_total);
+        snprintf(footer, sizeof(footer), text(TEXT_YSF_ROOMS_OF), (unsigned)search_count, (unsigned)search_total);
     } else {
-        snprintf(footer, sizeof(footer), "%u salas", (unsigned)search_count);
+        snprintf(footer, sizeof(footer), text(TEXT_YSF_ROOMS_COUNT), (unsigned)search_count);
     }
     draw_text(WIDGET_SAFE, FOOTER_Y, footer, &font_roboto14, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
 }
@@ -595,7 +648,7 @@ static void draw(void)
     v = view();
     selected = *ui_state();
 
-    /* Posicion en la lista (como las demas listas) */
+    /* Position in the list (as the other lists) */
     position[0] = '\0';
     if ((v->state == WX_LIST) && (v->list_count > 0)) {
         snprintf(position, sizeof(position), "%d/%d", (int)(selected + 1), (int)v->list_count);
@@ -611,48 +664,40 @@ static void draw(void)
         case WX_LIST:
             if (v->list_count > 0) {
                 draw_rows(v, selected);
-                snprintf(buffer, sizeof(buffer), "Pag. %u/%u   %u salas",
+                snprintf(buffer, sizeof(buffer), text(TEXT_YSF_PAGE),
                          (unsigned)(v->list_page + 1), (unsigned)page_count(v->list_total),
                          (unsigned)v->list_total);
                 draw_text(WIDGET_SAFE, FOOTER_Y, buffer, &font_roboto14, FONT_ALIGN_LEFT,
                           THEME_COLOUR_TEXT_SECOND);
-            } else if (v->rx_direct_ok || (v->rx_frames > 0)) {
-                snprintf(buffer, sizeof(buffer), "t:%u L:%u s:%u/%u", (unsigned)v->rx_frames,
-                         (unsigned)v->dbg_len, (unsigned)v->list_count, (unsigned)v->list_total);
-                list_view_draw_text(text(TEXT_LIST_EMPTY), buffer, THEME_COLOUR_TEXT_LABEL);
+                draw_text(FB_WIDTH - WIDGET_SAFE, FOOTER_Y, text(TEXT_YSF_P1_SEARCH), &font_roboto14,
+                          FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_SECOND);
             } else {
-                list_view_draw_text("Cargando lista ...", (send_failed ? "No se pudo enviar" : NULL),
-                                    THEME_COLOUR_TEXT_LABEL);
+                list_view_draw_text(text(TEXT_YSF_LOADING),
+                                    (send_failed ? text(TEXT_YSF_SEND_FAILED) : NULL), THEME_COLOUR_TEXT_LABEL);
             }
             break;
 
         case WX_CONNECTING:
-            list_view_draw_text("Conectando ...", NULL, THEME_COLOUR_TEXT_LABEL);
+            list_view_draw_text(text(TEXT_YSF_CONNECTING), NULL, THEME_COLOUR_TEXT_LABEL);
             break;
 
         case WX_DISCONNECTING:
-            list_view_draw_text("Desconectando ...", NULL, THEME_COLOUR_TEXT_LABEL);
+            list_view_draw_text(text(TEXT_YSF_DISCONNECTING), NULL, THEME_COLOUR_TEXT_LABEL);
             break;
 
         case WX_TIMEOUT:
-            if (v->rx_frames > 0) {
-                snprintf(buffer, sizeof(buffer), "t:%u L:%u s:%u/%u", (unsigned)v->rx_frames,
-                         (unsigned)v->dbg_len, (unsigned)v->list_count, (unsigned)v->list_total);
-            } else {
-                snprintf(buffer, sizeof(buffer), "h:%02X%02X%02X%02X b28:%02X",
-                         (unsigned)v->dbg_hdr[0], (unsigned)v->dbg_hdr[1], (unsigned)v->dbg_hdr[2],
-                         (unsigned)v->dbg_hdr[3], (unsigned)v->dbg_28);
-            }
-            list_view_draw_text("Sin respuesta", buffer, THEME_COLOUR_TEXT_LABEL);
+            list_view_draw_text(text(TEXT_YSF_NO_REPLY), NULL, THEME_COLOUR_TEXT_LABEL);
             break;
 
         case WX_REFUSED:
-            list_view_draw_text("Sala no disponible", "1 = reintentar", THEME_COLOUR_TEXT_LABEL);
+            list_view_draw_text(text(TEXT_YSF_ROOM_UNAVAILABLE), text(TEXT_YSF_RETRY_1),
+                                THEME_COLOUR_TEXT_LABEL);
             break;
 
         case WX_IDLE:
         default:
-            list_view_draw_text("Desconectado", (send_failed ? "No se pudo enviar" : "1 = pedir lista"),
+            list_view_draw_text(text(TEXT_YSF_DISCONNECTED),
+                                (send_failed ? text(TEXT_YSF_SEND_FAILED) : text(TEXT_YSF_ASK_LIST_1)),
                                 THEME_COLOUR_TEXT_LABEL);
             break;
     }

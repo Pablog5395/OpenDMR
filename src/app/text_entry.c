@@ -124,6 +124,22 @@ void text_entry_commit(text_entry_t *entry)
     }
 }
 
+// A digit key held: the number replaces the letter the press put there. Only the screens that ask for it (the
+// Wires-X search) use it; the other text entries keep the multi-tap letters.
+void text_entry_put_digit(text_entry_t *entry, int digit)
+{
+    if (entry->tap_key == digit) {
+        remove_char(entry);
+        entry->tap_key = -1;
+    } else {
+        text_entry_commit(entry);
+    }
+    insert_char(entry, (char)('0' + digit));
+    if (entry->pos < (int)strlen(entry->text)) {
+        entry->pos++;
+    }
+}
+
 static void tap(text_entry_t *entry, int key)
 {
     if (entry->tap_key == key) {

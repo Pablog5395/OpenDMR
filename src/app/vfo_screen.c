@@ -89,6 +89,9 @@
 #include "quick_keys.h"
 #include "tx_target.h"
 #include "ysf_hash.h"
+#include "ysf_wiresx.h"
+#include "ysf_wiresx_screen.h"
+#include "systime.h"
 #include "number_entry.h"
 #include "fm_radio.h"
 #include "systime.h"
@@ -739,6 +742,12 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_APRS_SEND:
             aprs_send();
             return true;
+        case KEYMAP_WIRESX:
+            if (vfo()->mode != CODEPLUG_MODE_YSF) {
+                return false;
+            }
+            ui_push(&ysf_wiresx_screen, NULL);
+            return false;
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);
             return false;

@@ -252,6 +252,24 @@ comes the target, `ALL`, with the CAN on the right of its line (e.g. `CAN 0`).
   with an MMDVM hotspot (it decodes our transmissions at 0.1 - 0.2 % BER) and with real Yaesu FTM-400D recordings.
 - The CPS does not support YSF channels yet: use the VFO, or set a channel's mode to YSF in its details on the radio.
 
+**Wires-X menu** (YSF channels and VFOs): opens from the channel or VFO quick menu (the `Wires-X` row, shown
+only in YSF), from Settings → Keys (the `Wires-X` action, no key by default), or from a YSF main screen with
+the `#` cycle: `#` opens the DG-ID, `#` again there opens the DTMF room, and `#` again opens Wires-X (a quick
+double `#` still opens the DTMF room directly). The screen lists the rooms the gateway sends, 20 per page:
+
+- ▲ / ▼ choose a room; past the last one (or before the first) the next (previous) page is asked.
+- OK / green / 1 connects to the selected room; on a connected room it drops it and asks the list again
+  (the gateway does not answer `ALL` while in a room).
+- P1 (◀) opens the search keyboard: 0-9 type letters (T9; hold a digit for that number), Green searches,
+  Red deletes the last character (or leaves when nothing is typed), Red held leaves.
+- Red returns; held, home.
+
+The search asks the gateway for a name substring (the `SEARCH` command). While connected to a room the
+gateway does not answer `SEARCH`, so the radio disconnects first and then searches (as it does for the
+room list). It needs a gateway that
+implements `SEARCH` (YSFGateway `20261028 git #b709e41` or later); on Pi-Star, `Wires-X Passthrough` must be
+off so the gateway does the filtering. The room list (`ALL`) works with any gateway.
+
 **D-STAR** (JARL standard, GMSK 4800 bit/s, 12.5 kHz, simplex voice, AMBE 3600x2400): the bottom bar shows `D-STAR` and `12.5K`; below the frequency `All` (every call received is
 played, there is no callsign filter).
 
@@ -330,8 +348,8 @@ Hold the **PTT** to transmit, release it to stop. The transmit screen (no screen
   frequency, a large timer (with a transmit timeout: the time left and a bar, amber near the end), an 8 segment mic
   level;
 - Repeaters: "Waking repeater" while waking it, "No repeater" when it doesn't answer;
-- When the radio can't transmit (out of band, Rx only channel, timeout, no repeater) the reason stays on the screen
-  until the PTT is released.
+- When the radio can't transmit (out of band, Rx only channel, timeout, no repeater; on M17, YSF and D-STAR, no callsign
+  under General in the CPS) the reason stays on the screen until the PTT is released.
 
 While transmitting:
 
@@ -494,6 +512,11 @@ Version (git commit), build time, chip, model, credits.
 <img src="manual/en/last-heard.png" alt="Last heard">
 
 Two lines a call: the caller (callsign and name, or ID), the talk group and timeslot, how long ago on the right.
+A caller whose position is known shows it after the timeslot: the distance and direction from your position, or its
+coordinates. The position comes from the call's GPS Info, or from an LRRP location report (the data packet MOTOTRBO,
+Hytera, AnyTone and TYT radios with GPS send, and OpenDMR's own APRS over DMR) sent to you or to a talk group the
+receive filters take. A report only updates the position of a station already in the list (its talk group and place
+stay); a station not there yet is added. Receive only: location requests are not answered.
 ▲ ▼ move (SK2 + ▲ ▼: first / last); menu key: transmit to that talk group from now on (SK2 + menu key: a private
 call to the caller); **#** held clears the list.
 
@@ -625,7 +648,8 @@ for good).
 <img src="manual/en/display-options.png" alt="Display options"> <img src="manual/en/display-options-2.png" alt="Display options 2">
 
 Brightness (day), Nite bright, Min bright (the backlight when "off"); Mode (Auto / Squelch / Manual / Buttons),
-Timeout; Auto night; LEDs; Timezone (an hour a step, a quarter with SK2 held); Time shown in UTC or local time;
+Timeout; Auto night; LEDs; Standby LED (the green LED flashes briefly every 4 s while nothing is
+heard; off by default); Timezone (an hour a step, a quarter with SK2 held); Time shown in UTC or local time;
 Caller's place (the city and state of a DMR caller on the receive screen; the country always shows); Recent callers
 (the last two callers under the talk group line on a DMR or P25 channel, on by default); Hide freq (Off / Dual Watch / All:
 channels shown with their name and the rest of the panel, without the RX / TX frequencies, in dual watch only or on the
@@ -844,7 +868,9 @@ firmware: see the README.
 - P25: simplex group calls in clear only; known issues in [docs/p25.md](p25.md), section 6.
 - NXDN: NXDN48 simplex in clear only (no NXDN96, trunking or encryption); a caller shows as its ID, there is no NXDN
   ID to callsign database yet.
-- M17: simplex voice and text messages only (no other packet data, no encryption), always to ALL; the voice is duller than DMR / NXDN (Codec 2
-- YSF: DN (V/D mode 2) simplex voice only, always to ALL; VW (full rate) is shown, not played; no Wires-X, GPS, pictures or other data.
+- M17: simplex voice and text messages only (no other packet data, no encryption), always to ALL; the voice is duller than DMR / NXDN (Codec 2 3200).
+- YSF: DN (V/D mode 2) simplex voice only, always to ALL; VW (full rate) is shown, not played; the Wires-X
+  menu handles the room list, connect / disconnect and `SEARCH` only (no Wires-X voice, GPS, pictures or
+  other data).
 - D-STAR: voice and the message (no GPS / D-PRS, fast data); one repeater (the CPS's General page); YOUR set in the CPS only; tone frames are not played.
 - Not fully tested on the air yet: the hotspot's CW ID, satellite passes, talkaround, distance sort.

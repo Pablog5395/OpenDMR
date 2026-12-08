@@ -60,6 +60,7 @@ typedef struct {
 void text_entry_start(text_entry_t *entry, char *text, int max, bool numeric); // the cursor at the end
 bool text_entry_handle(text_entry_t *entry, const ui_event_t *ev);             // true: it took the event (draw again)
 void text_entry_commit(text_entry_t *entry); // takes a tapped character now (leaving the row, saving)
+void text_entry_put_digit(text_entry_t *entry, int digit); // a held digit: that number instead of the tapped letter
 // list_view_row_t.cursor for the text shown in UTF-8 (codeplug_text_name()), after prefix_bytes of the value
 int16_t text_entry_cursor(const text_entry_t *entry, int prefix_bytes);
 
