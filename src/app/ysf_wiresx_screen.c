@@ -59,6 +59,8 @@ static uint8_t  search_count;
 static int32_t  search_selected;
 static uint32_t search_page_ms;        /* cuando se pidio la consulta */
 static uint8_t  search_tries;          /* reintentos */
+static bool     search_after_unlink;   /* desconectar antes de buscar */
+static uint32_t search_unlink_ms;      /* cuando se pidio el UNLINK */
 
 #define WX_PAGE_TIMEOUT_MS 4000        /* por consulta; si no llega, reintenta una vez */
 
@@ -109,6 +111,7 @@ static void search_reset(void)
     search_count = 0;
     search_selected = 0;
     search_tries = 0;
+    search_after_unlink = false;
     search_query[0] = '\0';
 }
 
@@ -138,7 +141,13 @@ static void search_begin(void)
     search_count = 0;
     search_selected = 0;
     search_tries = 0;
-    if (ysf_wiresx_search(search_query, 0)) {
+    if (ysf_wiresx_state() == WX_LINKED) {
+        /* El gateway no contesta SEARCH mientras estamos en una sala: desconectar primero. */
+        if (ysf_wiresx_disconnect()) {
+            search_after_unlink = true;
+            search_unlink_ms = systime_get_ms();
+        }
+    } else if (ysf_wiresx_search(search_query, 0)) {
         search_waiting = true;
         search_page_ms = systime_get_ms();
     }
@@ -165,6 +174,13 @@ static void search_step(void)
 
     if (!search_scan) {
         return;
+    }
+    if (search_after_unlink) {
+        if ((ysf_wiresx_state() == WX_DISCONNECTING) &&
+            ((systime_get_ms() - search_unlink_ms) < WX_PAGE_TIMEOUT_MS)) {
+            return; /* esperando el UNLINK */
+        }
+        search_after_unlink = false; /* listo, o el gateway no contesto: buscar igual */
     }
     if (!search_waiting) {
         if (ysf_wiresx_search(search_query, search_page)) {
@@ -524,6 +540,12 @@ static void draw_search_scan(void)
 {
     char line[48];
 
+    if (search_after_unlink) {
+        bars_draw_title("Buscando", NULL);
+        bars_draw_keys("Cancelar", text(TEXT_UI_BACK));
+        list_view_draw_text("Desconectando ...", "para buscar en el gateway", THEME_COLOUR_TEXT_LABEL);
+        return;
+    }
     snprintf(line, sizeof(line), "buscando \"%s\"", search_query);
     bars_draw_title("Buscando", NULL);
     bars_draw_keys("Cancelar", text(TEXT_UI_BACK));
