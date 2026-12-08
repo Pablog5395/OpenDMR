@@ -334,8 +334,8 @@ static bool handle(const ui_event_t *ev)
                 return true;
             }
             if (ev->key == UI_KEY_RED) {
-                if (ev->long_press) {
-                    search_entry = false; /* mantener Rojo: salir del teclado */
+                if (ev->long_press || (search_query[0] == '\0')) {
+                    search_entry = false; /* mantener Rojo, o nada escrito: salir del teclado */
                 } else {
                     /* Rojo corto: borrar el caracter anterior al cursor */
                     ui_event_t del = {.type = UI_EVENT_KEY_PRESS, .key = UI_KEY_LEFT,
@@ -512,7 +512,7 @@ static void draw_search_entry(void)
     draw_text(WIDGET_SAFE + 2, LIST_VIEW_TOP + 12, shown, &font_roboto24_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
     draw_fill_rect(WIDGET_SAFE + 2, LIST_VIEW_TOP + 46, FB_WIDTH - (2 * WIDGET_SAFE) - 4, 2, THEME_COLOUR_ACCENT);
     draw_text_fitted(WIDGET_SAFE, FOOTER_Y + 4,
-                     "0-9 letras (mantener = numero)   Rojo = borra   Verde = buscar",
+                     "0-9 letras   Rojo: borra (vacio: sale)   Verde: buscar",
                      &font_roboto14, FB_WIDTH - (2 * WIDGET_SAFE), THEME_COLOUR_TEXT_LABEL);
 }
 
@@ -613,10 +613,12 @@ static void draw(void)
         case WX_LIST:
             if (v->list_count > 0) {
                 draw_rows(v, selected);
-                snprintf(buffer, sizeof(buffer), "Pag. %u/%u   %u salas   P1: buscar",
+                snprintf(buffer, sizeof(buffer), "Pag. %u/%u   %u salas",
                          (unsigned)(v->list_page + 1), (unsigned)page_count(v->list_total),
                          (unsigned)v->list_total);
                 draw_text(WIDGET_SAFE, FOOTER_Y, buffer, &font_roboto14, FONT_ALIGN_LEFT,
+                          THEME_COLOUR_TEXT_SECOND);
+                draw_text(FB_WIDTH - WIDGET_SAFE, FOOTER_Y, "P1: buscar", &font_roboto14, FONT_ALIGN_RIGHT,
                           THEME_COLOUR_TEXT_SECOND);
             } else if (v->rx_direct_ok || (v->rx_frames > 0)) {
                 snprintf(buffer, sizeof(buffer), "t:%u L:%u s:%u/%u", (unsigned)v->rx_frames,
