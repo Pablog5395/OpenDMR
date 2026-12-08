@@ -327,6 +327,10 @@ static bool handle(const ui_event_t *ev)
 
     /* Escribiendo la consulta: el teclado T9 la maneja; Verde busca, Rojo cancela. */
     if (search_entry) {
+        if ((ev->type == UI_EVENT_KEY_LONG) && (ui_key_digit(ev->key) >= 0)) {
+            text_entry_put_digit(&search_te, ui_key_digit(ev->key)); /* mantener: el numero */
+            return true;
+        }
         if (ev->type == UI_EVENT_KEY_RELEASE) {
             if (!ev->long_press && ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1))) {
                 text_entry_commit(&search_te); /* toma la ultima letra tocada */
@@ -512,7 +516,7 @@ static void draw_search_entry(void)
     draw_text(WIDGET_SAFE + 2, LIST_VIEW_TOP + 12, shown, &font_roboto24_bold, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
     draw_fill_rect(WIDGET_SAFE + 2, LIST_VIEW_TOP + 46, FB_WIDTH - (2 * WIDGET_SAFE) - 4, 2, THEME_COLOUR_ACCENT);
     draw_text_fitted(WIDGET_SAFE, FOOTER_Y + 4,
-                     "0-9 letras   Rojo: borra (vacio: sale)   Verde: buscar",
+                     "0-9 letras (mant. = num.)  Rojo: borra/sale  Verde: buscar",
                      &font_roboto14, FB_WIDTH - (2 * WIDGET_SAFE), THEME_COLOUR_TEXT_LABEL);
 }
 
