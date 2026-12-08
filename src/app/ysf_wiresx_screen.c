@@ -361,6 +361,10 @@ static bool handle(const ui_event_t *ev)
     /* Resultados: flechas para elegir, Verde conecta, Rojo/Izquierda vuelven. */
     if (search_done) {
         if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
+            if (ev->key == UI_KEY_LEFT) {
+                search_start(); /* P1: nueva busqueda */
+                return true;
+            }
             if ((ev->key == UI_KEY_DOWN) && (search_selected < (search_count - 1))) {
                 search_selected++;
                 return true;
@@ -378,10 +382,6 @@ static bool handle(const ui_event_t *ev)
             }
             if ((ev->key == UI_KEY_RIGHT) || (ev->key == UI_KEY_SK2)) {
                 search_more_begin(); /* pagina siguiente de la busqueda */
-                return true;
-            }
-            if (ev->key == UI_KEY_LEFT) {
-                search_start(); /* nueva busqueda */
                 return true;
             }
             if (ev->key == UI_KEY_RED) {
@@ -403,6 +403,10 @@ static bool handle(const ui_event_t *ev)
         }
     }
 
+    if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_LEFT)) {
+        search_start(); /* P1: abrir el teclado de busqueda */
+        return true;
+    }
     if (ev->type == UI_EVENT_KEY_RELEASE) {
         if (ev->long_press) {
             return false;
@@ -418,10 +422,8 @@ static bool handle(const ui_event_t *ev)
             }
             return true;
         }
-        if ((ev->key == UI_KEY_SK1) || (ev->key == UI_KEY_LEFT)) {
-            if (ev->key == UI_KEY_LEFT) {
-                search_start(); /* izquierda: abrir el teclado de busqueda */
-            } else if (ysf_wiresx_list_prev()) {
+        if (ev->key == UI_KEY_SK1) {
+            if (ysf_wiresx_list_prev()) {
                 *ui_state() = 0;
             }
             return true;
@@ -611,7 +613,7 @@ static void draw(void)
         case WX_LIST:
             if (v->list_count > 0) {
                 draw_rows(v, selected);
-                snprintf(buffer, sizeof(buffer), "Pag. %u/%u   %u salas",
+                snprintf(buffer, sizeof(buffer), "Pag. %u/%u   %u salas   P1: buscar",
                          (unsigned)(v->list_page + 1), (unsigned)page_count(v->list_total),
                          (unsigned)v->list_total);
                 draw_text(WIDGET_SAFE, FOOTER_Y, buffer, &font_roboto14, FONT_ALIGN_LEFT,
