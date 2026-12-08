@@ -517,7 +517,7 @@ static void draw(void)
             draw_fill_rect(end, DTMF_Y + font_roboto32_bold.line_height - 2, 16, CURSOR_H, THEME_COLOUR_ACCENT);
         }
         if (entry.type == ENTRY_DTMF_ROOM) {
-            draw_text(WIDGET_SAFE, HINT_Y, "YSF: # + 5 digits, # again: Wires-X", &font_roboto17, FONT_ALIGN_LEFT,
+            draw_text(WIDGET_SAFE, HINT_Y, text(TEXT_YSF_ROOM_HINT), &font_roboto17, FONT_ALIGN_LEFT,
                       THEME_COLOUR_TEXT_LABEL);
         }
         bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_BACK));
@@ -525,7 +525,7 @@ static void draw(void)
     }
     if (entry.type == ENTRY_DGID) {
         shown.max = DGID_DIGITS;
-        draw_field("DG-ID", "#: DTMF");
+        draw_field("DG-ID", text(TEXT_YSF_DGID_HINT));
         memcpy(shown.digits, entry.digits, DGID_DIGITS);
         shown.count = (uint8_t)entry.length;
         digit_entry_draw(&shown, WIDGET_SAFE, DIGITS_Y);

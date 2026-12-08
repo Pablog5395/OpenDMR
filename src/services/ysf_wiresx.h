@@ -5,18 +5,18 @@
 #include <stdint.h>
 #include "ysf_core.h"
 
-#define WX_ROOM_ID_LEN    5   // 5 dígitos del ID de sala
-#define WX_ROOM_NAME_LEN  16  // nombre de la sala (16 chars)
-#define WX_LIST_PER_PAGE  20  // entradas por página (respuesta ALL)
+#define WX_ROOM_ID_LEN    5   // 5 digits of the room id
+#define WX_ROOM_NAME_LEN  16  // room name (16 chars)
+#define WX_LIST_PER_PAGE  20  // entries per page (ALL reply)
 
 typedef enum {
-    WX_IDLE,             // nada haciendo
-    WX_LIST,             // mostrando lista de hosts (ALL)
-    WX_CONNECTING,       // esperando CONNECT reply
-    WX_LINKED,           // conectado a una sala/nodo
-    WX_DISCONNECTING,    // esperando UNLINK reply
-    WX_TIMEOUT,          // timeout 6000 ms
-    WX_REFUSED,          // rechazado por el gateway
+    WX_IDLE,             // nothing in progress
+    WX_LIST,             // showing the host list (ALL)
+    WX_CONNECTING,       // waiting for the CONNECT reply
+    WX_LINKED,           // connected to a room / node
+    WX_DISCONNECTING,    // waiting for the UNLINK reply
+    WX_TIMEOUT,          // no reply in time
+    WX_REFUSED,          // refused by the gateway
 } wx_state_t;
 
 typedef struct {
@@ -27,35 +27,18 @@ typedef struct {
 
 typedef struct {
     wx_state_t state;
-    uint32_t started_ms;          // marca para timeout
     uint8_t  room_id[WX_ROOM_ID_LEN];
     char     room_name[WX_ROOM_NAME_LEN + 1];
-    // lista ALL
+    // ALL list
     uint8_t  list_page;           // 0, 1, 2 ..
-    uint16_t list_total;          // total de hosts (hasta 999)
-    uint8_t  list_count;          // cuantos hay en esta pagina
+    uint16_t list_total;          // hosts in all (up to 999)
+    uint8_t  list_count;          // hosts in this page
     wx_host_t list[WX_LIST_PER_PAGE];
-    // reensamblado de respuesta ALL (multi-frame de 20 bytes)
-    uint8_t  rx_buf[1100];        // buffer para respuesta ALL completa
-    uint16_t rx_len;              // bytes recibidos del ALL
-    bool     rx_all;              // estamos recibiendo una respuesta ALL
-    // diagnostico: ultima respuesta ALL recibida directamente (frame VD2)
-    uint8_t  rx_direct[20];       // ultimos 20 bytes de respuesta directa
-    bool     rx_direct_ok;        // se recibio una respuesta ALL directa
-    uint16_t rx_frames;           // tramas Data FR de respuesta aceptadas (HC/CC/TC)
-    uint8_t  rx_bt;               // ultimo bloque (BT) de la respuesta en curso
-    uint8_t  rx_cur_bn;           // bloque (BN) en el que vamos
-    // diagnostico del ultimo intento de parseo
-    uint16_t dbg_len;             // rx_len en el momento de parsear
-    uint8_t  dbg_hdr[4];          // rx_buf[1..4] (marcador 5D 46 5F 26)
-    uint8_t  dbg_28;              // rx_buf[28] (0x0D si el formato es el esperado)
 } wx_view_t;
 
-extern volatile wx_view_t wx;
-
-/* Copia para dibujar: el gateway escribe wx desde la tarea de radio mientras la
-   pantalla se dibuja en varias pasadas (una por ventana), asi que la pantalla
-   toma esta copia una vez por cuadro y dibuja siempre lo mismo (ui.c). */
+/* One copy for drawing: the receive task publishes a reply in a short critical
+   section while the framework draws the screen in several passes (ui.c), so the
+   screen takes this copy once a frame and always draws the same one. */
 typedef struct {
     wx_state_t state;
     uint8_t  room_id[WX_ROOM_ID_LEN];
@@ -64,12 +47,6 @@ typedef struct {
     uint16_t list_total;
     uint8_t  list_count;
     wx_host_t list[WX_LIST_PER_PAGE];
-    // diagnostico de la ultima respuesta
-    uint16_t rx_frames;
-    bool     rx_direct_ok;
-    uint16_t dbg_len;
-    uint8_t  dbg_hdr[4];
-    uint8_t  dbg_28;
 } wx_snapshot_t;
 
 void ysf_wiresx_snapshot(wx_snapshot_t *out);
@@ -78,39 +55,31 @@ void ysf_wiresx_init(void);
 bool ysf_wiresx_active(void);
 wx_state_t ysf_wiresx_state(void);
 
-/* Solicita la lista de hosts (comando ALL, pagina 0). */
+/* Ask for the host list (ALL command, page 0). */
 bool ysf_wiresx_list_request(void);
 
-/* Solicita una pagina concreta (0, 1, 2 ..) de hosts: la busqueda la recorre
-   de a 20 salas. */
-bool ysf_wiresx_request_page(uint8_t page);
-
-/* Busca salas por subcadena del nombre EN EL GATEWAY (comando SEARCH): el
-   gateway filtra y devuelve solo coincidencias, 20 por pagina. page: 0, 1 .. */
+/* Search the rooms by name substring IN THE GATEWAY (SEARCH command): the
+   gateway filters and returns only the matches, 20 per page. page: 0, 1 .. */
 bool ysf_wiresx_search(const char *text, uint8_t page);
 
-/* Solicita la siguiente pagina de hosts (indice +20). */
+/* Ask for the next page of hosts (index +20). */
 bool ysf_wiresx_list_next(void);
 
-/* Solicita la pagina anterior de hosts. */
+/* Ask for the previous page of hosts. */
 bool ysf_wiresx_list_prev(void);
 
-/* Conecta a una sala de 5 digitos. */
+/* Connect to a 5-digit room. */
 bool ysf_wiresx_connect(const uint8_t room_id[5]);
 
-/* Desconecta (UNLINK). */
+/* Disconnect (UNLINK). */
 bool ysf_wiresx_disconnect(void);
 
-/* Procesa una trama Data FR recibida del aire: true si fue un comando Wires-X consumido. */
-/* dch1: canal de datos 1 (20 bytes); dch2: canal de datos 2 (20 bytes, puede ser NULL) */
-/* fich: FICH del frame (fi/fn/ft/bn/bt para el reensamblado multi-frame) */
+/* Process a Data FR frame received over the air: true if it was a Wires-X reply. */
+/* dch1: data channel 1 (20 bytes); dch2: data channel 2 (20 bytes, may be NULL) */
+/* fich: the frame's FICH (fi/fn/ft/bn/bt for the multi-frame reassembly) */
 bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int len2, const ysf_fich_t *fich);
 
-/* Procesa una respuesta WIRES-X recibida en un frame YSF normal (VD2) cuyo DCH-1(fn=0)
-   empieza con 0x5D. dch1: 20 bytes de datos del DCH-1. */
-bool ysf_wiresx_rx_vd2(const uint8_t *dch1, int len1);
-
-/* Tick periodico (llamar cada ~100 ms): gestiona timeouts. */
+/* Periodic tick (call it every ~100 ms): handles the timeouts. */
 void ysf_wiresx_tick(uint32_t now_ms);
 
 #endif
