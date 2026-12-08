@@ -61,6 +61,8 @@ static uint32_t search_page_ms;        /* when the query was asked */
 static uint8_t  search_tries;          /* retries */
 static bool     search_after_unlink;   /* disconnect before searching */
 static uint32_t search_unlink_ms;      /* when the UNLINK was asked */
+static bool     list_after_unlink;     /* disconnect before asking the list (green on a room) */
+static uint32_t list_unlink_ms;        /* when the UNLINK was asked */
 
 #define WX_PAGE_TIMEOUT_MS 4000        /* per query; retried once if it does not arrive */
 
@@ -261,6 +263,7 @@ static void enter(void *arg)
     (void)arg;
     snap_ok = false;
     send_failed = false;
+    list_after_unlink = false;
     search_reset();
     refresh_snapshot();
     /* The previous screen may have anything below: this screen's first frame is
@@ -320,7 +323,14 @@ static void action(void)
     wx_state_t st = ysf_wiresx_state();
 
     if (st == WX_LINKED) {
+        /* Drop the room first: the gateway does not answer ALL while in one.
+           The list is asked for when the UNLINK reply arrives. */
+        list_after_unlink = true;
+        list_unlink_ms = systime_get_ms();
         send_failed = !ysf_wiresx_disconnect();
+        if (send_failed) {
+            list_after_unlink = false;
+        }
     } else if ((st == WX_LIST) && (snap.list_count > 0)) {
         int32_t *selected = ui_state();
 
@@ -335,10 +345,28 @@ static void action(void)
     }
 }
 
+/* A list request that waited for the room to be dropped (green on a room). */
+static void list_after_unlink_step(void)
+{
+    wx_state_t st;
+
+    if (!list_after_unlink) {
+        return;
+    }
+    st = ysf_wiresx_state();
+    if (((st == WX_DISCONNECTING) || (st == WX_LINKED)) &&
+        ((systime_get_ms() - list_unlink_ms) < WX_PAGE_TIMEOUT_MS)) {
+        return; /* still dropping the room */
+    }
+    list_after_unlink = false;
+    send_failed = !ysf_wiresx_list_request();
+}
+
 static bool handle(const ui_event_t *ev)
 {
     ysf_wiresx_tick(systime_get_ms());
     refresh_snapshot();
+    list_after_unlink_step();
 
     if (ev->type == UI_EVENT_TIMER) {
         if (search_entry) {
