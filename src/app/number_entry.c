@@ -57,6 +57,7 @@
 #include "number_entry.h"
 #include "nxdn_id.h"
 #include "extra_options.h"
+#include "ysf_wiresx_screen.h"
 
 #define DIGITS     CODEPLUG_CONTACT_ID_DIGITS
 #define NAME_SIZE  48
@@ -168,6 +169,21 @@ void number_entry_open_dgid(uint8_t current, void (*set)(uint8_t dgid))
     dgid_current = (current <= CODEPLUG_YSF_DGID_MAX) ? current : 0;
     dgid_set = set;
     ui_push(&number_entry_screen, NUMBER_ENTRY_DGID);
+}
+
+// YSF: # goes through DG-ID, the DTMF room and the Wires-X host list, as it goes through the DMR entries
+static void ysf_next_type(void)
+{
+    if (entry.type == ENTRY_DGID) {
+        entry.type = ENTRY_DTMF_ROOM;
+        entry.digits[0] = '#';
+        entry.digits[1] = '\0';
+        entry.length = 1;
+        entry.fresh = false;
+    } else {
+        ui_pop();
+        ui_push(&ysf_wiresx_screen, NULL);
+    }
 }
 
 static void take(void)
@@ -367,6 +383,11 @@ static bool handle(const ui_event_t *ev)
         ui_pop();
         return false;
     }
+    if (press && (ev->key == UI_KEY_HASH) &&
+        ((entry.type == ENTRY_DGID) || (entry.type == ENTRY_DTMF_ROOM))) {
+        ysf_next_type();
+        return true;
+    }
     if ((entry.type == ENTRY_DTMF) || (entry.type == ENTRY_DTMF_ROOM)) {
         return handle_dtmf(ev);
     }
@@ -489,7 +510,7 @@ static void draw(void)
             draw_fill_rect(end, DTMF_Y + font_roboto32_bold.line_height - 2, 16, CURSOR_H, THEME_COLOUR_ACCENT);
         }
         if (entry.type == ENTRY_DTMF_ROOM) {
-            draw_text(WIDGET_SAFE, HINT_Y, "YSF: # + 5 digits -> hotspot room", &font_roboto17, FONT_ALIGN_LEFT,
+            draw_text(WIDGET_SAFE, HINT_Y, "YSF: # + 5 digits, # again: Wires-X", &font_roboto17, FONT_ALIGN_LEFT,
                       THEME_COLOUR_TEXT_LABEL);
         }
         bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_BACK));
@@ -497,7 +518,7 @@ static void draw(void)
     }
     if (entry.type == ENTRY_DGID) {
         shown.max = DGID_DIGITS;
-        draw_field("DG-ID", NULL);
+        draw_field("DG-ID", "#: DTMF");
         memcpy(shown.digits, entry.digits, DGID_DIGITS);
         shown.count = (uint8_t)entry.length;
         digit_entry_draw(&shown, WIDGET_SAFE, DIGITS_Y);

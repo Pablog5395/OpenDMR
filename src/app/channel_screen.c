@@ -924,10 +924,6 @@ static bool handle(const ui_event_t *ev)
         if (hash == YSF_HASH_WAIT) {
             return true;
         }
-        if (hash == YSF_HASH_TRIPLE) {
-            ui_push(&ysf_wiresx_screen, NULL);
-            return true;
-        }
         if (hash == YSF_HASH_DOUBLE) {
             ui_push(&number_entry_screen, NUMBER_ENTRY_YSF_ROOM);
             return true;
