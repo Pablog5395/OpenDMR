@@ -66,6 +66,7 @@ All of these can be changed in Options → Key settings (see [12](#12-lock-quick
 | SK1 + ▲ / ▼ | Scan up / down | Same |
 | SK1 + 1 | APRS on / off | Same |
 | SK1 + 3 | Send an APRS beacon now | Same |
+| SK1 + 4 | Frequency copy from a nearby radio | Same |
 
 **Monitor** (no keys by default: set them in Key settings). On an FM, AM or SSB channel or VFO it opens the squelch and,
 on FM, doesn't check the CTCSS / DCS tone: **Monitor** opens on a press and closes on the next (SK1 alone suits it, in
@@ -582,6 +583,18 @@ satellites, altitude, UTC and local time, and the Maidenhead locator of the fix 
 switches the GPS on / off.** **◀ / ▶** switch the latitude and longitude between decimal degrees (43.6532°N) and
 degrees, minutes, seconds (43°39'12"N); the screen opens in decimal degrees. With a fix the clock is set from the GPS;
 APRS and the satellite screen can use the GPS location.
+
+### Freq copy
+
+Copies the frequency and the CTCSS / DCS tone of a nearby handheld: hold the other radio close and transmit. The screen
+starts on the frequency and band of the channel or VFO it was opened from and searches with the RF chip; the other
+station has to be strong. It shows the frequency and the tone found (CTCSS in Hz, DCS as DnnnN / DnnnI).
+
+- Open: **SK1 + 4**, or main menu → **Freq copy**.
+- While it searches: green stops it, the back key leaves, **#** changes VHF / UHF and searches that band.
+- Found: green saves a new channel with the tone in RX and TX (it is not added to a zone; add it with the quick menu's
+  Add to zone or the CPS), **\*** measures again, **#** changes the band, the back key or PTT leaves.
+- The radio transmits nothing while the screen is open; it leaves with the channel or VFO it came from.
 
 ---
 

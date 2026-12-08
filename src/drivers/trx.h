@@ -94,4 +94,14 @@ void trx_set_rx_tone(uint16_t tone); // CODEPLUG_CSS_NONE: off
 void trx_set_tx_tone(uint16_t tone);
 bool trx_rx_tone_detected(uint16_t tone);
 
+// The BK4819 / FD6818 scan blocks (both chips share these registers). The caller owns the receiver state: the
+// frequency scan moves the chip's PLL and the CSS scan writes REG_51; stop restores what it changed.
+void trx_frequency_scan_start(uint32_t center);    // REG_32: 0.2 s scan time, on; the chip scans around center
+bool trx_frequency_scan_poll(uint32_t *frequency); // true: finished, frequency in 10 Hz units
+void trx_frequency_scan_stop(void);
+void trx_css_scan_start(void);         // REG_51 in the BK4819 scan mode (0x0300)
+void trx_css_scan_stop(void);          // REG_51 back
+uint16_t trx_css_ctcss_raw(void);      // REG_68, the low 13 bits: the tone
+bool trx_css_dcs_word(uint32_t *word); // REG_69 / 6A: true when the CDCSS indicator says a word is there
+
 #endif

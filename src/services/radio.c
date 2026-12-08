@@ -514,3 +514,40 @@ bool radio_p25_follow_frequency(uint32_t frequency)
     radio_wake();
     return true;
 }
+
+/* The FD6818's frequency / CSS scan blocks (the frequency copy screen) */
+
+void radio_frequency_scan_start(uint32_t center)
+{
+    trx_frequency_scan_start(center);
+}
+
+bool radio_frequency_scan_poll(uint32_t *frequency)
+{
+    return trx_frequency_scan_poll(frequency);
+}
+
+void radio_frequency_scan_stop(void)
+{
+    trx_frequency_scan_stop();
+}
+
+void radio_css_scan_start(void)
+{
+    trx_css_scan_start();
+}
+
+void radio_css_scan_stop(void)
+{
+    trx_css_scan_stop();
+}
+
+uint16_t radio_css_ctcss_raw(void)
+{
+    return trx_css_ctcss_raw();
+}
+
+bool radio_css_dcs_word(uint32_t *word)
+{
+    return trx_css_dcs_word(word);
+}

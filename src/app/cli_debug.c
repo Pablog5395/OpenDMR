@@ -29,8 +29,11 @@
  */
 
 #include <string.h>
+#include "codeplug.h"
 #include "flash.h"
+#include "hal.h"
 #include "rda5807.h"
+#include "tones.h"
 #include "trx_spi.h"
 #include "systime.h"
 #include "cli.h"
@@ -214,6 +217,117 @@ static void run_fd_read(cli_args_t *args, cli_out_t *out)
     }
 }
 
+// fd write REG VALUE: an FD6818 register written -> ok
+static void run_fd_write(cli_args_t *args, cli_out_t *out)
+{
+    uint32_t reg;
+    uint32_t value;
+
+    if (args->count != 2) {
+        cli_error(out, "args");
+        return;
+    }
+    if (cli_unsigned(out, args->word[0], 0, 0xFF, &reg) && cli_unsigned(out, args->word[1], 0, 0xFFFF, &value)) {
+        trx_spi_write((uint8_t)reg, (uint16_t)value);
+        cli_ok(out);
+    }
+}
+
+// fd css [setup]: the FD6818's CTCSS / DCS scan result (REG_68 / 69 / 6A, as the BK4819's) -> 68= 69= 6a=, and
+// ctcss= (Hz) or dcs= (the 23 bit code) when one is found. "setup" puts 0x51 in the BK4819 scan mode (0x0300) for
+// 250 ms first, then restores it; without it the registers are read as they are.
+static void run_fd_css(cli_args_t *args, cli_out_t *out)
+{
+    uint16_t reg68;
+    uint16_t reg69;
+    uint16_t reg6a;
+    uint16_t old_css = 0;
+    bool setup = (args->count == 1) && (strcmp(args->word[0], "setup") == 0);
+
+    if ((args->count > 1) || ((args->count == 1) && !setup)) {
+        cli_error(out, "args");
+        return;
+    }
+    if (setup) {
+        old_css = trx_spi_read(0x51);
+        trx_spi_write(0x51, 0x0300); // CDCSS mode, the automatic bandwidths off (BK4819_GetCxCSSScanResult)
+        delay_ms(250);               // CTCSS 125 ms, DCS 171 ms (the datasheet)
+    }
+    reg68 = trx_spi_read(0x68);
+    reg69 = trx_spi_read(0x69);
+    reg6a = trx_spi_read(0x6A);
+    if (setup) {
+        trx_spi_write(0x51, old_css);
+    }
+    cli_put(out, "68", "%04x", (unsigned)reg68);
+    cli_put(out, "69", "%04x", (unsigned)reg69);
+    cli_put(out, "6a", "%04x", (unsigned)reg6a);
+    // The same decoders the frequency copy screen uses: a DCS word only when its Golay code is valid, else the
+    // CTCSS field (whose bit 15 is not a reliable "found" flag on the FD6818).
+    uint32_t dcs = ((uint32_t)(reg69 & 0x0FFF) << 12) | (reg6a & 0x0FFF);
+    uint16_t tone = tones_from_css_dcs(dcs);
+
+    if (tone == CODEPLUG_CSS_NONE) {
+        tone = tones_from_css_ctcss(reg68);
+    }
+    if (tone != CODEPLUG_CSS_NONE) {
+        char tone_text[16];
+
+        tones_format(tone, tone_text, sizeof(tone_text));
+        cli_put(out, "tone", "%s", tone_text);
+        cli_put(out, "result", (tone & TONES_DCS) ? "dcs" : "ctcss");
+    } else {
+        cli_put(out, "result", "none");
+    }
+}
+
+// fd scan [MS]: the FD6818's frequency scan (REG_32, result in REG_0D / 0E, as the BK4819's): start it, wait up to MS
+// (2 s by default) for a result, stop it and restore the frequency -> freq= (10 Hz units), mhz=, ms=; timeout if none.
+// The receiver is off while the scan runs: it is a test command, not the normal receive path.
+static void run_fd_scan(cli_args_t *args, cli_out_t *out)
+{
+    uint32_t timeout = 2000;
+    uint16_t old_low;
+    uint16_t old_high;
+    uint16_t high;
+    uint16_t low;
+    uint32_t start;
+    uint32_t elapsed;
+
+    if ((args->count > 1) || ((args->count == 1) && !cli_unsigned(out, args->word[0], 10, 10000, &timeout))) {
+        if (args->count > 1) {
+            cli_error(out, "args");
+        }
+        return;
+    }
+    old_low = trx_spi_read(0x38);
+    old_high = trx_spi_read(0x39);
+    trx_spi_write(0x32, 0x0245); // 0.2 s scan time, scan on
+    start = systime_get_ms();
+    do {
+        high = trx_spi_read(0x0D);
+        if ((high & 0x8000) == 0) {
+            break;
+        }
+        delay_ms(10);
+    } while ((systime_get_ms() - start) < timeout);
+    elapsed = systime_get_ms() - start;
+    low = trx_spi_read(0x0E);
+    trx_spi_write(0x32, 0x0244);  // scan off
+    trx_spi_write(0x38, old_low); // the frequency it was on
+    trx_spi_write(0x39, old_high);
+    if ((high & 0x8000) != 0) {
+        cli_put(out, "ms", "%lu", (unsigned long)elapsed);
+        cli_error(out, "timeout");
+        return;
+    }
+    uint32_t freq = ((uint32_t)(high & 0x07FF) << 16) | low;
+
+    cli_put(out, "freq", "%lu", (unsigned long)freq);
+    cli_put(out, "mhz", "%lu.%05lu", (unsigned long)(freq / 100000), (unsigned long)(freq % 100000));
+    cli_put(out, "ms", "%lu", (unsigned long)elapsed);
+}
+
 // fm read REG: an RDA5807M (FM broadcast receiver) register -> value=
 static void run_fm_read(cli_args_t *args, cli_out_t *out)
 {
@@ -274,16 +388,9 @@ static void run_flash_write(cli_args_t *args, cli_out_t *out)
 }
 
 const cli_command_t cli_debug_commands[] = {
-    {"mem read", "", run_mem_read},
-    {"mem write", "", run_mem_write},
-    {"mem get", "", run_mem_get},
-    {"mem set", "", run_mem_set},
-    {"mem bits", "", run_mem_bits},
-    {"call", "", run_call},
-    {"reboot", "", run_reboot},
-    {"fd read", "", run_fd_read},
-    {"fm read", "", run_fm_read},
-    {"fm write", "", run_fm_write},
-    {"flash write", "", run_flash_write},
-    {NULL, NULL, NULL},
+    {"mem read", "", run_mem_read}, {"mem write", "", run_mem_write},     {"mem get", "", run_mem_get},
+    {"mem set", "", run_mem_set},   {"mem bits", "", run_mem_bits},       {"call", "", run_call},
+    {"reboot", "", run_reboot},     {"fd read", "", run_fd_read},         {"fd write", "", run_fd_write},
+    {"fd css", "", run_fd_css},     {"fd scan", "", run_fd_scan},         {"fm read", "", run_fm_read},
+    {"fm write", "", run_fm_write}, {"flash write", "", run_flash_write}, {NULL, NULL, NULL},
 };

@@ -97,6 +97,9 @@ Numbers: decimal or `0x` hex; WIDTH 1, 2 or 4 (the access, 8 / 16 / 32 bits).
 | `call ADDR [R0 [R1 [R2 [R3]]]]` | `r0=0x..` | A function called in the cable task, its result |
 | `reboot` | none | The radio restarts as at power on |
 | `fd read FIRST [COUNT]` | `XX=YYYY` lines | FD6818 registers read from the chip (hex) |
+| `fd write REG VALUE` | ok | An FD6818 register written (hex or decimal) |
+| `fd css [setup]` | `68=` `69=` `6a=` `tone=` `result=` | The FD6818's CTCSS / DCS scan result (REG_68 / 69 / 6A, as the BK4819's): `tone=` the standard tone found (`88.5Hz`, `D023N`), decoded as the frequency copy screen does (a DCS word only when its Golay code is valid, else the CTCSS field). `setup` puts REG_51 in the BK4819 scan mode (0x0300) for 250 ms, then restores it |
+| `fd scan [MS]` | `freq=` `mhz=` `ms=` / `error: timeout` | The FD6818's frequency scan (REG_32, result in REG_0D / 0E, as the BK4819's) for up to MS (2 s by default), then the frequency restored. A test command: the receiver is off while it runs |
 | `fm read REG` | `value=0x..` / `i2c` | An RDA5807M (FM broadcast) register |
 | `fm write REG VALUE` | ok / `i2c` | An RDA5807M register written |
 | `flash write ADDR HEX` | ok / `flash` | Bytes into the data flash window (the sector read, changed, written) |

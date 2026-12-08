@@ -91,6 +91,7 @@
 #include "ysf_hash.h"
 #include "number_entry.h"
 #include "fm_radio.h"
+#include "freq_copy_screen.h"
 #include "scan.h"
 #include "dual_watch.h"
 #include "contacts.h"
@@ -739,6 +740,9 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);
             return false;
+        case KEYMAP_FREQ_COPY:
+            ui_push(&freq_copy_screen, NULL);
+            return true;
         case KEYMAP_LOCK:
             lock_screen_lock(true, lock_screen_is_ptt_locked());
             return true;
