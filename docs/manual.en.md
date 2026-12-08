@@ -265,6 +265,22 @@ comes the target, `ALL`, with the CAN on the right of its line (e.g. `CAN 0`).
   with an MMDVM hotspot (it decodes our transmissions at 0.1 - 0.2 % BER) and with real Yaesu FTM-400D recordings.
 - The CPS does not support YSF channels yet: use the VFO, or set a channel's mode to YSF in its details on the radio.
 
+**Wires-X menu** (YSF channels and VFOs): opens from the channel or VFO quick menu (the `Wires-X` row, shown
+only in YSF), from Settings → Keys (the `Wires-X` action, no key by default), or from a YSF main screen with
+the `#` cycle: `#` opens the DG-ID, `#` again there opens the DTMF room, and `#` again opens Wires-X (a quick
+double `#` still opens the DTMF room directly). The screen lists the rooms the gateway sends, 20 per page:
+
+- ▲ / ▼ choose a room; past the last one (or before the first) the next (previous) page is asked.
+- OK / green / 1 connects to the selected room; on a connected room it disconnects.
+- P1 (◀) opens the search keyboard: 0-9 type letters (T9; hold a digit for that number), Green searches,
+  Red deletes the last character (or leaves when nothing is typed), Red held leaves.
+- Red returns; held, home.
+
+The search asks the gateway for a name substring (the `SEARCH` command). While connected to a room the
+gateway does not answer `SEARCH`, so the radio disconnects first and then searches. It needs a gateway that
+implements `SEARCH` (YSFGateway `20261028 git #b709e41` or later); on Pi-Star, `Wires-X Passthrough` must be
+off so the gateway does the filtering. The room list (`ALL`) works with any gateway.
+
 **D-STAR** (JARL standard, GMSK 4800 bit/s, 12.5 kHz, simplex voice, AMBE 3600x2400): the bottom bar shows `D-STAR` and `12.5K`; below the frequency `All` (every call received is
 played, there is no callsign filter).
 
@@ -865,6 +881,8 @@ firmware: see the README.
 - NXDN: NXDN48 simplex in clear only (no NXDN96, trunking or encryption); a caller shows as its ID, there is no NXDN
   ID to callsign database yet.
 - M17: simplex voice and text messages only (no other packet data, no encryption), always to ALL; the voice is duller than DMR / NXDN (Codec 2 3200).
-- YSF: DN (V/D mode 2) simplex voice only, always to ALL; VW (full rate) is shown, not played; no Wires-X, GPS, pictures or other data.
+- YSF: DN (V/D mode 2) simplex voice only, always to ALL; VW (full rate) is shown, not played; the Wires-X
+  menu handles the room list, connect / disconnect and `SEARCH` only (no Wires-X voice, GPS, pictures or
+  other data).
 - D-STAR: voice and the message (no GPS / D-PRS, fast data); one repeater (the CPS's General page); YOUR set in the CPS only; tone frames are not played.
 - Not fully tested on the air yet: the hotspot's CW ID, satellite passes, talkaround, distance sort.
