@@ -197,8 +197,8 @@ void last_heard_set_talker_alias(uint32_t id, const char *alias)
     }
 }
 
-// The caller's position as an ETSI GPS Info LC carries it (dmr.c); the entry stays when the call ends
-void last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5)
+// The caller's position as an ETSI GPS Info LC or an LRRP report carries it (dmr.c); the entry stays when the call ends
+bool last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5)
 {
     taskENTER_CRITICAL();
 
@@ -213,6 +213,7 @@ void last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude
     if (at >= 0) {
         changed();
     }
+    return at >= 0;
 }
 
 void last_heard_clear(void)
@@ -226,6 +227,14 @@ void last_heard_clear(void)
 int last_heard_count(void)
 {
     return count;
+}
+
+int last_heard_find(uint32_t id, uint8_t mode, const char *callsign)
+{
+    taskENTER_CRITICAL();
+    int at = find(id, mode, callsign);
+    taskEXIT_CRITICAL();
+    return at;
 }
 
 bool last_heard_get(int position, last_heard_entry_t *entry)
