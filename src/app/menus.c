@@ -47,6 +47,7 @@
 #include "gps_screen.h"
 #include "game_snake.h"
 #include "game_pacman.h"
+#include "game_tetris.h"
 #include "satellite_screen.h"
 #include "calibration.h"
 #include "lock_screen.h"
@@ -421,6 +422,7 @@ static const ui_list_t options = {
 static const ui_item_t games_items[] = {
     {TEXT_GAME_SNAKE, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_snake_screen, NULL},
     {TEXT_GAME_PACMAN, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_pacman_screen, NULL},
+    {TEXT_GAME_TETRIS, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_tetris_screen, NULL},
 };
 
 static const ui_list_t games = {
