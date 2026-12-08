@@ -79,6 +79,7 @@
 #include "ysf_wiresx.h"
 #include "ysf_wiresx_screen.h"
 #include "fm_radio.h"
+#include "freq_copy_screen.h"
 #include "contacts.h"
 #include "aprs.h"
 
@@ -743,6 +744,9 @@ static bool do_action(keymap_action_t action)
             break;
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);
+            break;
+        case KEYMAP_FREQ_COPY:
+            ui_push(&freq_copy_screen, NULL);
             break;
         case KEYMAP_SCAN:
         case KEYMAP_SCAN_DOWN:

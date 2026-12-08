@@ -302,3 +302,62 @@ bool trx_rx_tone_detected(uint16_t tone)
 {
     return drv->rx_tone_detected(tone);
 }
+
+/* The hardware scan blocks (the BK4819 registers the FD6818 copies) */
+
+void trx_frequency_scan_start(uint32_t center)
+{
+    trx_spi_write(0x38, (uint16_t)center);
+    trx_spi_write(0x39, (uint16_t)(center >> 16));
+    trx_spi_write(0x32, 0x0245); // 0.2 s scan time, scan on
+}
+
+bool trx_frequency_scan_poll(uint32_t *frequency)
+{
+    uint16_t high = trx_spi_read(0x0D);
+
+    if (high & 0x8000) {
+        return false; // still scanning
+    }
+    *frequency = ((uint32_t)(high & 0x07FF) << 16) | trx_spi_read(0x0E);
+    return true;
+}
+
+void trx_frequency_scan_stop(void)
+{
+    trx_spi_write(0x32, 0x0244); // scan off
+}
+
+static uint16_t css_mode_saved;
+static bool css_mode_valid;
+
+void trx_css_scan_start(void)
+{
+    css_mode_saved = trx_spi_read(0x51);
+    css_mode_valid = true;
+    trx_spi_write(0x51, 0x0300); // CDCSS, the automatic bandwidths off (BK4819_SetScanFrequency())
+}
+
+void trx_css_scan_stop(void)
+{
+    if (css_mode_valid) {
+        trx_spi_write(0x51, css_mode_saved);
+        css_mode_valid = false;
+    }
+}
+
+uint16_t trx_css_ctcss_raw(void)
+{
+    return trx_spi_read(0x68);
+}
+
+bool trx_css_dcs_word(uint32_t *word)
+{
+    uint16_t high = trx_spi_read(0x69);
+
+    if (high & 0x8000) {
+        return false;
+    }
+    *word = ((uint32_t)(high & 0x0FFF) << 12) | (trx_spi_read(0x6A) & 0x0FFF);
+    return true;
+}

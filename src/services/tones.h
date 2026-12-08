@@ -46,4 +46,9 @@ uint16_t tones_step(uint16_t tone, int step); // stops at the ends
 
 void tones_format(uint16_t tone, char *out, size_t size); // "88.5Hz", "D023N", "" for none
 
+// The FD6818's CTCSS / DCS scan result (REG_68 / 69 / 6A, as the BK4819's): the nearest standard tone within 1 Hz,
+// and the DCS code word (23 bits, rotations and the inverted code tried). CODEPLUG_CSS_NONE: none.
+uint16_t tones_from_css_ctcss(uint16_t raw);
+uint16_t tones_from_css_dcs(uint32_t word);
+
 #endif

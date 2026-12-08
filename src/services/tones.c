@@ -106,3 +106,75 @@ void tones_format(uint16_t tone, char *out, size_t size)
         snprintf(out, size, "%d.%dHz", tone / 10, tone % 10);
     }
 }
+
+// The 23 bit DCS word of a code, as the BK4819 sends it (DCS_CalculateGolay() of the UV-K5 firmware): the code and
+// its Golay parity.
+static uint32_t css_dcs_golay(uint32_t codeword)
+{
+    uint32_t word = codeword;
+
+    for (int i = 0; i < 12; i++) {
+        word <<= 1;
+        if (word & 0x1000) {
+            word ^= 0x08EA;
+        }
+    }
+    return codeword | ((word & 0x0FFE) << 11);
+}
+
+// The chip may send the word rotated a few bits; the UV-K5 firmware turns it one bit at a time until it matches.
+static bool css_dcs_match(uint32_t word, uint16_t code, bool inverted)
+{
+    uint32_t target = css_dcs_golay((uint32_t)code + 0x800);
+
+    if (inverted) {
+        target ^= 0x7FFFFF;
+    }
+    word &= 0x7FFFFF;
+    for (int i = 0; i < 23; i++) {
+        if (word == target) {
+            return true;
+        }
+        word = (word >> 1) | ((word & 1) << 22);
+    }
+    return false;
+}
+
+uint16_t tones_from_css_ctcss(uint16_t raw)
+{
+    // The register's 13 bits are in 0.1 Hz after this scale (the UV-K5 firmware: (raw * 4843) / 10000).
+    int hz10 = (int)(((uint32_t)(raw & 0x1FFF) * 4843) / 10000);
+    int best = -1;
+    int best_diff = 11; // within 1 Hz: the chip reads 67.3 for a 67.0 tone, 88.4 for 88.5
+
+    if (hz10 <= 0) {
+        return CODEPLUG_CSS_NONE;
+    }
+    for (int i = 0; i < CTCSS_COUNT; i++) {
+        int diff = hz10 - (int)ctcss_tones[i];
+
+        if (diff < 0) {
+            diff = -diff;
+        }
+        if (diff < best_diff) {
+            best = i;
+            best_diff = diff;
+        }
+    }
+    return (best >= 0) ? ctcss_tones[best] : CODEPLUG_CSS_NONE;
+}
+
+uint16_t tones_from_css_dcs(uint32_t word)
+{
+    for (int i = 0; i < DCS_COUNT; i++) {
+        if (css_dcs_match(word, dcs_codes[i], false)) {
+            return (uint16_t)(TONES_DCS | dcs_codes[i]);
+        }
+    }
+    for (int i = 0; i < DCS_COUNT; i++) {
+        if (css_dcs_match(word, dcs_codes[i], true)) {
+            return (uint16_t)(TONES_DCS | TONES_DCS_INVERTED | dcs_codes[i]);
+        }
+    }
+    return CODEPLUG_CSS_NONE;
+}

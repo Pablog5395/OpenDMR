@@ -44,6 +44,7 @@
 #include "channel_details.h"
 #include "rssi_screen.h"
 #include "fm_radio.h"
+#include "freq_copy_screen.h"
 #include "gps_screen.h"
 #include "game_snake.h"
 #include "game_pacman.h"
@@ -462,6 +463,7 @@ static const ui_item_t main_menu_items[] = {
     {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
     {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_LIST, &games, NULL},
     {TEXT_SCAN_LOCKOUTS, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen, (void *)&lockouts_list},
+    {TEXT_FREQ_COPY, ICONS_SCAN, UI_ITEM_SCREEN, &freq_copy_screen, NULL},
 };
 
 const ui_list_t main_menu = {
