@@ -271,13 +271,15 @@ the `#` cycle: `#` opens the DG-ID, `#` again there opens the DTMF room, and `#`
 double `#` still opens the DTMF room directly). The screen lists the rooms the gateway sends, 20 per page:
 
 - ▲ / ▼ choose a room; past the last one (or before the first) the next (previous) page is asked.
-- OK / green / 1 connects to the selected room; on a connected room it disconnects.
+- OK / green / 1 connects to the selected room; on a connected room it drops it and asks the list again
+  (the gateway does not answer `ALL` while in a room).
 - P1 (◀) opens the search keyboard: 0-9 type letters (T9; hold a digit for that number), Green searches,
   Red deletes the last character (or leaves when nothing is typed), Red held leaves.
 - Red returns; held, home.
 
 The search asks the gateway for a name substring (the `SEARCH` command). While connected to a room the
-gateway does not answer `SEARCH`, so the radio disconnects first and then searches. It needs a gateway that
+gateway does not answer `SEARCH`, so the radio disconnects first and then searches (as it does for the
+room list). It needs a gateway that
 implements `SEARCH` (YSFGateway `20261028 git #b709e41` or later); on Pi-Star, `Wires-X Passthrough` must be
 off so the gateway does the filtering. The room list (`ALL`) works with any gateway.
 
