@@ -62,6 +62,7 @@
 #include "ysf_radio.h"
 #include "position.h"
 #include "ysf_wiresx.h"
+#include "position.h"
 #include "ui.h"
 #include "last_heard.h"
 #include "voice_play.h"
@@ -291,6 +292,26 @@ static void on_end(void)
                            (rx.dch_ok[1]) ? 20 : 0,
                            f);
     }
+    // The GPS position in the DT fields: DN's FN6/FN7 (10 bytes each) and V/D mode 1's FN3..FNft
+    // (20 bytes each). Only a frame whose FICH and DCH decoded: a guessed FN or a bad CRC would
+    // put the bytes in the wrong place.
+    if (call.active && rx.fich_ok && rx.dch_ok[0] &&
+        (((f->dt == YSF_DT_VD2) && ((f->fn == 6) || (f->fn == 7))) ||
+         ((f->dt == YSF_DT_VD1) && (f->fn >= 3)))) {
+        int32_t lat;
+        int32_t lon;
+        bool position = (f->dt == YSF_DT_VD2) ? ysf_gps_add_vd2(f->fn, f->ft, rx.dch[0], &lat, &lon)
+                                              : ysf_gps_add_vd1(f->fn, f->ft, rx.dch[0], &lat, &lon);
+
+        if (position && ((lat != 0) || (lon != 0))) { // 0,0: a station without a fix
+            call.has_location = true;
+            call.latitude_e5 = lat;
+            call.longitude_e5 = lon;
+            if (call.src[0]) {
+                last_heard_set_callsign_location(LAST_HEARD_TS_YSF, call.src, lat, lon);
+            }
+        }
+    }
     if (!call.active || !rx.dch_ok[0] || ((f->fi != YSF_FI_HC) && !taken)) {
         return;
     }
@@ -389,7 +410,7 @@ static void transmit(void)
         int32_t lat;
         int32_t lon;
 
-        if (position_own(&lat, &lon) && ((lat != 0) || (lon != 0)) && ysf_gps_encode(lat, lon, gps_dt)) {
+        if (position_own(&lat, &lon) && ysf_gps_encode(lat, lon, gps_dt)) {
             gps = true;
         }
     }

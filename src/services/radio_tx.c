@@ -400,8 +400,8 @@ static void tx_m17_stop(void)
 
 static void tx_ysf_start(void)
 {
-    // As the beacon: the option on, the beaconing on, and the channel opts in with an APRS configuration
-    ysf_radio_set_gps(extra_option(EXTRA_OPTION_YSF_GPS) && aprs_is_active() && aprs_channel_has_config());
+<<<<<<< HEAD
+    ysf_radio_set_gps(extra_option(EXTRA_OPTION_YSF_GPS) && aprs_is_active());
     rs.is_transmitting = true;
     ysf_radio_transmit(true);
     post_signal();

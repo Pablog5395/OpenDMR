@@ -386,7 +386,7 @@ static void draw_callsign_call(const char *mode, const char *src, const char *to
     status.item1_bold = true;
     bars_draw_status(&status);
 
-    header_line_draw(HEADER_LINE_Y, channel_name, NULL);
+    header_line_draw(HEADER_LINE_Y, channel_name, position);
     card_draw(CARD_Y, CARD_Y + CARD_H_SHORT, CARD_RADIUS, false, 0);
     draw_frequencies(CARD_Y + CARD_H_SHORT);
     call_font = callsign_font(callsign, FB_WIDTH - WIDGET_SAFE - 8 - IN_X);

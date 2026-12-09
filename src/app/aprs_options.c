@@ -385,7 +385,7 @@ static const ui_custom_t via = {
     .change = via_change,
 };
 
-/* YSF: our position in the DN calls, when the APRS beaconing is on too. No icon: it is an item of the APRS submenu. */
+/* GPS in YSF: our position in the DN calls, and the YSF beacon, when the APRS beaconing is on too. */
 
 static void ysf_gps_format(char *buffer, size_t size)
 {
@@ -441,7 +441,8 @@ static const ui_item_t aprs_options_items[] = {
     {TEXT_MODE, ICONS_COUNT, UI_ITEM_CUSTOM, &mode, NULL},
     {TEXT_LOCATION, ICONS_COUNT, UI_ITEM_CUSTOM, &location, NULL},
     {TEXT_APRS_SEND_VIA, ICONS_COUNT, UI_ITEM_CUSTOM, &via, NULL},
-    {TEXT_YSF_GPS, ICONS_COUNT, UI_ITEM_CUSTOM, &ysf_gps, NULL},
+<<<<<<< HEAD
+    {TEXT_YSF_GPS, ICONS_LOCATION, UI_ITEM_CUSTOM, &ysf_gps, NULL},
     {TEXT_APRS_GATEWAY, ICONS_COUNT, UI_ITEM_CUSTOM, &gateway, NULL},
     {TEXT_APRS_INTERVAL, ICONS_COUNT, UI_ITEM_CUSTOM, &interval, NULL},
     {TEXT_APRS_DECAY, ICONS_COUNT, UI_ITEM_CUSTOM, &decay, NULL},
