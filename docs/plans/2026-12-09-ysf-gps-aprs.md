@@ -58,7 +58,7 @@ Vectores reales:
 
 ### 4. Baliza YSF (1b)
 - Transmisión corta de datos con DT1/DT2 y voz de silencio (patrón de `ysf_radio_send_dtmf`).
-- `APRS_VIA_YSF` y `Both` en “Send via”: SK1+3 / auto / smart / PTT en un canal YSF; MMDVM/YSFGateway
+- `APRS_VIA_YSF` y `All` (el valor interno `APRS_VIA_BOTH`) en “Send via”: SK1+3 / auto / smart / PTT en un canal YSF; MMDVM/YSFGateway
   la sube a APRS-IS si está configurado. Independiente de la opción `YSF` de las llamadas.
 - Avisos “APRS enviando/enviado”.
 
