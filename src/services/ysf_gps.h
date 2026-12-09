@@ -47,6 +47,10 @@ bool ysf_gps_decode(const uint8_t *buf, unsigned len, int32_t *latitude_e5, int3
 // A position into a 20-byte packet (DT1 + DT2). false: outside the range the format can carry.
 bool ysf_gps_encode(int32_t latitude_e5, int32_t longitude_e5, uint8_t out[YSF_GPS_DT_LEN]);
 
+// The radio model byte (offset 4) and the checksum that covers it: 0x29 FTM-100D (the calls),
+// 0x33 FT-5D (a different APRS comment), ...
+void ysf_gps_set_model(uint8_t out[YSF_GPS_DT_LEN], uint8_t model);
+
 // One DN call: reset() at its start, add_vd2() with each frame's 10-byte DCH. true: a position
 // was completed by this frame (fn == ft); *latitude_e5 / *longitude_e5 set.
 void ysf_gps_reset(void);

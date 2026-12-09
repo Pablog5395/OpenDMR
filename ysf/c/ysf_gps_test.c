@@ -79,6 +79,13 @@ int main(void)
     check_near(lat, 4053750, 20, "own encoding lat");
     check_near(lon, -10511983, 20, "own encoding lon");
 
+    // The beacon's model byte (FT-5D) and the checksum it changes: the packet must still decode.
+    ysf_gps_set_model(encoded, 0x33);
+    check(encoded[4] == 0x33, "model byte");
+    check(ysf_gps_decode(encoded, sizeof(encoded), &lat, &lon), "decode after model");
+    check_near(lat, 4053750, 20, "model lat");
+    check_near(lon, -10511983, 20, "model lon");
+
     // Round-trip.
     for (unsigned i = 0; i < sizeof(positions) / sizeof(positions[0]); i++) {
         check(ysf_gps_encode(positions[i][0], positions[i][1], encoded), "encode round-trip");

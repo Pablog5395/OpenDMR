@@ -854,6 +854,9 @@ bool ysf_radio_send_gps_position(int32_t latitude_e5, int32_t longitude_e5)
     if (((latitude_e5 == 0) && (longitude_e5 == 0)) || !ysf_gps_encode(latitude_e5, longitude_e5, beacon_dt)) {
         return false;
     }
+    // FT-5D: a different APRS comment than the FTM-100D of the voice calls, so APRS-IS does not take a
+    // beacon sent after a call as a duplicate. (The proper fix is a timestamp in the gateway.)
+    ysf_gps_set_model(beacon_dt, 0x33);
     gps_ok = false;
     gps_pending = true;
     afrx_data();

@@ -232,6 +232,17 @@ bool ysf_gps_encode(int32_t latitude_e5, int32_t longitude_e5, uint8_t out[YSF_G
     return true;
 }
 
+void ysf_gps_set_model(uint8_t out[YSF_GPS_DT_LEN], uint8_t model)
+{
+    uint8_t sum = 0;
+
+    out[4] = model;
+    for (unsigned i = 0; i < YSF_GPS_DT_LEN - 1; i++) {
+        sum = (uint8_t)(sum + out[i]);
+    }
+    out[19] = sum;
+}
+
 /* ---- the reassembly of a call ---- */
 
 static struct {
