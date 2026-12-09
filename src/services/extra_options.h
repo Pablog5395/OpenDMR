@@ -46,6 +46,7 @@
 #define EXTRA_OPTION_STYLE_CLASSIC       (1UL << 8) // the display style (#368): classic, the controls as up to 0.11 (the
                                                     // S meter in two-colour segments); off: colour (widgets_classic())
 #define EXTRA_OPTION_STANDBY_LED         (1UL << 9) // the green LED flashes while idle (#415; off: dark)
+#define EXTRA_OPTION_YSF_GPS             (1UL << 10) // our position in YSF calls/beacons (DN; APRS must be on too)
 
 // APRS "Send via": bits 1..2 of the same block, a 2 bit value (0: AFSK, 1: DMR, 2: both)
 #define APRS_VIA_AFSK 0u
