@@ -68,6 +68,7 @@ typedef enum {
     KEYMAP_MONITOR,            // none by default: the squelch held open on an analog channel, on / off (#313)
     KEYMAP_MONITOR_HOLD,       // none by default: the same while held (keymap_held()); not a side key alone
     KEYMAP_WIRESX,             // none by default: the Wires-X host list (YSF only)
+    KEYMAP_FREQ_COPY,          // SK1 + 4: scan a band for a signal and copy its frequency and tone
     KEYMAP_ACTIONS
 } keymap_action_t;
 

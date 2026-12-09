@@ -134,6 +134,17 @@ uint8_t radio_signal(void);    // RSSI, averaged for showing (dBm = value - 177 
 int radio_signal_dbm(void);
 uint8_t radio_signal_raw(void); // the last reading (the RSSI screen)
 uint8_t radio_noise(void);      // the last noise reading (the RSSI screen)
+uint32_t radio_current_frequency(void); // the RX frequency the radio is on (10 Hz units), channel or VFO
+
+// The FD6818 / BK4819 scan blocks (the frequency copy screen): the chip's frequency sweep and its CTCSS / DCS result.
+// The caller owns the receiver state: the frequency scan moves the PLL, the CSS scan writes REG_51; stop restores it.
+void radio_frequency_scan_start(uint32_t center);
+bool radio_frequency_scan_poll(uint32_t *frequency); // true: finished, frequency in 10 Hz units
+void radio_frequency_scan_stop(void);
+void radio_css_scan_start(void);
+void radio_css_scan_stop(void);
+uint16_t radio_css_ctcss_raw(void);
+bool radio_css_dcs_word(uint32_t *word);
 // The monitor (#313): an analog channel's squelch held open, CTCSS / DCS not checked, while the radio is on this
 // channel's RX frequency and mode (the dual watch then stays on that path: it is always heard). Off (NULL) by itself
 // when another frequency or mode is asked for (radio_set_channel()), at the PTT, or when a scan starts

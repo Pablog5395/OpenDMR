@@ -1015,6 +1015,11 @@ uint8_t radio_signal_raw(void)
     return signal_raw;
 }
 
+uint32_t radio_current_frequency(void)
+{
+    return rs.channel.rx_freq;
+}
+
 uint8_t radio_scan_peak(uint16_t *samples)
 {
     taskENTER_CRITICAL();
