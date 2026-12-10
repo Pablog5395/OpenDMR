@@ -27,264 +27,471 @@
  */
 
 /*
- * OpenDMR, screen: Snake game. Classic snake on a grid; arrow keys change
- * direction, food grows the snake and speeds it up. Green (OK) or Red (BACK)
- * returns to the menu. Reimplemented from scratch for the OpenDMR UI framework
- * (no GPL code copied; the Snake concept is public domain).
+ * OpenDMR, screen: Snake game. Classic snake on a grid: arrow keys (or 2/4/6/8) turn the snake, food grows it and
+ * makes it faster. Red (BACK) returns to the menu; Green (OK) also returns during play, and starts again after a game
+ * over (as does any arrow). Drawn like Pac-Man: black playfield, the status and key bars, score and best, rounded
+ * segments, an apple and a game over card. Written for this UI from the classic rules (no code from another firmware).
  */
 
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include "util.h"
+#include "paint.h"
+#include "framebuffer.h"
 #include "widgets.h"
-#include "draw.h"
 #include "fonts.h"
-#include "list_screen.h"
 #include "sound.h"
+#include "text.h"
+#include "ui.h"
 #include "game_snake.h"
 
 #define GRID_W          20
 #define GRID_H          12
-#define BLOCK_W         (FB_WIDTH / GRID_W)   // 12 px
-#define BLOCK_H         ((FB_HEIGHT - 60) / GRID_H) // 21 px
-#define GRID_X          ((FB_WIDTH - (GRID_W * BLOCK_W)) / 2)
-#define GRID_Y          16
-#define SCORE_Y         (GRID_Y + (GRID_H * BLOCK_H) + 8)
-#define INITIAL_SPEED   220  // ms per step
+#define CELL_W          11
+#define CELL_H          16
+#define GRID_X          ((FB_WIDTH - (GRID_W * CELL_W)) / 2)
+#define GRID_Y          54
+#define HUD_Y           36
+#define INFO_Y          (GRID_Y + (GRID_H * CELL_H) + 8)
+#define INITIAL_SPEED   220 // ms per step
 #define MIN_SPEED       80
-#define SPEED_STEP      8    // ms faster per food
+#define SPEED_STEP      8   // ms faster per apple
+#define LEVEL_STEP      4   // apples per level
 
-typedef enum {
-    DIR_STOP,
+#define BOX_W           188
+#define BOX_H           112
+#define BOX_X           ((FB_WIDTH - BOX_W) / 2)
+#define BOX_Y           (GRID_Y + (((GRID_H * CELL_H) - BOX_H) / 2))
+
+enum {
+    DIR_STOP = 0,
     DIR_UP,
     DIR_DOWN,
     DIR_LEFT,
     DIR_RIGHT
-} dir_t;
+};
 
-static dir_t dir = DIR_STOP;
-static dir_t next_dir = DIR_STOP;
-static int8_t head_x = GRID_W / 2;
-static int8_t head_y = GRID_H / 2;
-static uint8_t score = 0;
-static bool game_over = false;
-static uint8_t food_x, food_y;
-static uint8_t snake_len = 3;
+static const int8_t dir_x[5] = {0, 0, 0, -1, 1};
+static const int8_t dir_y[5] = {0, -1, 1, 0, 0};
+
+static uint16_t c_bg, c_wall, c_grid, c_body_a, c_body_b, c_head, c_eye, c_pupil;
+static uint16_t c_apple, c_stem, c_leaf, c_text, c_dim, c_score, c_ready, c_card;
+
+static int8_t head_x, head_y;
 static int8_t snake_x[GRID_W * GRID_H];
 static int8_t snake_y[GRID_W * GRID_H];
-static uint32_t speed = INITIAL_SPEED;
+static uint8_t snake_len;
+static uint8_t food_x, food_y;
+static uint32_t score, best;
+static uint32_t speed;
+static uint32_t rng_state = 0x12345678u;
+static int dir, next_dir;
+static bool game_over, running;
 
-// Simple LCG for food placement (no need for rand())
-static uint32_t rng_state = 0x12345678;
-static uint32_t rng_next(void)
+static bool timer_tick(void);
+
+static void fill(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t colour)
 {
-    rng_state = (rng_state * 1103515245U) + 12345U;
-    return (rng_state >> 16) & 0x7FFF;
+    paint_fill(x, y, w, h, colour, FB_ALPHA_OPAQUE);
+}
+
+// ---- colours ----
+
+static void colours_init(void)
+{
+    c_bg = paint_rgb(0x000000);
+    c_wall = paint_rgb(0x2128BE);
+    c_grid = paint_rgb(0x161616);
+    c_body_a = paint_rgb(0x00C853);
+    c_body_b = paint_rgb(0x00A343);
+    c_head = paint_rgb(0x69F0AE);
+    c_eye = paint_rgb(0xFFFFFF);
+    c_pupil = paint_rgb(0x003300);
+    c_apple = paint_rgb(0xFF3B30);
+    c_stem = paint_rgb(0x8B5A2B);
+    c_leaf = paint_rgb(0x34C759);
+    c_text = paint_rgb(0xFFFFFF);
+    c_dim = paint_rgb(0x8E8E93);
+    c_score = paint_rgb(0xFFCC00);
+    c_ready = paint_rgb(0xFFE600);
+    c_card = paint_rgb(0x1C1C1E);
+}
+
+// ---- the game ----
+
+static uint32_t next_random(uint32_t n)
+{
+    rng_state = (rng_state * 1103515245u) + 12345u;
+    return (rng_state >> 16) % n;
 }
 
 static void place_food(void)
 {
-    bool on_snake;
-    int tries = 0;
+    for (int tries = 0; tries < 200; tries++) {
+        food_x = (uint8_t)next_random(GRID_W);
+        food_y = (uint8_t)next_random(GRID_H);
 
-    do {
-        on_snake = false;
-        food_x = (uint8_t)(rng_next() % GRID_W);
-        food_y = (uint8_t)(rng_next() % GRID_H);
+        bool on_snake = false;
         for (int i = 0; i < snake_len; i++) {
-            if (snake_x[i] == (int8_t)food_x && snake_y[i] == (int8_t)food_y) {
+            if ((snake_x[i] == (int8_t)food_x) && (snake_y[i] == (int8_t)food_y)) {
                 on_snake = true;
                 break;
             }
         }
-        tries++;
-    } while (on_snake && tries < 200);
+        if (!on_snake) {
+            return;
+        }
+    }
+}
+
+static void update_best(void)
+{
+    if (score > best) {
+        best = score;
+    }
+}
+
+static int level_now(void)
+{
+    int level = 1 + (int)((INITIAL_SPEED - speed) / (SPEED_STEP * LEVEL_STEP));
+    return (level > 5) ? 5 : level;
 }
 
 static void reset_game(void)
 {
-    dir = DIR_STOP;
-    next_dir = DIR_STOP;
+    dir = next_dir = DIR_STOP;
     head_x = GRID_W / 2;
     head_y = GRID_H / 2;
     score = 0;
     game_over = false;
+    running = false;
     snake_len = 3;
     speed = INITIAL_SPEED;
 
-    // Initial snake: horizontal, head at center
     for (int i = 0; i < snake_len; i++) {
         snake_x[i] = head_x - i;
         snake_y[i] = head_y;
     }
+
     place_food();
+    ui_timer_stop();
+}
+
+static bool die(void)
+{
+    game_over = true;
+    running = false;
+    update_best();
+    ui_timer_stop();
+    sound_play(SOUND_ERROR);
+    return true;
+}
+
+static int opposite(int direction)
+{
+    switch (direction) {
+    case DIR_UP:
+        return DIR_DOWN;
+    case DIR_DOWN:
+        return DIR_UP;
+    case DIR_LEFT:
+        return DIR_RIGHT;
+    case DIR_RIGHT:
+        return DIR_LEFT;
+    default:
+        return DIR_STOP;
+    }
+}
+
+static bool timer_tick(void)
+{
+    if (game_over) {
+        running = false;
+        return false;
+    }
+    if (next_dir == DIR_STOP) {
+        running = false; // waiting for the player to start
+        return false;
+    }
+
+    dir = next_dir;
+
+    int8_t nx = head_x + dir_x[dir];
+    int8_t ny = head_y + dir_y[dir];
+
+    if ((nx < 0) || (nx >= GRID_W) || (ny < 0) || (ny >= GRID_H)) {
+        return die();
+    }
+
+    bool grows = ((nx == (int8_t)food_x) && (ny == (int8_t)food_y));
+    int body = snake_len - (grows ? 0 : 1);
+
+    for (int i = 0; i < body; i++) {
+        if ((snake_x[i] == nx) && (snake_y[i] == ny)) {
+            return die();
+        }
+    }
+
+    int8_t tail_x = snake_x[snake_len - 1];
+    int8_t tail_y = snake_y[snake_len - 1];
+
+    for (int i = snake_len - 1; i > 0; i--) {
+        snake_x[i] = snake_x[i - 1];
+        snake_y[i] = snake_y[i - 1];
+    }
+
+    if (grows) {
+        if (snake_len < (GRID_W * GRID_H)) {
+            snake_x[snake_len] = tail_x;
+            snake_y[snake_len] = tail_y;
+            snake_len++;
+        }
+        score++;
+        if (speed > MIN_SPEED) {
+            speed = (speed >= (MIN_SPEED + SPEED_STEP)) ? (speed - SPEED_STEP) : MIN_SPEED;
+        }
+        update_best();
+        sound_play(SOUND_ACK);
+        place_food();
+    }
+
+    head_x = nx;
+    head_y = ny;
+    snake_x[0] = nx;
+    snake_y[0] = ny;
+
+    ui_timer_start(speed);
+    return true;
+}
+
+// ---- drawing ----
+
+static void draw_hud(void)
+{
+    char buffer[32];
+
+    snprintf(buffer, sizeof(buffer), "%s %lu", text(TEXT_GAME_SCORE), (unsigned long)score);
+    font_draw_text(WIDGET_MARGIN, HUD_Y, buffer, &font_roboto14, FONT_ALIGN_LEFT, c_score);
+
+    snprintf(buffer, sizeof(buffer), "%s %lu", text(TEXT_GAME_BEST), (unsigned long)best);
+    font_draw_text(FB_WIDTH - WIDGET_MARGIN, HUD_Y, buffer, &font_roboto14, FONT_ALIGN_RIGHT, c_dim);
+}
+
+static void draw_frame(void)
+{
+    const int32_t gw = GRID_W * CELL_W;
+    const int32_t gh = GRID_H * CELL_H;
+
+    paint_round_rect(GRID_X - 4, GRID_Y - 4, gw + 8, gh + 8, 10, c_wall, FB_ALPHA_OPAQUE);
+    paint_round_rect(GRID_X, GRID_Y, gw, gh, 6, c_bg, FB_ALPHA_OPAQUE);
+
+    for (int x = 1; x < GRID_W; x++) {
+        fill(GRID_X + (x * CELL_W), GRID_Y + 2, 1, gh - 4, c_grid);
+    }
+    for (int y = 1; y < GRID_H; y++) {
+        fill(GRID_X + 2, GRID_Y + (y * CELL_H), gw - 4, 1, c_grid);
+    }
+}
+
+static void draw_apple(int32_t cx, int32_t cy)
+{
+    paint_round_rect(cx - 4, cy - 3, 8, 8, 4, c_apple, FB_ALPHA_OPAQUE);
+    fill(cx, cy - 6, 1, 3, c_stem);
+    fill(cx + 1, cy - 6, 3, 2, c_leaf);
+}
+
+static void draw_food(void)
+{
+    draw_apple(GRID_X + (food_x * CELL_W) + (CELL_W / 2), GRID_Y + (food_y * CELL_H) + (CELL_H / 2));
+}
+
+static void draw_eye(int32_t x, int32_t y, int32_t dx, int32_t dy)
+{
+    fill(x, y, 2, 2, c_eye);
+    fill(x + ((dx > 0) ? 1 : 0), y + ((dy > 0) ? 1 : 0), 1, 1, c_pupil);
+}
+
+static void draw_head(int32_t x, int32_t y, int direction)
+{
+    paint_round_rect(x + 1, y + 1, CELL_W - 2, CELL_H - 2, 4, c_head, FB_ALPHA_OPAQUE);
+
+    switch (direction) {
+    case DIR_LEFT:
+        draw_eye(x + 2, y + 4, -1, 0);
+        draw_eye(x + 2, y + 10, -1, 0);
+        break;
+    case DIR_UP:
+        draw_eye(x + 2, y + 2, 0, -1);
+        draw_eye(x + 7, y + 2, 0, -1);
+        break;
+    case DIR_DOWN:
+        draw_eye(x + 2, y + 11, 0, 1);
+        draw_eye(x + 7, y + 11, 0, 1);
+        break;
+    default: // to the right, and while waiting
+        draw_eye(x + 5, y + 4, 1, 0);
+        draw_eye(x + 5, y + 10, 1, 0);
+        break;
+    }
+}
+
+static void draw_snake(void)
+{
+    for (int i = snake_len - 1; i > 0; i--) {
+        int32_t px = GRID_X + (snake_x[i] * CELL_W);
+        int32_t py = GRID_Y + (snake_y[i] * CELL_H);
+        paint_round_rect(px + 1, py + 1, CELL_W - 2, CELL_H - 2, 4, (i & 1) ? c_body_a : c_body_b,
+                         FB_ALPHA_OPAQUE);
+    }
+
+    draw_head(GRID_X + (head_x * CELL_W), GRID_Y + (head_y * CELL_H), dir);
+}
+
+static void draw_info(void)
+{
+    char buffer[24];
+
+    paint_round_rect(WIDGET_MARGIN, INFO_Y + 1, 10, 10, 3, c_head, FB_ALPHA_OPAQUE);
+    snprintf(buffer, sizeof(buffer), "%u", (unsigned)snake_len);
+    font_draw_text(WIDGET_MARGIN + 14, INFO_Y, buffer, &font_roboto12, FONT_ALIGN_LEFT, c_dim);
+
+    snprintf(buffer, sizeof(buffer), "%s %d", text(TEXT_GAME_LEVEL), level_now());
+    font_draw_text(FB_WIDTH - WIDGET_MARGIN, INFO_Y, buffer, &font_roboto12, FONT_ALIGN_RIGHT, c_dim);
+}
+
+static void draw_ready(void)
+{
+    const int32_t centre = GRID_Y + ((GRID_H * CELL_H) / 2);
+
+    paint_round_rect((FB_WIDTH / 2) - 58, centre - 17, 116, 34, 8, c_card, FB_ALPHA_OPAQUE);
+    font_draw_text(FB_WIDTH / 2, centre - 10, text(TEXT_GAME_READY), &font_roboto20, FONT_ALIGN_CENTER, c_ready);
+}
+
+static void draw_game_over(void)
+{
+    char buffer[32];
+
+    paint_round_rect(BOX_X - 2, BOX_Y - 2, BOX_W + 4, BOX_H + 4, 10, c_wall, FB_ALPHA_OPAQUE);
+    paint_round_rect(BOX_X, BOX_Y, BOX_W, BOX_H, 8, c_card, FB_ALPHA_OPAQUE);
+
+    font_draw_text(FB_WIDTH / 2, BOX_Y + 14, text(TEXT_GAME_OVER), &font_roboto20, FONT_ALIGN_CENTER, c_ready);
+
+    snprintf(buffer, sizeof(buffer), "%s %lu", text(TEXT_GAME_SCORE), (unsigned long)score);
+    font_draw_text(FB_WIDTH / 2, BOX_Y + 46, buffer, &font_roboto17, FONT_ALIGN_CENTER, c_text);
+    font_draw_text(FB_WIDTH / 2, BOX_Y + 76, text(TEXT_GAME_RESTART), &font_roboto12, FONT_ALIGN_CENTER, c_dim);
+}
+
+static void draw(void)
+{
+    bars_status_t bar = {0};
+
+    fill(0, 0, FB_WIDTH, FB_HEIGHT, c_bg);
+    bars_draw_status(&bar);
+    draw_hud();
+    draw_frame();
+    draw_snake();
+    draw_food();
+    draw_info();
+    if (!game_over && (next_dir == DIR_STOP)) {
+        draw_ready();
+    }
+    if (game_over) {
+        draw_game_over();
+    }
+    bars_draw_keys(NULL, text(TEXT_UI_BACK));
+}
+
+// ---- the screen ----
+
+static int key_dir(uint8_t key)
+{
+    switch (key) {
+    case UI_KEY_UP:
+    case UI_KEY_2:
+        return DIR_UP;
+    case UI_KEY_DOWN:
+    case UI_KEY_8:
+        return DIR_DOWN;
+    case UI_KEY_LEFT:
+    case UI_KEY_4:
+        return DIR_LEFT;
+    case UI_KEY_RIGHT:
+    case UI_KEY_6:
+        return DIR_RIGHT;
+    default:
+        return DIR_STOP;
+    }
+}
+
+static bool handle(const ui_event_t *ev)
+{
+    if (ev->type == UI_EVENT_TIMER) {
+        return timer_tick();
+    }
+    if (ev->type != UI_EVENT_KEY_PRESS) {
+        return false;
+    }
+
+    if (ev->key == UI_KEY_RED) {
+        sound_play(SOUND_KEY);
+        ui_timer_stop();
+        running = false;
+        ui_pop();
+        return true;
+    }
+
+    if (ev->key == UI_KEY_GREEN) {
+        if (game_over) {
+            reset_game();
+            return true;
+        }
+        sound_play(SOUND_KEY);
+        ui_timer_stop();
+        running = false;
+        ui_pop();
+        return true;
+    }
+
+    int direction = key_dir(ev->key);
+    if (direction == DIR_STOP) {
+        return false;
+    }
+    if (game_over) {
+        reset_game();
+    }
+    if ((dir != DIR_STOP) && (direction == opposite(dir))) {
+        return true; // no turning back
+    }
+    if (dir == DIR_STOP) { // don't start on top of the body
+        for (int i = 0; i < snake_len; i++) {
+            if ((snake_x[i] == (head_x + dir_x[direction])) && (snake_y[i] == (head_y + dir_y[direction]))) {
+                return true;
+            }
+        }
+    }
+
+    next_dir = direction;
+    if (!running) {
+        ui_timer_start(speed);
+        running = true;
+    }
+    return true;
 }
 
 static void enter(void *arg)
 {
     (void)arg;
+    colours_init();
     reset_game();
-    ui_timer_start(speed);
 }
 
-static bool handle(const ui_event_t *ev)
+static void leave(void)
 {
-    if (ev->type == UI_EVENT_KEY_PRESS) {
-        if ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_RED)) {
-            sound_play(SOUND_KEY);
-            ui_timer_stop();
-            ui_pop();
-            return true;
-        }
-        if (game_over) {
-            // Any arrow restarts
-            reset_game();
-            ui_timer_start(speed);
-            return true;
-        }
-        // Buffer direction change (applied on next tick to prevent 180-degree turns)
-        switch (ev->key) {
-            case UI_KEY_UP:
-                if (dir != DIR_DOWN) next_dir = DIR_UP;
-                break;
-            case UI_KEY_DOWN:
-                if (dir != DIR_UP) next_dir = DIR_DOWN;
-                break;
-            case UI_KEY_LEFT:
-                if (dir != DIR_RIGHT) next_dir = DIR_LEFT;
-                break;
-            case UI_KEY_RIGHT:
-                if (dir != DIR_LEFT) next_dir = DIR_RIGHT;
-                break;
-        }
-        return true;
-    }
-
-    if (ev->type == UI_EVENT_TIMER) {
-        if (game_over) {
-            return false; // stop timer, wait for key
-        }
-
-        dir = next_dir;
-
-        int8_t nx = head_x;
-        int8_t ny = head_y;
-        switch (dir) {
-            case DIR_UP:    ny--; break;
-            case DIR_DOWN:  ny++; break;
-            case DIR_LEFT:  nx--; break;
-            case DIR_RIGHT: nx++; break;
-            default: break;
-        }
-
-        // Wall collision
-        if (nx < 0 || nx >= GRID_W || ny < 0 || ny >= GRID_H) {
-            game_over = true;
-            sound_play(SOUND_ERROR);
-            return true;
-        }
-
-        // Self collision
-        for (int i = 0; i < snake_len; i++) {
-            if (snake_x[i] == nx && snake_y[i] == ny) {
-                game_over = true;
-                sound_play(SOUND_ERROR);
-                return true;
-            }
-        }
-
-        bool ate = (nx == (int8_t)food_x && ny == (int8_t)food_y);
-
-        // Shift body
-        if (ate) {
-            if (snake_len < (GRID_W * GRID_H)) {
-                snake_x[snake_len] = snake_x[snake_len - 1];
-                snake_y[snake_len] = snake_y[snake_len - 1];
-                snake_len++;
-            }
-            score++;
-            if (speed > MIN_SPEED) {
-                speed -= SPEED_STEP;
-            }
-            sound_play(SOUND_ACK);
-            place_food();
-        } else {
-            for (int i = snake_len - 1; i > 0; i--) {
-                snake_x[i] = snake_x[i - 1];
-                snake_y[i] = snake_y[i - 1];
-            }
-        }
-
-        head_x = nx;
-        head_y = ny;
-        snake_x[0] = head_x;
-        snake_y[0] = head_y;
-
-        ui_timer_start(speed);
-        return true;
-    }
-
-    return false;
-}
-
-static void draw(void)
-{
-    // Background
-    draw_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, THEME_COLOUR_BACKGROUND);
-
-    // Grid border
-    int32_t gx = GRID_X;
-    int32_t gy = GRID_Y;
-    int32_t gw = GRID_W * BLOCK_W;
-    int32_t gh = GRID_H * BLOCK_H;
-    draw_fill_rect(gx, gy, gw, gh, THEME_COLOUR_BACKGROUND);
-    // Border lines
-    draw_hline(gx, gy, gw, THEME_COLOUR_LINE);
-    draw_hline(gx, gy + gh, gw, THEME_COLOUR_LINE);
-    // Vertical borders (simplified: just left and right)
-    for (int32_t i = 0; i <= gh; i += 4) {
-        draw_fill_rect(gx, gy + i, 1, 2, THEME_COLOUR_LINE);
-        draw_fill_rect(gx + gw - 1, gy + i, 1, 2, THEME_COLOUR_LINE);
-    }
-
-    // Snake
-    for (int i = 0; i < snake_len; i++) {
-        int32_t px = gx + snake_x[i] * BLOCK_W;
-        int32_t py = gy + snake_y[i] * BLOCK_H;
-        theme_colour_t col = (i == 0) ? THEME_COLOUR_ACCENT : THEME_COLOUR_TEXT;
-        draw_fill_rect(px + 1, py + 1, BLOCK_W - 2, BLOCK_H - 2, col);
-    }
-
-    // Food
-    if (!game_over) {
-        int32_t fx = gx + food_x * BLOCK_W + BLOCK_W / 2;
-        int32_t fy = gy + food_y * BLOCK_H + BLOCK_H / 2;
-        draw_fill_circle(fx, fy, 4 * 4, THEME_COLOUR_WARNING);
-    }
-
-    // Score
-    char buf[16];
-    snprintf(buf, sizeof(buf), "Score: %u", score);
-    draw_text(gx, SCORE_Y, buf, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT);
-
-    if (game_over) {
-        const char *msg = "GAME OVER";
-        int32_t tw = font_text_width(&font_roboto20, msg);
-        draw_text((FB_WIDTH - tw) / 2, gy + gh / 2 - 10, msg, &font_roboto20, FONT_ALIGN_LEFT,
-                  THEME_COLOUR_WARNING);
-        const char *hint = "Arrow: restart";
-        tw = font_text_width(&font_roboto17, hint);
-        draw_text((FB_WIDTH - tw) / 2, gy + gh / 2 + 16, hint, &font_roboto17, FONT_ALIGN_LEFT,
-                  THEME_COLOUR_TEXT_DIM);
-    }
-
-    draw_text(WIDGET_MARGIN, FB_HEIGHT - 24, text(TEXT_UI_BACK), &font_roboto17, FONT_ALIGN_LEFT,
-              THEME_COLOUR_TEXT_LABEL);
+    running = false;
+    ui_timer_stop();
 }
 
 const ui_screen_t game_snake_screen = {
     .enter = enter,
+    .leave = leave,
     .handle = handle,
     .draw = draw,
 };

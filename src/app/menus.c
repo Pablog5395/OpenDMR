@@ -47,6 +47,8 @@
 #include "freq_copy_screen.h"
 #include "gps_screen.h"
 #include "game_snake.h"
+#include "game_pacman.h"
+#include "game_tetris.h"
 #include "satellite_screen.h"
 #include "calibration.h"
 #include "lock_screen.h"
@@ -417,6 +419,19 @@ static const ui_list_t options = {
 
 /* Main menu */
 
+// The games, under the main menu's Game item
+static const ui_item_t games_items[] = {
+    {TEXT_GAME_SNAKE, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_snake_screen, NULL},
+    {TEXT_GAME_PACMAN, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_pacman_screen, NULL},
+    {TEXT_GAME_TETRIS, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_tetris_screen, NULL},
+};
+
+static const ui_list_t games = {
+    .title = TEXT_GAME,
+    .items = games_items,
+    .count = sizeof(games_items) / sizeof(games_items[0]),
+};
+
 // * locks the keypad, # switches the PTT lock (menuDisplayMenuList.c)
 static bool main_menu_keys(const ui_event_t *ev)
 {
@@ -446,7 +461,7 @@ static const ui_item_t main_menu_items[] = {
     {TEXT_RADIO_INFO, ICONS_RADIO_INFO, UI_ITEM_SCREEN, &radio_info_screen, NULL},
     {TEXT_SATELLITE, ICONS_SATELLITE, UI_ITEM_SCREEN, &satellite_screen, NULL},
     {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
-    {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_snake_screen, NULL},
+    {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_LIST, &games, NULL},
     {TEXT_SCAN_LOCKOUTS, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen, (void *)&lockouts_list},
     {TEXT_FREQ_COPY, ICONS_SCAN, UI_ITEM_SCREEN, &freq_copy_screen, NULL},
 };
