@@ -58,11 +58,8 @@
 #include "p25_demod.h"
 #include "codeplug.h"
 #include "ysf_core.h"
-#include "ysf_gps.h"
 #include "ysf_radio.h"
-#include "position.h"
 #include "ysf_wiresx.h"
-#include "position.h"
 #include "ui.h"
 #include "last_heard.h"
 #include "voice_play.h"
@@ -70,9 +67,9 @@
 
 #define PCM_FRAMES    16  // 320 ms of decoded voice
 #define PLAY_START    1   // frames queued before the playback starts, and the time from the first: the voice segments
-#define PLAY_START_MS 20  // come 15 ms apart within a frame, 40 ms between frames (decoded as they come, ysf_core.c).
-                          // Read in halves of 32 ms it took 40 ms (simulated: ~12 ms left; 10 ms ran out every
-                          // ~0.8 s); read every 1 ms, 20 ms
+#define PLAY_START_MS 40  // come 15 ms apart within a frame, 40 ms between frames, read in halves of 32 ms (decoded as
+                          // they come, ysf_core.c); simulated: 40 ms leave ~12 ms (a frame's 5 at once and 10 ms ran
+                          // out every ~0.8 s)
 #define CALL_TIMEOUT  350 // ms without a frame: the call ended (a frame is 100 ms)
 #define VOICE_BAD     9   // V/D mode 2: a voice frame with more triplets split than this (of 27) played as silence
 #define TX_LEAD_MAX   480 // dibits of preamble at most
@@ -103,7 +100,6 @@ uint8_t ysf_frame_log[FRAME_LOG][56] OVERLAY_BSS;
 volatile uint32_t ysf_frame_log_n;
 
 static volatile uint8_t tx_dgid; // the channel's (transmitted; any received, the call's shown)
-static volatile bool tx_gps;     // our position in the DN calls (ysf_radio_set_gps())
 static ysf_call_t call;
 static TickType_t last_frame;
 static uint32_t rx_frames_logged; // CC frames of the call in the delay log (p25_radio.c)
@@ -124,9 +120,6 @@ static void call_publish(void)
     } else if (call.src[0] && (strcmp(call.src, listed.src) || strcmp(call.dst, listed.dst))) {
         // "**********": all (a group call, CQ), as transmitted here
         last_heard_add_callsign(LAST_HEARD_TS_YSF, call.src, (strspn(call.dst, "*") == 10) ? "ALL" : call.dst);
-        if (call.has_location) { // a position that came before the callsign (a late entry at FN6/FN7)
-            last_heard_set_callsign_location(LAST_HEARD_TS_YSF, call.src, call.latitude_e5, call.longitude_e5);
-        }
         memcpy(listed.src, call.src, sizeof(listed.src));
         memcpy(listed.dst, call.dst, sizeof(listed.dst));
     }
@@ -143,7 +136,6 @@ static void call_begin(void)
         call.active = true;
         rx_frames_logged = 0;
         last_frame = xTaskGetTickCount();
-        ysf_gps_reset();
         vocoderReset();
         voice_play_prepare(); // the speaker on while the voice comes
         ysf_radio_stats.calls++;
@@ -265,52 +257,12 @@ static void on_end(void)
     ysf_radio_stats.rep_err = rx.rep_err;
     ysf_radio_stats.rep_bits = rx.rep_bits;
     log_frame();
-    // The GPS position in the DT fields: DN's FN6/FN7 (10 bytes each) and V/D mode 1's FN3..FNft
-    // (20 bytes each). Only a frame whose FICH and DCH decoded: a guessed FN or a bad CRC would
-    // put the bytes in the wrong place.
-    if (call.active && rx.fich_ok && rx.dch_ok[0] &&
-        (((f->dt == YSF_DT_VD2) && ((f->fn == 6) || (f->fn == 7))) ||
-         ((f->dt == YSF_DT_VD1) && (f->fn >= 3)))) {
-        int32_t lat;
-        int32_t lon;
-        bool position = (f->dt == YSF_DT_VD2) ? ysf_gps_add_vd2(f->fn, f->ft, rx.dch[0], &lat, &lon)
-                                              : ysf_gps_add_vd1(f->fn, f->ft, rx.dch[0], &lat, &lon);
-
-        if (position && ((lat != 0) || (lon != 0))) { // 0,0: a station without a fix
-            call.latitude_e5 = lat; // before has_location: a reader never takes it with old coordinates
-            call.longitude_e5 = lon;
-            call.has_location = true;
-            if (call.src[0]) {
-                last_heard_set_callsign_location(LAST_HEARD_TS_YSF, call.src, lat, lon);
-            }
-        }
-    }
     // Wires-X Data FR frames: pass raw command data to the WIRES-X service
     if (f->dt == YSF_DT_DFR && rx.dch_ok[0]) {
         ysf_wiresx_rx_data(rx.dch[0], 20,
                            (rx.dch_ok[1]) ? rx.dch[1] : NULL,
                            (rx.dch_ok[1]) ? 20 : 0,
                            f);
-    }
-    // The GPS position in the DT fields: DN's FN6/FN7 (10 bytes each) and V/D mode 1's FN3..FNft
-    // (20 bytes each). Only a frame whose FICH and DCH decoded: a guessed FN or a bad CRC would
-    // put the bytes in the wrong place.
-    if (call.active && rx.fich_ok && rx.dch_ok[0] &&
-        (((f->dt == YSF_DT_VD2) && ((f->fn == 6) || (f->fn == 7))) ||
-         ((f->dt == YSF_DT_VD1) && (f->fn >= 3)))) {
-        int32_t lat;
-        int32_t lon;
-        bool position = (f->dt == YSF_DT_VD2) ? ysf_gps_add_vd2(f->fn, f->ft, rx.dch[0], &lat, &lon)
-                                              : ysf_gps_add_vd1(f->fn, f->ft, rx.dch[0], &lat, &lon);
-
-        if (position && ((lat != 0) || (lon != 0))) { // 0,0: a station without a fix
-            call.has_location = true;
-            call.latitude_e5 = lat;
-            call.longitude_e5 = lon;
-            if (call.src[0]) {
-                last_heard_set_callsign_location(LAST_HEARD_TS_YSF, call.src, lat, lon);
-            }
-        }
     }
     if (!call.active || !rx.dch_ok[0] || ((f->fi != YSF_FI_HC) && !taken)) {
         return;
@@ -358,12 +310,11 @@ static void on_dibit(void *ctx, int d)
 /* ---- the playback (voice_play.c) ---- */
 
 static const voice_play_cfg_t play_cfg = {
-    .frames = &pcm[0][0],
+    .frames = pcm,
     .count = PCM_FRAMES,
     .start = PLAY_START,
     .start_ms = PLAY_START_MS,
     .underruns = &ysf_radio_stats.underruns,
-    .agc = true,
 };
 
 /* ---- transmit ---- */
@@ -402,20 +353,7 @@ static void transmit(void)
     codeplug_get_radio_name(src);
     src[YSF_CALL_LEN] = 0;
     const char *dst = "**********"; // ALL (group / CQ)
-    // Our position in the DT1/DT2 fields: FT=7 when there is one, so FN7 is sent too.
-    bool gps = false;
-    uint8_t gps_dt[YSF_GPS_DT_LEN];
-
-    if (tx_gps) {
-        int32_t lat;
-        int32_t lon;
-
-        if (position_own(&lat, &lon) && ysf_gps_encode(lat, lon, gps_dt)) {
-            gps = true;
-        }
-    }
-    ysf_fich_t f = {.fi = YSF_FI_HC, .cs = 2, .cm = 0, .ft = (uint8_t)(gps ? 7 : 6), .dt = YSF_DT_VD2,
-                    .sc = (uint8_t)(tx_dgid & 0x7F)};
+    ysf_fich_t f = {.fi = YSF_FI_HC, .cs = 2, .cm = 0, .ft = 6, .dt = YSF_DT_VD2, .sc = (uint8_t)(tx_dgid & 0x7F)};
 
     uint32_t lead = (ysf_tx_lead > TX_LEAD_MAX) ? TX_LEAD_MAX : ysf_tx_lead;
     while (lead > 0) {
@@ -467,13 +405,13 @@ static void transmit(void)
         nf = 0;
         uint8_t dch[10];
         f.fn = (uint8_t)fn;
-        ysf_vd2_dch_data(fn, dst, src, YSF_RADIO_ID, gps ? gps_dt : NULL, gps ? gps_dt + 10 : NULL, dch);
+        ysf_vd2_dch(fn, dst, src, YSF_RADIO_ID, dch);
         ysf_tx_vd2(&f, dch, (const uint8_t(*)[9])tx_ambe, tx_dibits);
         tx_put_frame(tx_dibits);
         if (ysf_tx_stats[1] < 3) {
             p25_ev_log(64, (uint16_t)ysf_tx_stats[1]); // a V/D frame into the FIFO (arg: its number in the call)
         }
-        fn = (fn >= f.ft) ? 0 : fn + 1;
+        fn = (fn >= 6) ? 0 : fn + 1;
         ysf_tx_stats[1]++;
     }
     if (started) {
@@ -493,16 +431,15 @@ static void transmit(void)
 static const afrx_ops_t ops;
 static uint8_t dtmf_seq[CODEPLUG_DTMF_CODE_LENGTH];
 static uint8_t dtmf_len;
+static volatile bool dtmf_pending;
 
-// The one-shot transmission pending, if any: DTMF or GPS. One value, claimed in a critical section, so two tasks
-// asking at once cannot both pass the check and leave one of the two pending forever.
-enum { DATA_NONE, DATA_DTMF, DATA_GPS };
-static volatile uint8_t data_pending = DATA_NONE;
-
-// A YSF position beacon: one short DN transmission (no voice) with the DT1/DT2 fields. The
-// position is encoded when asked for, so it is the one the operator saw.
-static uint8_t gps_dt[YSF_GPS_DT_LEN];
-static volatile bool gps_ok;
+/* A Wires-X command, sent as a one-shot data transmission through the afrx task (like the DTMF):
+   the receiver has to be stopped before p25_phy_tx_begin(), or it returns -1 and nothing goes out. */
+#define WX_CMD_MAX 64  /* bytes of the framed command (seq + data + 0x03 + CRC) */
+static uint8_t wx_cmd[WX_CMD_MAX];
+static uint8_t wx_cmd_total;   /* bytes used in wx_cmd */
+static uint8_t wx_cmd_frames;  /* Data FR frames that carry it (ft) */
+static volatile bool wx_cmd_pending;
 
 // The gateway needs the same symbol in at least three consecutive slices (CDTMF::decodeVDMode2Slice()) and a
 // symbol-free frame between digits to release the previous one. Four 100 ms frames per digit and one silence frame
@@ -533,29 +470,19 @@ static void dtmf_put_frame(const uint8_t *dibits)
     p25_phy_tx_put(dibits, YSF_FRAME_DIBITS);
 }
 
-static void gps_data(void);
-
-// The pending transmission claimed, or false: DTMF or GPS already pending (the check and the set under one lock).
-// The receiver is checked here too: a request that raced with ysf_radio_stop() must not leave a claim behind.
-static bool data_claim(uint8_t what)
-{
-    bool claimed = false;
-
-    taskENTER_CRITICAL();
-    if ((data_pending == DATA_NONE) && afrx_running(&ops)) {
-        data_pending = what;
-        claimed = true;
-    }
-    taskEXIT_CRITICAL();
-    return claimed;
-}
+static void wx_cmd_send(void);
 
 static void dtmf_data(void)
 {
+    if (wx_cmd_pending) {
+        wx_cmd_send();
+        return;
+    }
+
     uint8_t length = dtmf_len;
 
     if (length == 0) {
-        data_pending = DATA_NONE;
+        dtmf_pending = false;
         return;
     }
     afrx_fifo_prepare(ysf_tx_dev);
@@ -632,22 +559,62 @@ static void dtmf_data(void)
 
 done:
     afrx_fifo_finish(dtmf_keyed);
-    data_pending = DATA_NONE;
+    dtmf_pending = false;
 }
 
-/* A position beacon: two DN cycles of silence with DT1/DT2 in FN6/FN7, so a receiver that joins
-   late still gets one, then the terminator. Sent through the afrx task like the DTMF room command
-   (the receiver is stopped first, the transmitter keyed when the FIFO is full). A PTT pressed while
-   it goes out cuts it short: the operator talks, the beacon stops being sent. */
-static void gps_data(void)
-{
-    static const uint8_t silence[5][9] = {{0}};
+/* ---- Wires-X command as Data FR frames ----
+   The radio sends the same layout a Yaesu transceiver does, as decoded by YSFGateway's CWiresX::process():
 
-    gps_ok = false;
-    if (afrx_ptt_held()) { // the operator's PTT came in before the beacon started: it is not sent
-        data_pending = DATA_NONE;
-        return;
+     m_command[0]      = sequence byte (ignored by the gateway)
+     m_command[1..]    = the command, starting with 5D <cmd> 5F (ALL/CONNECT/DISCONNECT/DX)
+     ...               = command payload
+     m_command[last-1] = 0x03 end marker
+     m_command[last]   = 8-bit sum of every preceding byte (CCRC::addCRC)
+
+   The first data frame is fn=1 and carries m_command[0..19] in DCH-2 (DCH-1 is the CSD3 field). The gateway
+   ignores the header and terminator for command decoding. */
+
+bool ysf_radio_running(void)
+{
+    return afrx_running(&ops);
+}
+
+bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
+{
+    if (data == NULL || len == 0 || len > 40 ||
+        wx_cmd_pending || dtmf_pending || afrx_transmitting() || !afrx_running(&ops)) {
+        return false;
     }
+
+    /* Wrap the command the way a Yaesu radio does: [seq][data..][0x03][CRC]. */
+    memset(wx_cmd, 0, sizeof(wx_cmd));
+    wx_cmd[0] = 0x00; // sequence byte
+    memcpy(wx_cmd + 1, data, len);
+    wx_cmd[len + 1] = 0x03; // end of data marker
+    uint8_t crc = 0;
+    for (uint8_t i = 0; i <= (uint8_t)(len + 1); i++) {
+        crc = (uint8_t)(crc + wx_cmd[i]);
+    }
+    wx_cmd[len + 2] = crc;
+    wx_cmd_total = (uint8_t)(len + 3);
+
+    /* Frames: fn=1 carries 20 bytes in DCH-2; each following fn another 40
+       (DCH-1 + DCH-2). A 9-byte command fits in one; the SEARCH (25) uses two. */
+    if (wx_cmd_total <= 20) {
+        wx_cmd_frames = 1;
+    } else {
+        wx_cmd_frames = (uint8_t)(1 + ((wx_cmd_total - 20 + 39) / 40));
+    }
+
+    /* Queue it: afrx_data() makes the receiver's task stop RX, send, and restart RX. */
+    wx_cmd_pending = true;
+    afrx_data();
+    return true;
+}
+
+/* Runs in the afrx task (through dtmf_data), with the receiver already stopped. */
+static void wx_cmd_send(void)
+{
     afrx_fifo_prepare(ysf_tx_dev);
     dtmf_keyed = false;
     dtmf_abort = false;
@@ -656,94 +623,13 @@ static void gps_data(void)
     codeplug_get_radio_name(src);
     src[YSF_CALL_LEN] = 0;
     const char *dst = "**********"; // ALL, as the voice calls
-    ysf_fich_t f = {.fi = YSF_FI_HC, .cs = 2, .cm = 0, .ft = 7, .dev = 0, .dt = YSF_DT_VD2,
-                    .sc = (uint8_t)(tx_dgid & 0x7F)};
-
-    uint32_t lead = (ysf_tx_lead > TX_LEAD_MAX) ? TX_LEAD_MAX : ysf_tx_lead;
-    while ((lead > 0) && !dtmf_abort) {
-        uint32_t k = (lead > YSF_FRAME_DIBITS) ? YSF_FRAME_DIBITS : lead;
-
-        if (afrx_ptt_held()) {
-            dtmf_abort = true; // the PTT cut in before the beacon was keyed
-            break;
-        }
-        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
-            vTaskDelay(pdMS_TO_TICKS(2));
-        }
-        ysf_tx_preamble(tx_dibits, (int)k);
-        p25_phy_tx_put(tx_dibits, (int)k);
-        lead -= k;
-    }
-    bool started = false;
-    if (!dtmf_abort) {
-        ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
-        dtmf_put_frame(tx_dibits);
-        started = dtmf_keyed;
-        if (!started) {
-            started = afrx_fifo_key(ysf_tx_low_power != 0);
-            if (started) {
-                dtmf_keyed = true;
-            } else {
-                dtmf_abort = true;
-            }
-        }
-    }
-
-    for (int cycle = 0; started && (cycle < 2) && !dtmf_abort; cycle++) {
-        for (int fn = 0; (fn < 8) && !dtmf_abort; fn++) {
-            uint8_t dch[10];
-
-            if (afrx_ptt_held()) { // the operator talks: stop the beacon at once
-                dtmf_abort = true;
-                break;
-            }
-            f.fn = (uint8_t)fn;
-            ysf_vd2_dch_data(fn, dst, src, YSF_RADIO_ID, (fn == 6) ? gps_dt : NULL, (fn == 7) ? gps_dt + 10 : NULL,
-                             dch);
-            ysf_tx_vd2(&f, dch, silence, tx_dibits);
-            dtmf_put_frame(tx_dibits);
-        }
-    }
-    if (started && !dtmf_abort) {
-        ysf_tx_hc_tc(&f, YSF_FI_TC, dst, src, tx_dibits);
-        dtmf_put_frame(tx_dibits);
-    }
-    afrx_fifo_finish(started);
-    gps_ok = started && !dtmf_abort;
-    data_pending = DATA_NONE;
-}
-
-// The afrx data callback: one of the one-shot transmissions.
-static void data(void)
-{
-    if (data_pending == DATA_GPS) {
-        gps_data();
-    } else if (data_pending == DATA_DTMF) {
-        dtmf_data();
-    }
-}
-
-/* ---- Wires-X command as Data FR frames ----
-   Sends the raw command bytes (e.g. {0x5D,0x23,0x5F,'0','0','0','1','4'}) as one or more
-   Data FR frames (FI=CC, DT=DATA_FR), each carrying up to 20 bytes in its data channel.
-   Preamble + header + data frame(s) + terminator are sent; the transmitter is keyed once
-   for the whole command. */
-
-bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
-{
-    if (data == NULL || len == 0 || len > 200 || afrx_transmitting()) {
-        return false;
-    }
-    afrx_fifo_prepare(ysf_tx_dev);
-
-    char src[16];
-    codeplug_get_radio_name(src);
-    src[YSF_CALL_LEN] = 0;
-    const char *dst = "**********"; // ALL, as the voice calls
     ysf_fich_t f = {.fi = YSF_FI_HC, .cs = 2, .cm = 0, .dev = 0, .dt = YSF_DT_DFR,
-                    .sc = (uint8_t)(tx_dgid & 0x7F)};
+                    .ft = 1, .sc = (uint8_t)(tx_dgid & 0x7F)};
 
-    uint32_t lead = (ysf_tx_lead > TX_LEAD_MAX) ? TX_LEAD_MAX : ysf_tx_lead;
+    /* Preamble: as long as the DTMF lead (10 frames, ~1 s). A hotspot coming
+       out of idle with DMR and YSF both enabled misses about 0.9 s at the
+       start, and the first data frames with it. */
+    uint32_t lead = (uint32_t)DTMF_LEAD_FRAMES * YSF_FRAME_DIBITS;
     while (lead > 0) {
         uint32_t k = (lead > YSF_FRAME_DIBITS) ? YSF_FRAME_DIBITS : lead;
         while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
@@ -754,52 +640,56 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
         lead -= k;
     }
 
-    f.ft = (uint8_t)((len + 19) / 20); // total data frames
-    ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
-    while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
-        vTaskDelay(pdMS_TO_TICKS(2));
-    }
-    p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
-
-    bool started = afrx_fifo_key(ysf_tx_low_power != 0);
-    if (!started) {
-        return false;
-    }
-
-    uint8_t offset = 0;
-    uint8_t fn = 0;
-    while (offset < len) {
-        uint8_t chunk[20];
-        memset(chunk, 0, sizeof(chunk));
-        uint8_t chunk_len = (len - offset > 20) ? 20 : (len - offset);
-        memcpy(chunk, data + offset, chunk_len);
-
-        f.fn = fn;
-        f.fi = YSF_FI_CC; // data frames are CC
-        ysf_tx_dfr(&f, chunk, tx_dibits);
-
-        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
-            vTaskDelay(pdMS_TO_TICKS(2));
-        }
-        p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
-
-        offset += chunk_len;
-        fn++;
-    }
-
-    // Terminator
+    /* First header: dtmf_put_frame() waits for room and keys when the FIFO is
+       full; a short command may not fill it, so key it here. */
     f.fn = 0;
-    f.fi = YSF_FI_TC;
-    f.dt = YSF_DT_DFR;
-    ysf_tx_hc_tc(&f, YSF_FI_TC, dst, src, tx_dibits);
-    while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
-        vTaskDelay(pdMS_TO_TICKS(2));
+    ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
+    dtmf_put_frame(tx_dibits);
+    bool started = dtmf_keyed;
+    if (!started) {
+        started = afrx_fifo_key(ysf_tx_low_power != 0);
+        if (!started) {
+            dtmf_abort = true;
+        } else {
+            dtmf_keyed = true;
+        }
     }
-    p25_phy_tx_put(tx_dibits, YSF_FRAME_DIBITS);
+    if (started) {
+        /* Repeat the header twice more: the hotspot may miss the first one while
+           locking sync. */
+        for (int i = 0; i < 2; i++) {
+            f.fn = 0;
+            ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
+            dtmf_put_frame(tx_dibits);
+        }
 
-    uint32_t underruns = afrx_fifo_finish(started);
-    ysf_tx_stats[3] = underruns;
-    return true;
+        /* Data FR frames: fn=1 -> DCH-2 = first 20 bytes; fn>=2 -> DCH-1 and
+           DCH-2 = 40 bytes each (the mapping YSFGateway reads). ft = last. */
+        for (uint8_t fn = 1; (fn <= wx_cmd_frames) && !dtmf_abort; fn++) {
+            const uint8_t *d1 = NULL;
+            const uint8_t *d2 = wx_cmd;
+
+            if (fn >= 2) {
+                uint8_t base = (uint8_t)(20 + (fn - 2) * 40);
+                d1 = &wx_cmd[base];
+                d2 = &wx_cmd[base + 20];
+            }
+            f.fn = fn;
+            f.ft = wx_cmd_frames;
+            ysf_tx_dfr(&f, d1, d2, tx_dibits);
+            dtmf_put_frame(tx_dibits);
+        }
+
+        /* Terminator. */
+        if (!dtmf_abort) {
+            f.fn = 0;
+            ysf_tx_hc_tc(&f, YSF_FI_TC, dst, src, tx_dibits);
+            dtmf_put_frame(tx_dibits);
+        }
+    }
+
+    afrx_fifo_finish(started);
+    wx_cmd_pending = false;
 }
 
 bool ysf_radio_send_dtmf(const uint8_t *code)
@@ -812,67 +702,27 @@ bool ysf_radio_send_dtmf(const uint8_t *code)
     while ((length < CODEPLUG_DTMF_CODE_LENGTH) && (code[length] != 0xFF)) {
         length++;
     }
-    if ((length == 0) || afrx_transmitting() || !afrx_running(&ops)) {
+    if ((length == 0) || dtmf_pending || wx_cmd_pending || afrx_transmitting() ||
+        !afrx_running(&ops)) {
         return false;
     }
     char name[9];
     codeplug_get_radio_name(name);
     if (!codeplug_name_is_callsign(name)) {
         return false; // sent from the radio name: none to send from
-    }
-    if (!data_claim(DATA_DTMF)) {
-        return false; // a DTMF or GPS transmission is already pending
     }
     for (uint8_t i = 0; i < length; i++) {
-        dtmf_seq[i] = (uint8_t)(code[i] & 0x0F); // after the claim: a second request must not change this command
+        dtmf_seq[i] = (uint8_t)(code[i] & 0x0F);
     }
     dtmf_len = length;
+    dtmf_pending = true;
     afrx_data();
     return true;
-}
-
-bool ysf_radio_send_gps_position(int32_t latitude_e5, int32_t longitude_e5)
-{
-    uint8_t encoded[YSF_GPS_DT_LEN];
-
-    if (afrx_transmitting() || !afrx_running(&ops)) {
-        return false;
-    }
-    char name[9];
-    codeplug_get_radio_name(name);
-    if (!codeplug_name_is_callsign(name)) {
-        return false; // sent from the radio name: none to send from
-    }
-    if (((latitude_e5 == 0) && (longitude_e5 == 0)) || !ysf_gps_encode(latitude_e5, longitude_e5, encoded)) {
-        return false;
-    }
-    if (!data_claim(DATA_GPS)) {
-        return false; // a DTMF or GPS transmission is already pending
-    }
-    memcpy(gps_dt, encoded, sizeof(gps_dt)); // after the claim: a second request must not change this beacon
-    gps_ok = false;
-    afrx_data();
-    return true;
-}
-
-bool ysf_radio_gps_busy(void)
-{
-    return data_pending == DATA_GPS;
-}
-
-bool ysf_radio_gps_ok(void)
-{
-    return gps_ok;
 }
 
 void ysf_radio_set_dgid(uint8_t dgid)
 {
     tx_dgid = (dgid <= CODEPLUG_YSF_DGID_MAX) ? dgid : 0;
-}
-
-void ysf_radio_set_gps(bool on)
-{
-    tx_gps = on;
 }
 
 void ysf_radio_transmit(bool on)
@@ -907,12 +757,8 @@ static void end_call(void)
     }
 }
 
-
-
-
 static const afrx_ops_t ops = {
     .bw = AFREC_BW_FLAT, // no band-pass, no de-emphasis (the RRC is ours)
-    .read_parts = true,
     .overlay = OVERLAY_AMBE,
     .play = &play_cfg,
     .rx_init = rx_init,
@@ -920,7 +766,7 @@ static const afrx_ops_t ops = {
     .poll = poll,
     .end_call = end_call,
     .transmit = transmit,
-    .data = data,
+    .data = dtmf_data,
     .stats = {
         .halves = &ysf_radio_stats.halves,
         .missed = &ysf_radio_stats.missed_halves,
@@ -931,9 +777,6 @@ static const afrx_ops_t ops = {
 void ysf_radio_start(void)
 {
     if (afrx_start(&ops)) {
-        taskENTER_CRITICAL();
-        data_pending = DATA_NONE;
-        taskEXIT_CRITICAL();
         heard = false;
     }
 }
@@ -944,10 +787,7 @@ void ysf_radio_stop(void)
         return;
     }
     afrx_stop();
-    taskENTER_CRITICAL();
-    data_pending = DATA_NONE; // asked, not sent: dropped
-    taskEXIT_CRITICAL();
-    gps_ok = false;
+    dtmf_pending = false; // asked, not sent: dropped
     call.active = false;
     call_publish();
 }
