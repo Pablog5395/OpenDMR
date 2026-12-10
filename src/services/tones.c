@@ -122,14 +122,28 @@ static uint32_t css_dcs_golay(uint32_t codeword)
     return codeword | ((word & 0x0FFE) << 11);
 }
 
-// The chip may send the word rotated a few bits; the UV-K5 firmware turns it one bit at a time until it matches.
-static bool css_dcs_match(uint32_t word, uint16_t code, bool inverted)
+// The codes above hold the octal digits as hex (0x023); the Golay word carries the code itself (023 octal),
+// as the driver's dcs_code() (trx_fd68xx.c) converts it for transmit / receive. Feeding the hex-held value
+// (0x023 = 35, not 19) made a word that matches no code on the air -- every DCS read lacked its code.
+static uint32_t css_dcs_octal(uint16_t code)
 {
-    uint32_t target = css_dcs_golay((uint32_t)code + 0x800);
+    return (uint32_t)((((code >> 8) & 0x7) << 6) | (((code >> 4) & 0x7) << 3) | (code & 0x7));
+}
+
+static uint32_t css_dcs_target(uint16_t code, bool inverted)
+{
+    uint32_t target = css_dcs_golay(css_dcs_octal(code) + 0x800);
 
     if (inverted) {
         target ^= 0x7FFFFF;
     }
+    return target;
+}
+
+// The chip may send the word rotated a few bits; the UV-K5 firmware turns it one bit at a time until it matches.
+static bool css_dcs_match(uint32_t word, uint16_t code, bool inverted)
+{
+    uint32_t target = css_dcs_target(code, inverted);
     word &= 0x7FFFFF;
     for (int i = 0; i < 23; i++) {
         if (word == target) {
@@ -166,6 +180,20 @@ uint16_t tones_from_css_ctcss(uint16_t raw)
 
 uint16_t tones_from_css_dcs(uint32_t word)
 {
+    word &= 0x7FFFFF;
+    // At the alignment the chip presents: an inverted word is also a rotated normal word of another code
+    // (the Golay code is cyclic and the complement of a word is one), so the inverted code at this alignment
+    // must be tried before the rotated normal ones, or an inverted code would always read as that other code.
+    for (int i = 0; i < DCS_COUNT; i++) {
+        if (word == css_dcs_target(dcs_codes[i], false)) {
+            return (uint16_t)(TONES_DCS | dcs_codes[i]);
+        }
+    }
+    for (int i = 0; i < DCS_COUNT; i++) {
+        if (word == css_dcs_target(dcs_codes[i], true)) {
+            return (uint16_t)(TONES_DCS | TONES_DCS_INVERTED | dcs_codes[i]);
+        }
+    }
     for (int i = 0; i < DCS_COUNT; i++) {
         if (css_dcs_match(word, dcs_codes[i], false)) {
             return (uint16_t)(TONES_DCS | dcs_codes[i]);
