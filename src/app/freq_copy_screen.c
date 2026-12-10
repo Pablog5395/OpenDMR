@@ -115,6 +115,7 @@ static uint32_t tone_regs_ready;
 static uint32_t tone_last;
 static int tone_hits;
 static uint16_t found_tone = CODEPLUG_CSS_NONE;
+static uint16_t reverse_tone = CODEPLUG_CSS_NONE; // the same signal read as the other DCS code (D155I for D731N)
 static bool no_signal;
 static bool saved;
 static bool initialized;
@@ -380,6 +381,7 @@ static void finish_found(uint16_t tone)
     restore_context();
     ui_timer_stop();
     found_tone = tone;
+    reverse_tone = tones_dcs_reverse(tone);
     // The chip's frequency scan is a few hundred Hz off (463.1248 for a signal on 463.1250). Close to the 12.5 kHz
     // raster, the channel frequency is snapped to it: the operator programmed a channel, not that measurement error.
     // A frequency farther off the raster is kept as the chip read it.
@@ -612,6 +614,7 @@ static void draw(void)
     char tone_text[24];
     char hint[48];
     const char *label;
+    int rows;
 
     bar.state = radio_is_receiving() ? BARS_RECEIVING : BARS_IDLE;
     bar.scanning = is_scanning_state();
@@ -625,7 +628,7 @@ static void draw(void)
     if (state == FC_FOUND) {
         tones_format(found_tone, tone_text, sizeof(tone_text));
         if (tone_text[0] == '\0') {
-            snprintf(tone_text, sizeof(tone_text), "%s", text(TEXT_NONE));
+            snprintf(tone_text, sizeof(tone_text), "%s", text(TEXT_FREQ_COPY_NONE));
         }
     } else {
         snprintf(tone_text, sizeof(tone_text), "--");
@@ -636,39 +639,55 @@ static void draw(void)
     } else if (state == FC_CONFIRM) {
         label = text(TEXT_FREQ_COPY_FOUND);
     } else if (state == FC_TONE) {
-        label = text(TEXT_TONE_SCAN);
+        label = text(TEXT_FREQ_COPY_TONE_SCAN);
     } else if (state == FC_FOUND) {
         label = saved ? text(TEXT_FREQ_COPY_SAVED) : text(TEXT_FREQ_COPY_FOUND);
     } else {
-        label = no_signal ? text(TEXT_FREQ_COPY_NOSIGNAL) : text(TEXT_NONE);
+        label = no_signal ? text(TEXT_FREQ_COPY_NOSIGNAL) : text(TEXT_FREQ_COPY_NONE);
     }
 
+    rows = 0;
     row.icon = ICONS_SIGNAL;
     row.name = text(TEXT_FREQ_COPY_FREQ);
     row.value = freq_text;
-    list_view_draw_row(0, &row);
+    list_view_draw_row(rows++, &row);
 
     memset(&row, 0, sizeof(row));
     row.icon = ICONS_TONE;
     row.name = text(TEXT_FREQ_COPY_RX_TONE);
     row.value = tone_text;
-    list_view_draw_row(1, &row);
+    list_view_draw_row(rows++, &row);
+
+    // The same signal read as the other code (D731N for D155I): shown below, read only. Every inverted DCS code is
+    // also a normal one rotated, so the two are the same on the air; this never changes what is saved.
+    if ((state == FC_FOUND) && (reverse_tone != CODEPLUG_CSS_NONE)) {
+        char reverse_text[24];
+
+        tones_format(reverse_tone, reverse_text, sizeof(reverse_text));
+        memset(&row, 0, sizeof(row));
+        row.icon = ICONS_TONE;
+        row.name = text(TEXT_FREQ_COPY_REVERSE);
+        row.value = reverse_text;
+        row.dimmed = true;
+        list_view_draw_row(rows++, &row);
+    }
 
     memset(&row, 0, sizeof(row));
     row.name = text(TEXT_FREQ_COPY_STATUS);
     row.value = label;
-    list_view_draw_row(2, &row);
+    list_view_draw_row(rows++, &row);
 
     if (state == FC_FOUND) {
         snprintf(hint, sizeof(hint), "* %s   # %s", text(TEXT_FREQ_COPY_AGAIN), text(TEXT_FREQ_COPY_BAND));
-        draw_text(WIDGET_MARGIN, LIST_VIEW_TOP + (3 * LIST_VIEW_ROW_HEIGHT) + 4, hint, &font_roboto17, FONT_ALIGN_LEFT,
-                  THEME_COLOUR_TEXT_LABEL);
+        draw_text(WIDGET_MARGIN, LIST_VIEW_TOP + (rows * LIST_VIEW_ROW_HEIGHT) + 4, hint, &font_roboto17,
+                  FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
     }
 
     if (is_scanning_state()) {
-        bars_draw_keys(text(TEXT_FREQ_COPY_STOP), text(TEXT_UI_BACK));
+        bars_draw_keys(text(TEXT_FREQ_COPY_STOP), text(TEXT_FREQ_COPY_BACK));
     } else {
-        bars_draw_keys(text((state == FC_FOUND) ? TEXT_UI_SAVE : TEXT_UI_START), text(TEXT_UI_BACK));
+        bars_draw_keys(text((state == FC_FOUND) ? TEXT_FREQ_COPY_SAVE : TEXT_FREQ_COPY_START),
+                       text(TEXT_FREQ_COPY_BACK));
     }
 }
 

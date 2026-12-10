@@ -53,5 +53,8 @@ uint16_t tones_from_css_dcs(uint32_t word);
 // With the polarity the chip reports (REG_0C bit 15: the inverted CDCSS): only that side's rotations are tried, so an
 // inverted code is never read as the normal code whose rotated word it also is.
 uint16_t tones_from_css_dcs_polarity(uint32_t word, bool inverted);
+// The other code that sounds the same on the air (an inverted DCS word is also a rotated normal word of another code):
+// D155I for D731N, D731N for D155I. CODEPLUG_CSS_NONE for a tone that is not DCS.
+uint16_t tones_dcs_reverse(uint16_t tone);
 
 #endif

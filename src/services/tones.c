@@ -220,3 +220,17 @@ uint16_t tones_from_css_dcs(uint32_t word)
     }
     return CODEPLUG_CSS_NONE;
 }
+
+// The other code of the same signal: every inverted DCS word is also a rotated normal word of another code (the Golay
+// code is cyclic and the all-ones word is a codeword), so D155I and D731N are the same 23 bit stream on the air. This
+// is the partner, for the screen to show below: the normal one for an inverted code and the inverted one otherwise.
+uint16_t tones_dcs_reverse(uint16_t tone)
+{
+    if (!(tone & TONES_DCS)) {
+        return CODEPLUG_CSS_NONE;
+    }
+    bool inverted = (tone & TONES_DCS_INVERTED) != 0;
+    uint32_t word = css_dcs_target((uint16_t)(tone & TONES_DCS_CODE), inverted);
+
+    return tones_from_css_dcs_polarity(word, !inverted);
+}
