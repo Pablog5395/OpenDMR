@@ -435,10 +435,10 @@ static volatile bool dtmf_pending;
 
 /* A Wires-X command, sent as a one-shot data transmission through the afrx task (like the DTMF):
    the receiver has to be stopped before p25_phy_tx_begin(), or it returns -1 and nothing goes out. */
-#define WX_CMD_MAX 64  /* bytes del comando ya enmarcado (seq + datos + 0x03 + crc) */
+#define WX_CMD_MAX 64  /* bytes of the framed command (seq + data + 0x03 + CRC) */
 static uint8_t wx_cmd[WX_CMD_MAX];
-static uint8_t wx_cmd_total;   /* bytes usados en wx_cmd */
-static uint8_t wx_cmd_frames;  /* tramas de datos FR que lo llevan (ft) */
+static uint8_t wx_cmd_total;   /* bytes used in wx_cmd */
+static uint8_t wx_cmd_frames;  /* Data FR frames that carry it (ft) */
 static volatile bool wx_cmd_pending;
 
 // The gateway needs the same symbol in at least three consecutive slices (CDTMF::decodeVDMode2Slice()) and a
@@ -586,7 +586,7 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
         return false;
     }
 
-    /* Wrap the command the way a Yaesu radio does: [seq][datos..][0x03][crc]. */
+    /* Wrap the command the way a Yaesu radio does: [seq][data..][0x03][CRC]. */
     memset(wx_cmd, 0, sizeof(wx_cmd));
     wx_cmd[0] = 0x00; // sequence byte
     memcpy(wx_cmd + 1, data, len);
@@ -598,8 +598,8 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
     wx_cmd[len + 2] = crc;
     wx_cmd_total = (uint8_t)(len + 3);
 
-    /* Tramas: fn=1 lleva 20 bytes en DCH-2; cada fn siguiente otros 40
-       (DCH-1 + DCH-2). Un comando de 9 bytes entra en una; el SEARCH (25) usa dos. */
+    /* Frames: fn=1 carries 20 bytes in DCH-2; each following fn another 40
+       (DCH-1 + DCH-2). A 9-byte command fits in one; the SEARCH (25) uses two. */
     if (wx_cmd_total <= 20) {
         wx_cmd_frames = 1;
     } else {
@@ -626,8 +626,10 @@ static void wx_cmd_send(void)
     ysf_fich_t f = {.fi = YSF_FI_HC, .cs = 2, .cm = 0, .dev = 0, .dt = YSF_DT_DFR,
                     .ft = 1, .sc = (uint8_t)(tx_dgid & 0x7F)};
 
-    /* Preamble: partial frames, as the voice transmitter. */
-    uint32_t lead = TX_LEAD_MAX;   /* 480 dibits ~ 100 ms, like a real Yaesu radio */
+    /* Preamble: as long as the DTMF lead (10 frames, ~1 s). A hotspot coming
+       out of idle with DMR and YSF both enabled misses about 0.9 s at the
+       start, and the first data frames with it. */
+    uint32_t lead = (uint32_t)DTMF_LEAD_FRAMES * YSF_FRAME_DIBITS;
     while (lead > 0) {
         uint32_t k = (lead > YSF_FRAME_DIBITS) ? YSF_FRAME_DIBITS : lead;
         while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {

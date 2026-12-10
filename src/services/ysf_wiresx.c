@@ -10,9 +10,12 @@
  *
  * Replies come back as Data FR frames. The ALL reply can span several frames
  * (each carries up to 40 bytes: 20 in DCH-1 + 20 in DCH-2), so the receive task
- * reassembles it here. It parses into its own buffer and publishes the result
- * in a short critical section; the UI only asks for requests and reads through
- * ysf_wiresx_snapshot().
+ * parses it byte by byte as the frames arrive (no whole-reply buffer) and
+ * publishes the result at the terminator in a short critical section; the UI
+ * only asks for requests and reads through ysf_wiresx_snapshot(). Entries go
+ * into the list slots as they complete, but list_count stays 0 until the
+ * terminator validates the reply (header, type, length and additive CRC), so
+ * a damaged reply never shows a half-parsed list.
  */
 
 #include "FreeRTOS.h"
@@ -24,7 +27,10 @@
 #include "systime.h"
 #include <string.h>
 
-#define WX_TIMEOUT_MS 15000U
+/* A timeout is 6 s without a byte, not 6 s since the request: the ALL list is
+   ~1030 bytes (4 blocks, ~3 s on the air after the gateway's pause), so a fixed
+   window from the start would cut a long reply short. */
+#define WX_TIMEOUT_MS 6000U
 
 #define WX_CMD_ALL     0x66U
 #define WX_CMD_CONNECT 0x23U
@@ -36,21 +42,36 @@
    The receive task is the only writer of the list and room fields. */
 static struct {
     wx_view_t view;
-    uint32_t started_ms;
-    bool rx_all;      /* a reply is expected */
-    bool reset_rx;    /* the receive task must drop its reassembly buffer */
+    uint32_t rx_ms;       /* the last frame of the reply (activity timeout) */
+    bool rx_all;          /* a reply is expected */
+    bool reset_rx;        /* the receive task must drop its reassembly state */
 } shared;
 
-/* Reassembly and parse buffers: the receive task only. */
+/* Incremental parse state: the receive task only. Bytes are fed in stream
+   order; the additive CRC is tracked on the fly (the gateway's CCRC::addCRC:
+   the byte after the last 0x03 is the sum of everything up to and including
+   that 0x03). */
 typedef struct {
-    uint8_t buf[1100];
-    uint16_t len;
+    uint16_t pos;         /* bytes fed so far (the next byte's stream position) */
+    uint8_t crc;          /* running sum of the bytes fed */
+    uint8_t type;         /* data[2] (WX_RESP_ALL / WX_RESP_CONN) */
+    uint8_t cur[50];      /* the list entry being assembled */
+    uint16_t total;       /* ALL/SEARCH: the total from data[25..27] */
+    uint8_t status;       /* CONNECT reply: data[35] */
     uint8_t bt;
     uint8_t cur_bn;
+    uint8_t entry_count;  /* valid entries written to the list slots */
+    bool header;          /* the reply's header was seen (do not start mid-reply) */
+    bool hdr_ok;          /* 5D .. 5F 26 seen at data[1..4] */
+    bool digits_ok;       /* data[25..27] are digits */
+    bool cr_ok;           /* data[28] is 0x0D */
+    bool damaged;         /* a gap in the stream (a frame lost) */
+    bool prev03;          /* the previous byte was the 0x03 end marker */
+    bool cand_seen;       /* a byte followed the last 0x03 */
+    bool cand_ok;         /* that byte is the additive CRC of everything before it */
 } wx_rx_t;
 
 static wx_rx_t rx;
-static wx_view_t rx_view;
 
 static void lock(void)
 {
@@ -134,123 +155,168 @@ static uint8_t wx_build_disconnect(uint8_t *out, void *arg)
     return 3;
 }
 
-/* ---- parse a complete reply (reassembled from several frames) ---- */
+/* ---- incremental parse of a reply, byte by byte as the frames arrive ---- */
 
-/* ALL / SEARCH reply: data[1..4] = 5D 46 5F 26. YSFGateway sendAllReply():
-   data[5]='2', data[6]='1', data[7..11] = node id, data[12..21] = node,
-   data[22..24] = page size ("020"), data[25..27] = total, data[28] = 0x0D,
-   entries from 29 in 50-byte blocks. */
-static bool wx_parse_all_reply(wx_view_t *out, const uint8_t *data, uint16_t len)
+static void wx_rx_reset(void)
 {
-    if (len < 29) {
-        return false;
-    }
-    if (data[1] != 0x5D || data[2] != WX_RESP_ALL || data[3] != 0x5F || data[4] != 0x26) {
-        return false;
-    }
-    if ((data[28] != 0x0D) || (data[25] < '0') || (data[25] > '9') || (data[26] < '0') ||
-        (data[26] > '9') || (data[27] < '0') || (data[27] > '9')) {
-        return false;
-    }
+    memset(&rx, 0, sizeof(rx));
+    rx.hdr_ok = true;
+    rx.digits_ok = true;
+    rx.cr_ok = true;
+}
 
-    out->list_total = (uint16_t)((data[25] - '0') * 100 + (data[26] - '0') * 10 + (data[27] - '0'));
-    out->list_count = 0;
+/* One byte of the reassembled reply. data[0] is the sequence byte, then the
+   5D xx 5F 26 header. ALL / SEARCH (YSFGateway sendAllReply() /
+   sendSearchReply()): data[22..24] = page size, data[25..27] = total,
+   data[28] = 0x0D, entries from 29 in 50-byte blocks ('5' = ALL, '1' =
+   SEARCH; padding is spaces). CONNECT (sendConnectReply() /
+   sendDisconnectReply()): data[35] = status ('0'/'1' refused, '2'
+   disconnected, '3' connected), room id at [36..40], name at [41..56].
+   Every reply carries the gateway's additive CRC (CCRC::addCRC): the byte
+   after the last 0x03 is the sum of everything up to and including that 0x03.
+   Called with the lock held: a completed entry goes straight into its list
+   slot, but list_count is only published at the terminator. */
+static void wx_rx_byte(uint8_t b)
+{
+    uint16_t pos = rx.pos;
 
-    int offset = 29;
-    for (int i = 0; (i < WX_LIST_PER_PAGE) && ((offset + 50) <= (int)len); i++, offset += 50) {
-        /* Entry starts with '5' (ALL) or '1' (SEARCH); padding is spaces. */
-        if ((data[offset] != '5') && (data[offset] != '1')) {
+    if (rx.prev03) {
+        rx.cand_seen = true;
+        rx.cand_ok = (b == rx.crc); /* rx.crc is the sum up to and including the 0x03 */
+    }
+    rx.crc = (uint8_t)(rx.crc + b);
+    rx.prev03 = (b == 0x03);
+
+    switch (pos) {
+        case 1:
+            rx.hdr_ok = (b == 0x5D);
             break;
-        }
-        wx_host_t *h = &out->list[out->list_count];
-
-        memcpy(h->id, &data[offset + 1], WX_ROOM_ID_LEN);
-        h->id[WX_ROOM_ID_LEN] = '\0';
-        memcpy(h->name, &data[offset + 6], WX_ROOM_NAME_LEN);
-        h->name[WX_ROOM_NAME_LEN] = '\0';
-        memcpy(h->activity, &data[offset + 22], 3);
-        h->activity[3] = '\0';
-        out->list_count++;
+        case 2:
+            rx.type = b;
+            break;
+        case 3:
+            if (b != 0x5F) {
+                rx.hdr_ok = false;
+            }
+            break;
+        case 4:
+            if (b != 0x26) {
+                rx.hdr_ok = false;
+            }
+            break;
+        case 25:
+        case 26:
+        case 27:
+            if ((b < '0') || (b > '9')) {
+                rx.digits_ok = false;
+            } else {
+                rx.total = (uint16_t)(rx.total * 10 + (b - '0'));
+            }
+            break;
+        case 28:
+            rx.cr_ok = (b == 0x0D);
+            break;
+        case 35:
+            rx.status = b;
+            break;
+        default:
+            break;
     }
-    return true;
+    if ((rx.type == WX_RESP_CONN) && (pos >= 36) && (pos <= 40)) {
+        shared.view.room_id[pos - 36] = b;
+    } else if ((rx.type == WX_RESP_CONN) && (pos >= 41) && (pos <= 56)) {
+        shared.view.room_name[pos - 41] = (char)b;
+        if (pos == 56) {
+            shared.view.room_name[WX_ROOM_NAME_LEN] = '\0';
+        }
+    }
+    if ((rx.type == WX_RESP_ALL) && (pos >= 29)) {
+        uint8_t off = (uint8_t)((pos - 29) % 50);
+
+        rx.cur[off] = b;
+        if (off == 49) {
+            /* Entry starts with '5' (ALL) or '1' (SEARCH); padding is spaces. */
+            if (((rx.cur[0] == '5') || (rx.cur[0] == '1')) && (rx.entry_count < WX_LIST_PER_PAGE)) {
+                wx_host_t *h = &shared.view.list[rx.entry_count++];
+
+                memcpy(h->id, &rx.cur[1], WX_ROOM_ID_LEN);
+                h->id[WX_ROOM_ID_LEN] = '\0';
+                memcpy(h->name, &rx.cur[6], WX_ROOM_NAME_LEN);
+                h->name[WX_ROOM_NAME_LEN] = '\0';
+                memcpy(h->activity, &rx.cur[22], 3);
+                h->activity[3] = '\0';
+            }
+        }
+    }
+    rx.pos++;
 }
 
-/* CONNECT / DISCONNECT reply: data[1..4] = 5D 41 5F 26, data[35] = status
-   ('0' failed/offline, '2' disconnected, '3' connected), room id at data[36..40],
-   room name at data[41..56]. */
-static bool wx_parse_conn_reply(wx_view_t *out, const uint8_t *data, uint16_t len)
+/* Feed one chunk of the reassembled stream (its bytes are at stream offsets
+   base..base+len-1). A repeated frame overlaps what was fed: skip its head.
+   A gap (a frame lost on the air) marks the reply damaged. */
+static void wx_rx_feed(const uint8_t *data, int len, uint16_t base)
 {
-    if ((len < 36) || (data[2] != WX_RESP_CONN)) {
-        return false;
-    }
-    if (data[35] == '3') {
-        if (len >= 41) {
-            memcpy(out->room_id, &data[36], WX_ROOM_ID_LEN);
-        }
-        if (len >= 57) {
-            memcpy(out->room_name, &data[41], WX_ROOM_NAME_LEN);
-            out->room_name[WX_ROOM_NAME_LEN] = '\0';
-        }
-        out->state = WX_LINKED;
-    } else if (data[35] == '2') {
-        out->state = WX_IDLE;
-    } else {
-        out->state = WX_REFUSED;
-    }
-    return true;
-}
+    int start = 0;
 
-static void wx_publish_list(const wx_view_t *v)
-{
     lock();
-    shared.view.list_total = v->list_total;
-    shared.view.list_count = v->list_count;
-    memcpy(shared.view.list, v->list, sizeof(shared.view.list));
-    shared.view.state = WX_LIST;
-    shared.rx_all = false;
+    if (base > rx.pos) {
+        rx.damaged = true;
+        rx.pos = base;
+    } else if (base < rx.pos) {
+        start = (int)(rx.pos - base);
+    }
+    for (int i = start; i < len; i++) {
+        wx_rx_byte(data[i]);
+    }
     unlock();
 }
 
-static void wx_publish_conn(const wx_view_t *v)
-{
-    lock();
-    if (v->state == WX_LINKED) {
-        memcpy(shared.view.room_id, v->room_id, sizeof(shared.view.room_id));
-        memcpy(shared.view.room_name, v->room_name, sizeof(shared.view.room_name));
-    }
-    shared.view.state = v->state;
-    shared.rx_all = false;
-    unlock();
-}
-
-static void wx_publish_timeout(void)
-{
-    lock();
-    shared.view.state = WX_TIMEOUT;
-    shared.rx_all = false;
-    unlock();
-}
-
+/* The terminator arrived: validate what was fed (5D xx 5F 26 header, type
+   matching the request in flight, length and additive CRC) and publish. A
+   reply of another type, or a damaged one, is not ours: it is dropped and
+   the inactivity timeout ends the wait. */
 static void wx_rx_complete(void)
 {
+    bool matched = false;
     bool ok = false;
-    bool is_list = false;
+    wx_state_t want;
 
-    if ((rx.len >= 40) && (rx.buf[2] == WX_RESP_ALL)) {
-        ok = wx_parse_all_reply(&rx_view, rx.buf, rx.len);
-        is_list = true;
-    } else if ((rx.len >= 36) && (rx.buf[2] == WX_RESP_CONN)) {
-        ok = wx_parse_conn_reply(&rx_view, rx.buf, rx.len);
+    lock();
+    want = shared.view.state;
+    if (rx.hdr_ok && !rx.damaged && rx.cand_seen && rx.cand_ok) {
+        if ((want == WX_LIST) && (rx.type == WX_RESP_ALL)) {
+            matched = true;
+            ok = (rx.pos >= 29) && rx.digits_ok && rx.cr_ok;
+            if (ok) {
+                shared.view.list_total = rx.total;
+                shared.view.list_count = rx.entry_count;
+            }
+        } else if (((want == WX_CONNECTING) || (want == WX_DISCONNECTING)) &&
+                   (rx.type == WX_RESP_CONN)) {
+            matched = true;
+            ok = ((rx.status >= '0') && (rx.status <= '3')) && (rx.pos >= 36) &&
+                 ((rx.status != '3') || (rx.pos >= 57));
+            if (ok) {
+                if (rx.status == '3') {
+                    shared.view.state = WX_LINKED; /* the connect reply sets its own state */
+                } else if (rx.status == '2') {
+                    shared.view.state = WX_IDLE;
+                } else {
+                    shared.view.state = WX_REFUSED;
+                }
+            }
+        }
     }
-
-    if (!ok) {
-        wx_publish_timeout();
-    } else if (is_list) {
-        wx_publish_list(&rx_view);
-    } else {
-        wx_publish_conn(&rx_view);
+    if (matched) {
+        shared.rx_all = false;
+        if (!ok) {
+            shared.view.state = WX_TIMEOUT; /* shorter than its type needs */
+            shared.view.list_count = 0;
+            shared.view.list_total = 0;
+        }
     }
-    rx.len = 0;
+    unlock();
+    wx_rx_reset();
 }
 
 /* ---- public API ---- */
@@ -262,7 +328,6 @@ void ysf_wiresx_init(void)
     shared.view.state = WX_IDLE;
     unlock();
     memset(&rx, 0, sizeof(rx));
-    memset(&rx_view, 0, sizeof(rx_view));
 }
 
 bool ysf_wiresx_active(void)
@@ -296,16 +361,17 @@ void ysf_wiresx_snapshot(wx_snapshot_t *out)
     unlock();
 }
 
-/* A new request may be sent: not while connecting or disconnecting, and a list
-   reply still arriving is not repeated before two seconds. */
+/* A new request may be sent: not while connecting or disconnecting, and not
+   while a reply is arriving (a byte in the last three seconds). A reply that
+   stalled for longer is fair to re-ask. */
 static bool can_request(void)
 {
     bool ok;
+    uint32_t now = systime_get_ms();
 
     lock();
     ok = !((shared.view.state == WX_CONNECTING) || (shared.view.state == WX_DISCONNECTING) ||
-           ((shared.view.state == WX_LIST) && shared.rx_all &&
-            ((systime_get_ms() - shared.started_ms) < 2000U)));
+           (shared.rx_all && ((now - shared.rx_ms) < 3000U)));
     unlock();
     return ok;
 }
@@ -316,7 +382,7 @@ static bool busy(void)
 
     lock();
     busy_now = (shared.view.state == WX_CONNECTING) || (shared.view.state == WX_DISCONNECTING) ||
-               ((shared.view.state == WX_LIST) && shared.rx_all);
+               shared.rx_all;
     unlock();
     return busy_now;
 }
@@ -333,7 +399,7 @@ static void request_start(wx_state_t state, int page, bool clear_list)
         shared.view.list_total = 0;
         shared.view.list_count = 0;
     }
-    shared.started_ms = systime_get_ms();
+    shared.rx_ms = systime_get_ms();
     shared.rx_all = true;
     shared.reset_rx = true;
     unlock();
@@ -460,12 +526,9 @@ bool ysf_wiresx_disconnect(void)
 void ysf_wiresx_tick(uint32_t now_ms)
 {
     lock();
-    if ((shared.view.state == WX_CONNECTING) || (shared.view.state == WX_DISCONNECTING) ||
-        ((shared.view.state == WX_LIST) && shared.rx_all)) {
-        if ((now_ms - shared.started_ms) >= WX_TIMEOUT_MS) {
-            shared.view.state = WX_TIMEOUT;
-            shared.rx_all = false;
-        }
+    if (shared.rx_all && ((now_ms - shared.rx_ms) >= WX_TIMEOUT_MS)) {
+        shared.view.state = WX_TIMEOUT;
+        shared.rx_all = false;
     }
     unlock();
 }
@@ -483,12 +546,13 @@ bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int 
     reset = shared.reset_rx;
     shared.reset_rx = false;
     expecting = shared.rx_all;
+    if (expecting) {
+        shared.rx_ms = systime_get_ms(); /* any frame of the reply: the timeout moves */
+    }
     unlock();
 
     if (reset) {
-        rx.len = 0;
-        rx.bt = 0;
-        rx.cur_bn = 0;
+        wx_rx_reset();
     }
     if (!expecting) {
         return false;
@@ -496,10 +560,16 @@ bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int 
 
     /* Header: a new reply starts. */
     if (fich->fi == YSF_FI_HC) {
-        rx.len = 0;
+        wx_rx_reset();
         rx.bt = fich->bt;
-        rx.cur_bn = 0;
+        rx.header = true;
         return true;
+    }
+
+    /* A data frame with no header seen: the tail of an earlier reply, or the
+       middle of one we joined late. It is not ours. */
+    if (!rx.header) {
+        return false;
     }
 
     /* Terminator: the reply is complete. */
@@ -543,35 +613,19 @@ bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int 
             return true;
         }
         if (bn == 0) {
-            if ((base + 20) <= (uint16_t)sizeof(rx.buf)) {
-                memcpy(rx.buf + base, dch2, 20);
-                if ((base + 20) > rx.len) {
-                    rx.len = (uint16_t)(base + 20);
-                }
-            }
+            wx_rx_feed(dch2, 20, base);
         } else {
             /* Later blocks: DCH-2 starts with a 0x00 pad, then 19 data bytes. */
-            if ((base + 19) <= (uint16_t)sizeof(rx.buf)) {
-                memcpy(rx.buf + base, dch2 + 1, 19);
-                if ((base + 19) > rx.len) {
-                    rx.len = (uint16_t)(base + 19);
-                }
-            }
+            wx_rx_feed(dch2 + 1, 19, base);
         }
     } else {
         uint16_t p = (uint16_t)(base + ((bn == 0) ? 20 : 19) + (uint16_t)(fn - 2) * 40);
 
-        if (dch1 && (len1 >= 20) && ((p + 20) <= (uint16_t)sizeof(rx.buf))) {
-            memcpy(rx.buf + p, dch1, 20);
-            if ((p + 20) > rx.len) {
-                rx.len = (uint16_t)(p + 20);
-            }
+        if (dch1 && (len1 >= 20)) {
+            wx_rx_feed(dch1, 20, p);
         }
-        if (dch2 && (len2 >= 20) && ((p + 40) <= (uint16_t)sizeof(rx.buf))) {
-            memcpy(rx.buf + p + 20, dch2, 20);
-            if ((p + 40) > rx.len) {
-                rx.len = (uint16_t)(p + 40);
-            }
+        if (dch2 && (len2 >= 20)) {
+            wx_rx_feed(dch2, 20, (uint16_t)(p + 20));
         }
     }
 
