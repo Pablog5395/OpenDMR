@@ -46,6 +46,7 @@ typedef struct {
     uint8_t  list_page;
     uint16_t list_total;
     uint8_t  list_count;
+    bool     reply_pending; /* a reply to the last request is expected */
     wx_host_t list[WX_LIST_PER_PAGE];
 } wx_snapshot_t;
 
@@ -55,12 +56,20 @@ void ysf_wiresx_init(void);
 bool ysf_wiresx_active(void);
 wx_state_t ysf_wiresx_state(void);
 
-/* Ask for the host list (ALL command, page 0). */
+/* Ask for the host list (ALL command, page 0). Refused while linked to a
+   room: the gateway does not answer ALL then; disconnect first. */
 bool ysf_wiresx_list_request(void);
 
 /* Search the rooms by name substring IN THE GATEWAY (SEARCH command): the
-   gateway filters and returns only the matches, 20 per page. page: 0, 1 .. */
+   gateway filters and returns only the matches, 20 per page. page: 0, 1 ..
+   Refused while linked to a room, as the list. */
 bool ysf_wiresx_search(const char *text, uint8_t page);
+
+/* A room change sent outside this service (the DTMF room entry: #12345
+   connects, #99999 drops) updates the linked state, so a later list/search
+   disconnects first only when a room really is in use. Ignored while a
+   Wires-X reply is in flight. */
+void ysf_wiresx_note_room(const uint8_t room_id[WX_ROOM_ID_LEN]);
 
 /* Ask for the next page of hosts (index +20). */
 bool ysf_wiresx_list_next(void);

@@ -93,6 +93,13 @@ static int page_count(uint16_t total)
     return (pages > 0) ? pages : 1;
 }
 
+/* In a room, or on the way in/out of one: the gateway does not answer
+   ALL/SEARCH then, so list/search wait (disconnecting first if linked). */
+static bool unlink_pending(wx_state_t st)
+{
+    return (st == WX_LINKED) || (st == WX_DISCONNECTING) || (st == WX_CONNECTING);
+}
+
 /* Room name without the gateway's padding spaces */
 static void host_name(const wx_host_t *h, char *out, size_t size)
 {
@@ -198,13 +205,29 @@ static void search_step(void)
         return;
     }
     if (search_after_unlink) {
-        if ((ysf_wiresx_state() == WX_DISCONNECTING) &&
-            ((systime_get_ms() - search_unlink_ms) < WX_PAGE_TIMEOUT_MS)) {
-            return; /* waiting for the UNLINK */
+        st = ysf_wiresx_state();
+        if (unlink_pending(st)) {
+            if ((systime_get_ms() - search_unlink_ms) < WX_PAGE_TIMEOUT_MS) {
+                return; /* waiting for the UNLINK */
+            }
+            /* Still in a room: do not search into it. */
+            search_after_unlink = false;
+            search_failed = true;
+            search_scan = false;
+            search_done = true;
+            return;
         }
         search_after_unlink = false; /* done, or no reply: search anyway */
     }
     if (!search_waiting) {
+        st = ysf_wiresx_state();
+        if (unlink_pending(st)) {
+            if ((st == WX_LINKED) && ysf_wiresx_disconnect()) {
+                search_after_unlink = true;
+                search_unlink_ms = systime_get_ms();
+            }
+            return;
+        }
         if (ysf_wiresx_search(search_query, search_page)) {
             search_waiting = true;
             search_page_ms = systime_get_ms();
@@ -214,8 +237,10 @@ static void search_step(void)
     }
     st = ysf_wiresx_state();
     /* The reply arrived: the snapshot is this page's matches (none is an
-       answer too: the gateway sends a not-found reply). */
-    if ((st == WX_LIST) && (snap.list_page == search_page)) {
+       answer too: the gateway sends a not-found reply). The state alone is
+       not enough: sending the request already puts the service in WX_LIST
+       with an empty page, seconds before the reply lands. */
+    if ((st == WX_LIST) && !snap.reply_pending && (snap.list_page == search_page)) {
         search_waiting = false;
         search_total = snap.list_total;
         search_scan = false;
@@ -250,6 +275,7 @@ static void search_more_begin(void)
     search_done = false;
     search_failed = false;
     search_tries = 0;
+    search_waiting = false;
     if (ysf_wiresx_search(search_query, search_page)) {
         search_waiting = true;
         search_page_ms = systime_get_ms();
@@ -363,9 +389,13 @@ static void list_after_unlink_step(void)
         return;
     }
     st = ysf_wiresx_state();
-    if (((st == WX_DISCONNECTING) || (st == WX_LINKED)) &&
-        ((systime_get_ms() - list_unlink_ms) < WX_PAGE_TIMEOUT_MS)) {
-        return; /* still dropping the room */
+    if (unlink_pending(st)) {
+        if ((systime_get_ms() - list_unlink_ms) < WX_PAGE_TIMEOUT_MS) {
+            return; /* still dropping the room */
+        }
+        list_after_unlink = false;
+        send_failed = true; /* still in a room: do not ask the list into it */
+        return;
     }
     list_after_unlink = false;
     send_failed = !ysf_wiresx_list_request();
