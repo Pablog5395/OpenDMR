@@ -357,20 +357,23 @@ void ysf_wiresx_snapshot(wx_snapshot_t *out)
     out->list_page = shared.view.list_page;
     out->list_total = shared.view.list_total;
     out->list_count = shared.view.list_count;
+    out->reply_pending = shared.rx_all;
     memcpy(out->list, shared.view.list, sizeof(out->list));
     unlock();
 }
 
-/* A new request may be sent: not while connecting or disconnecting, and not
-   while a reply is arriving (a byte in the last three seconds). A reply that
-   stalled for longer is fair to re-ask. */
+/* A new list/search request may be sent: not while linked to a room (the
+   gateway does not answer ALL/SEARCH then), not while connecting or
+   disconnecting, and not while a reply is arriving (a byte in the last three
+   seconds). A reply that stalled for longer is fair to re-ask. */
 static bool can_request(void)
 {
     bool ok;
     uint32_t now = systime_get_ms();
 
     lock();
-    ok = !((shared.view.state == WX_CONNECTING) || (shared.view.state == WX_DISCONNECTING) ||
+    ok = !((shared.view.state == WX_LINKED) || (shared.view.state == WX_CONNECTING) ||
+           (shared.view.state == WX_DISCONNECTING) ||
            (shared.rx_all && ((now - shared.rx_ms) < 3000U)));
     unlock();
     return ok;
@@ -456,6 +459,29 @@ bool ysf_wiresx_search(const char *text, uint8_t page)
     }
     request_start(WX_LIST, page, true);
     return true;
+}
+
+void ysf_wiresx_note_room(const uint8_t room_id[WX_ROOM_ID_LEN])
+{
+    if (!room_id) {
+        return;
+    }
+    lock();
+    if (shared.rx_all || (shared.view.state == WX_CONNECTING) ||
+        (shared.view.state == WX_DISCONNECTING)) {
+        unlock();
+        return; /* a Wires-X reply is in flight: do not disturb it */
+    }
+    if (memcmp(room_id, "99999", WX_ROOM_ID_LEN) == 0) {
+        shared.view.state = WX_IDLE;
+        memset(shared.view.room_id, 0, WX_ROOM_ID_LEN);
+        shared.view.room_name[0] = '\0';
+    } else {
+        shared.view.state = WX_LINKED;
+        memcpy(shared.view.room_id, room_id, WX_ROOM_ID_LEN);
+        shared.view.room_name[0] = '\0'; /* unknown: the screen shows the id */
+    }
+    unlock();
 }
 
 bool ysf_wiresx_list_next(void)
