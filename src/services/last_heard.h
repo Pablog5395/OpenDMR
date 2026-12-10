@@ -75,11 +75,15 @@ uint32_t last_heard_add_aprs(const char *callsign, bool has_location, int32_t la
 void last_heard_set_talker_alias(uint32_t id, const char *alias);
 // false: the caller isn't in the list (nothing set)
 bool last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5);
+// The same for a callsign mode (M17, YSF, D-STAR): found by its callsign and mode; false: not in the list
+bool last_heard_set_callsign_location(uint8_t mode, const char *callsign, int32_t latitude_e5, int32_t longitude_e5);
 void last_heard_clear(void);
 
 int last_heard_count(void);
 uint8_t last_heard_mode(const last_heard_entry_t *entry);     // CODEPLUG_MODE_x of the call
 bool last_heard_is_callsign(const last_heard_entry_t *entry); // M17, YSF, D-STAR: no ID
 bool last_heard_get(int position, last_heard_entry_t *entry); // 0: the most recent; a copy
+// The position of the caller with that ID (callsign NULL), or of that callsign and mode; -1: not in the list
+int last_heard_find(uint32_t id, uint8_t mode, const char *callsign);
 
 #endif

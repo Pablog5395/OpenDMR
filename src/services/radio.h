@@ -64,11 +64,14 @@ typedef enum {
     RADIO_TX_RX_MODE,     // AM, USB, LSB: receive only
     RADIO_TX_OUT_OF_BAND, // not a frequency of the radio, or out of the band limits of the settings
     RADIO_TX_RF_NO_LOCK,  // the FD6818's synthesizer didn't lock at power on (trx_locked()): no transmitting
+    RADIO_TX_NO_CALLSIGN, // M17, YSF, D-STAR: the radio name, sent as the callsign, has no letter or digit
 } radio_tx_check_t;
 
 radio_tx_check_t radio_tx_check(void); // can the channel given transmit (the transmit screen shows why not)
 // The PTT's level: transmitting while it is on, if the channel can (the radio checks it, and refuses otherwise)
 void radio_transmit(bool on);
+struct ssb_tx_test;
+bool radio_ssb_test(const struct ssb_tx_test *test); // ssb_tx.h: an FM transmission goes on as SSB; NULL: back to FM
 void radio_transmit_plain(void); // FM without the start / end tones and MDC1200 (DTMF); radio_transmit(false) ends
 // FM transmitting: a tone (1750 Hz) or DTMF instead of the mic; 0, 0: the mic again
 void radio_tx_signal(uint16_t hz1, uint16_t hz2);

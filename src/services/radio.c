@@ -210,6 +210,7 @@ static void receive_work(void)
     broadcast_check();
     aprs_rx_update();
     eco_tick();
+    standby_led_pass();
 }
 
 // Transmitting: the tones asked (radio_tx_signal(): DTMF and the like), then as receiving (the VOX releases the PTT,
@@ -459,7 +460,7 @@ const char *radio_state_name(void)
     return rfsm_state_name(fsm.state);
 }
 
-bool radio_is_transmitting(void)
+bool RAM_CODE radio_is_transmitting(void) // also from the systick interrupt (battery.c)
 {
     return rs.is_transmitting;
 }

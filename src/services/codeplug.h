@@ -82,7 +82,7 @@ static inline bool codeplug_mode_can_transmit(uint8_t mode)
 {
     return (mode == CODEPLUG_MODE_FM) || (mode == CODEPLUG_MODE_DMR) || (mode == CODEPLUG_MODE_P25) ||
            (mode == CODEPLUG_MODE_NXDN) || (mode == CODEPLUG_MODE_M17) || (mode == CODEPLUG_MODE_YSF) ||
-           (mode == CODEPLUG_MODE_DSTAR);
+           (mode == CODEPLUG_MODE_DSTAR) || codeplug_mode_is_ssb(mode); // SSB: a test (ssb_tx.c)
 }
 
 const char *codeplug_mode_name(uint8_t mode); // "FM", "DMR", "AM", "USB", "LSB", "P25", "NXDN", "M17", "YSF", "D-STAR"
@@ -243,6 +243,19 @@ void codeplug_name_to_string(const char *name, char *out, int length); // 0xFF f
 uint32_t codeplug_bcd_to_int(uint32_t bcd);
 
 void codeplug_get_radio_name(char *out); // 9 chars
+
+// M17, YSF, D-STAR and APRS send the radio name as the station's callsign: one with no letter or digit (erased,
+// blank) is none, and they do not transmit
+static inline bool codeplug_name_is_callsign(const char *name)
+{
+    for (; *name; name++) {
+        char c = (char)(*name | 0x20);
+        if (((*name >= '0') && (*name <= '9')) || ((c >= 'a') && (c <= 'z'))) {
+            return true;
+        }
+    }
+    return false;
+}
 uint32_t codeplug_get_dmr_id(void);
 bool codeplug_set_dmr_id(uint32_t id);
 
