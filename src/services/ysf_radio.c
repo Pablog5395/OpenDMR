@@ -684,30 +684,32 @@ static void wx_cmd_send(void)
 
     /* Preamble: as long as the DTMF lead (10 frames, ~1 s). A hotspot coming
        out of idle with DMR and YSF both enabled misses about 0.9 s at the
-       start, and the first data frames with it. */
-    uint32_t lead = (uint32_t)DTMF_LEAD_FRAMES * YSF_FRAME_DIBITS;
-    while (lead > 0) {
-        uint32_t k = (lead > YSF_FRAME_DIBITS) ? YSF_FRAME_DIBITS : lead;
-        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
-            vTaskDelay(pdMS_TO_TICKS(2));
-        }
-        ysf_tx_preamble(tx_dibits, (int)k);
-        p25_phy_tx_put(tx_dibits, (int)k);
-        lead -= k;
+       start, and the first data frames with it. The frames go through
+       dtmf_put_frame(): putting 4800 dibits directly would fill the
+       4096-dibit TX FIFO and wait forever for room that only frees once the
+       transmitter is keyed, which happens after the header. dtmf_put_frame()
+       keys as soon as the FIFO fills, exactly as the DTMF digits do. */
+    for (int i = 0; (i < DTMF_LEAD_FRAMES) && !dtmf_abort; i++) {
+        ysf_tx_preamble(tx_dibits, YSF_FRAME_DIBITS);
+        dtmf_put_frame(tx_dibits);
     }
 
     /* First header: dtmf_put_frame() waits for room and keys when the FIFO is
        full; a short command may not fill it, so key it here. */
-    f.fn = 0;
-    ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
-    dtmf_put_frame(tx_dibits);
-    bool started = dtmf_keyed;
-    if (!started) {
-        started = afrx_fifo_key(ysf_tx_low_power != 0);
+    bool started = false;
+
+    if (!dtmf_abort) {
+        f.fn = 0;
+        ysf_tx_hc_tc(&f, YSF_FI_HC, dst, src, tx_dibits);
+        dtmf_put_frame(tx_dibits);
+        started = dtmf_keyed;
         if (!started) {
-            dtmf_abort = true;
-        } else {
-            dtmf_keyed = true;
+            started = afrx_fifo_key(ysf_tx_low_power != 0);
+            if (!started) {
+                dtmf_abort = true;
+            } else {
+                dtmf_keyed = true;
+            }
         }
     }
     if (started) {
