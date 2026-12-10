@@ -54,6 +54,7 @@
 #include "dmr.h"
 #include "tx_screen.h"
 #include "ysf_radio.h"
+#include "ysf_wiresx.h"
 #include "lock_screen.h"
 #include "number_entry.h"
 #include "nxdn_id.h"
@@ -320,6 +321,16 @@ static void send_ysf_room(void)
     if (!ysf_radio_send_dtmf(code)) {
         ui_notify_text(TEXT_UI_OK, "YSF busy", UI_NOTICE_ERROR, 1500);
         return;
+    }
+    /* The Wires-X service tracks the room too: a later list/search then
+       disconnects first only if this really linked us (#99999 drops it). */
+    {
+        uint8_t room_id[WX_ROOM_ID_LEN];
+
+        for (int i = 0; i < YSF_ROOM_DIGITS; i++) {
+            room_id[i] = (uint8_t)entry.digits[1 + i];
+        }
+        ysf_wiresx_note_room(room_id);
     }
     ui_notify_text(TEXT_UI_OK, "YSF room sent", UI_NOTICE_OK, 1500);
 }
