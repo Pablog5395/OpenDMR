@@ -57,6 +57,7 @@
 #include "aprs.h"
 #include "extra_options.h"
 #include "crc.h"
+#include "util.h"
 
 #define DESTINATION        "APOG77"
 #define NOTICE_SENDING_MS  6000 // the busy channel's wait (2 s) and the frame: the result replaces it
@@ -545,9 +546,10 @@ static uint16_t build_frame(const location_t *previous, const location_t *curren
     return ax25.bit;
 }
 
-// A frame for the APRS receiver's tests (cli "aprs beacon FREQ frame"): the radio's name as the source, no path, the
-// options' fixed position (0 / 0 without one) uncompressed, a comment. The bits as radio_aprs_send() takes them
-uint16_t aprs_test_frame(const uint8_t **frame)
+// A frame for the APRS receiver's tests (cli "aprs beacon FREQ frame [FLAGS]"): the radio's name as the source, no
+// path, the options' fixed position (0 / 0 without one) uncompressed, a comment, after `flags` flags (the preamble).
+// The bits as radio_aprs_send() takes them
+uint16_t aprs_test_frame(int flags, const uint8_t **frame)
 {
     char call[16];
     char text[64];
@@ -569,7 +571,7 @@ uint16_t aprs_test_frame(const uint8_t **frame)
     snprintf(text, sizeof(text), "!%02ld%02ld.%02ld%c/%03ld%02ld.%02ld%c>OpenDMR RX test", lat_h / 6000,
              (lat_h / 100) % 60, lat_h % 100, (lat >= 0) ? 'N' : 'S', lon_h / 6000, (lon_h / 100) % 60, lon_h % 100,
              (lon >= 0) ? 'E' : 'W');
-    put_flags(32);
+    put_flags(flags);
     ax25.crc = CRC16_AX25.start;
     for (size_t i = 0; i < strlen(DESTINATION); i++) {
         put_char((uint8_t)(DESTINATION[i] << 1), true);
@@ -587,6 +589,8 @@ uint16_t aprs_test_frame(const uint8_t **frame)
 
 /* Beaconing */
 
+// The settings, the smart beaconing values within the APRS options' ranges: a field never set is 0 (a new radio's
+// settings), and a slow rate of 0 beaconed at every check, a transmission after another (#497)
 static void read_settings(void)
 {
     uint32_t p0 = settings.aprs_beaconing_settings_part1[0];
@@ -594,13 +598,13 @@ static void read_settings(void)
     uint16_t p2 = settings.aprs_beaconing_settings_part2;
 
     aprs.s.mode = (p0 >> 29) & 0x07;
-    aprs.s.low_speed = (p0 >> 24) & 0x1F;
-    aprs.s.fast_rate = (p0 >> 16) & 0xFF;
-    aprs.s.turn_slope = (p0 >> 8) & 0xFF;
-    aprs.s.turn_time = p0 & 0xFF;
-    aprs.s.slow_rate = (p1 >> 14) & 0x7F;
-    aprs.s.high_speed = (p1 >> 7) & 0x7F;
-    aprs.s.turn_angle = p1 & 0x7F;
+    aprs.s.low_speed = CLAMP((p0 >> 24) & 0x1F, APRS_SMART_LOW_SPEED_MIN, APRS_SMART_LOW_SPEED_MAX);
+    aprs.s.fast_rate = CLAMP((p0 >> 16) & 0xFF, APRS_SMART_FAST_RATE_MIN, APRS_SMART_FAST_RATE_MAX);
+    aprs.s.turn_slope = CLAMP((p0 >> 8) & 0xFF, APRS_SMART_TURN_SLOPE_MIN, APRS_SMART_TURN_SLOPE_MAX);
+    aprs.s.turn_time = CLAMP(p0 & 0xFF, APRS_SMART_TURN_TIME_MIN, APRS_SMART_TURN_TIME_MAX);
+    aprs.s.slow_rate = CLAMP((p1 >> 14) & 0x7F, APRS_SMART_SLOW_RATE_MIN, APRS_SMART_SLOW_RATE_MAX);
+    aprs.s.high_speed = CLAMP((p1 >> 7) & 0x7F, APRS_SMART_HIGH_SPEED_MIN, APRS_SMART_HIGH_SPEED_MAX);
+    aprs.s.turn_angle = CLAMP(p1 & 0x7F, APRS_SMART_TURN_ANGLE_MIN, APRS_SMART_TURN_ANGLE_MAX);
     aprs.s.state = (p2 >> 4) & 0xFF;
     aprs.s.interval = (p2 & 0x0F) % 10;
 }
@@ -725,9 +729,9 @@ static bool send_beacon(bool forced)
 {
     bool manual = forced || (aprs.s.mode == MODE_PTT) || (aprs.s.mode == MODE_MANUAL);
     uint8_t via = extra_options_aprs_via();
-    bool want_afsk = (via == APRS_VIA_AFSK) || (via == APRS_VIA_BOTH);
-    bool want_dmr = (via == APRS_VIA_DMR) || (via == APRS_VIA_BOTH);
-    bool want_ysf = (via == APRS_VIA_YSF) || (via == APRS_VIA_BOTH);
+    bool want_afsk = (via == APRS_VIA_AFSK) || (via == APRS_VIA_BOTH) || (via == APRS_VIA_ALL);
+    bool want_dmr = (via == APRS_VIA_DMR) || (via == APRS_VIA_BOTH) || (via == APRS_VIA_ALL);
+    bool want_ysf = (via == APRS_VIA_YSF) || (via == APRS_VIA_ALL);
     bool afsk_sent = false;
     bool dmr_sent = false;
     bool ysf_sent = false;
@@ -752,11 +756,15 @@ static bool send_beacon(bool forced)
     // to APRS-IS when it is configured to). Independent of the "YSF" option, which is for voice calls.
     bool ysf_path = want_ysf && (channel.mode == CODEPLUG_MODE_YSF);
 
-    if (manual && !position_valid() && !(ysf_path && location_valid(&aprs.current))) {
-        if (!forced) {
-            sound_play(SOUND_ERROR); // "APRS?" / "Location?" of the main firmware
+    if (manual && !position_valid()) {
+        if (!(ysf_path && location_valid(&aprs.current))) {
+            if (!forced) {
+                sound_play(SOUND_ERROR); // "APRS?" / "Location?" of the main firmware
+            }
+            return false;
         }
-        return false;
+        want_afsk = false; // the last position only for the YSF burst: AFSK and DMR need a valid one
+        want_dmr = false;
     }
     // A DMR or P25 call being received: not now, the beacon goes out on the next round (no call cut)
     if (digital_call_active()) {

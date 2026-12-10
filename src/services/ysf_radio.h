@@ -74,6 +74,14 @@ bool ysf_radio_send_gps_position(int32_t latitude_e5, int32_t longitude_e5);
 bool ysf_radio_gps_busy(void);
 bool ysf_radio_gps_ok(void);
 
+// A standalone position beacon (no voice): two DN cycles with DT1/DT2, sent by the receiver's task.
+// false: no usable position, the radio name has no callsign, a DTMF/GPS transmission is already pending,
+// or the YSF receiver is busy. The result: gps_busy() while it is on the air, then gps_ok().
+// A PTT pressed while it goes out cuts the beacon short (gps_ok() false).
+bool ysf_radio_send_gps_position(int32_t latitude_e5, int32_t longitude_e5);
+bool ysf_radio_gps_busy(void);
+bool ysf_radio_gps_ok(void);
+
 // counters, read over the cable
 typedef struct {
     uint32_t halves, missed_halves, busy_us_max;

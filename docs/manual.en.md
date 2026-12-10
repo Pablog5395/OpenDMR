@@ -90,7 +90,7 @@ Also: SK2 + menu key opens the channel details directly; SK2 + a digit is a quic
 
 - **Status bar** (top, on the theme's band): the time and unread messages (an envelope and how many) on the left;
   the scan icon, the keypad lock, the GPS pin (when the GPS is on: dim while it searches, lit with a fix) and the
-  battery on the right. The whole bar turns green while receiving and red while transmitting, nothing else moves.
+  battery with its percentage on the right. The whole bar turns green while receiving and red while transmitting, nothing else moves.
   The signal is on each screen's own S meter.
 - **Main area**: frequencies and channels on cards. On the channel screen the zone and position, the channel name
   (large, on a card), the receive and transmit frequencies (cards with a green / red edge on the left, larger when
@@ -192,8 +192,9 @@ the 2nd to 4th decimals, 25 kHz the 2nd and 3rd, 6.25 kHz the 3rd to 5th, 5 and 
 **AM, USB and LSB are receive only** (the RF chip can only transmit FM): the bottom bar shows `Rx Only`, and the PTT
 shows "Switch to FM or DMR". AM's squelch goes by the noise, as FM's, and its gain follows the signal, so a strong
 station doesn't overdrive it; USB's and LSB's by the signal strength (0 %: always open), closing after the signal stayed
-under it for 0.5 s, so the pauses in speech don't cut the audio. In USB and LSB the knob
-tunes 100 Hz a click; tune to the suppressed carrier (e.g. 144.300 MHz), then a little either way until the voice sounds
+under it for 0.5 s, so the pauses in speech don't cut the audio. In USB and LSB the step
+(Channel details, Step) has its own choices, 0.1 / 0.5 / 1 / 2.5 / 5 / 6.25 / 9 / 10 kHz, 100 Hz after the mode was switched to
+USB or LSB; tune to the suppressed carrier (e.g. 144.300 MHz), then a little either way until the voice sounds
 right. The mode is kept with the channel and the VFO; the CPS sees such a channel as analog.
 
 **108 – 137 MHz (aviation) is receive only**, in any mode: set AM (SK1 + \*) to listen. The radio's front end is made for
@@ -209,6 +210,21 @@ comes the talk group, with the NAC on the right of its line (e.g. `NAC 293`).
 - An encrypted call only shows a lock and is not played. The CPS sees a P25 channel as DMR: **editing that channel in
   the CPS may change its NAC**.
 - Known issues and the technical details: [docs/p25.md](p25.md) (in Chinese).
+
+<a id="p25-trunk-following"></a>**P25 trunk following** (Phase 1, receive only): set a P25 channel's
+**P25 trunking** (channel details) on: it is then a control channel and never transmits. Set its frequency to the
+system's control channel, its talk group to the one to listen to and its NAC to the system's (`F7E` if unknown). On the control channel the radio reads the band plan and the voice channel
+grants; a grant takes it to the voice channel, by the **DMR Filter** of the quick menu: None any talk group in clear
+(encrypted calls are skipped), TGL that talk group or one of the channel's TG list, TG and Ct that talk group. At the
+end of the call (a terminator, or about 0.4 s without voice) it goes back to the control channel. No registration, no affiliation and no
+transmitting on the system. Standard messages only (vendor grants such as Motorola's are not followed), no Phase 2
+(TDMA). Not while scanning or changing channels. Channels and the VFO both work. **\*** during a followed call locks its talk group out of trunk following
+(the call ends): short until power off, held for good (up to 32 each, on every P25 system); they are listed in
+Scan lockouts. **P25 TG hold** (a key action, no keys by default: set it in Key settings) during a followed call holds
+its talk group: only its calls are followed, the other talk groups' grants are ignored, and `HOLD` shows in place of
+`CC`. The same key again releases it; it also ends on another channel. While the control channel is heard (control data decoded within the last
+second) `CC` shows before the NAC on the talk group line; no `CC`: the frequency or the NAC is wrong, or the signal is
+too weak. During a call followed, the status bar shows the voice channel's frequency (e.g. `432.5000`).
 
 **NXDN** (NXDN48, 6.25 kHz, conventional simplex voice, clear): the bottom bar shows `NXDN` and `6.25K`; below the
 frequency comes the target transmitted to (a group or an individual call), with the RAN on the right of its line
@@ -586,6 +602,14 @@ and the position of the APRS options (the GPS or the fixed one). No configuratio
 error tone. Without keps: "List empty — Load keps
 with CPS".
 
+- On the pass screen, **▼** switches between the polar plot and the full-width signal meter. Both views show
+  the pass time, azimuth, elevation, maximum elevation and Doppler-corrected frequencies. The signal view shows
+  dBm and omits the TX frequency for receive-only satellites.
+- The upcoming-pass list shows only the passes whose maximum is higher than the filter's threshold; the heading
+  shows it. **#** switches the filter off (all passes) and on again. Set the threshold in **Options → General
+  options → Sat filter elevation**: the radio saves it, from 0° to 89° with 20° as the default; 0° lists all the
+  passes.
+
 ### GPS
 
 <img src="manual/en/gps.png" alt="GPS">
@@ -635,7 +659,7 @@ these settings.**
 | Filter time | After a DMR talk group is heard, only that one is heard for this long |
 | Scan delay, Scan dwell, Scan mode, Scan On Boot | See [7](#7-scanning) |
 | Boot screen | Boot screen and boot melody at power on (off by default: straight to the main screen) |
-| VHF / 220 / UHF Squelch | Default squelch of the channels of each band |
+| VHF / 220 / UHF Squelch | Default squelch of the channels of each band (50 % on a new radio; 0 % always open, 10 % opens on a very weak signal, 60 % and above hold strong signals only, 65 to 100 % are the same tightest level) |
 | PTT latch | One press of the PTT starts transmitting, another one stops; needs the channel's TOT |
 | Allow PC | Off / On / PTT (a private call heard: the PTT calls back) |
 | Default Power | Power of a new channel and of a VFO used the first time (each keeps its own after), and of old channels set to "radio" |
@@ -643,6 +667,7 @@ these settings.**
 | User Power | PA drive of the "user" power level (+W-), 0 - 4100 (steps of 10 with SK2 held) |
 | DMR crc | Off: DMR data CRC errors are ignored |
 | DMR SMS format | The format DMR messages are sent in, see [Messages](#messages) |
+| SSB TX | On: USB / LSB channels transmit (a test: the other sideband is not suppressed far enough yet). Off again at every power on |
 
 RAS repeaters need `DMR crc = Off`: their LC CRC is computed with a secret key, so the standard check fails on purpose.
 The FEC still runs; only the final CRC check is skipped.
@@ -702,7 +727,7 @@ each in the source (`src/graphics/themes/`).
 | DMR mic / FM mic | Microphone gain of each mode |
 | VOX Thres. / VOX Tail | VOX: 0 = off, smaller is more sensitive; how long it keeps transmitting after you stop |
 | Prompt | Silent (no key beeps, no prompt beeps) / Beep / No Keys (key beeps off, prompts still beep); no voice prompts yet |
-| DMR Rx AGC | Automatic gain of DMR receive (off / 0 – 21 dB) |
+| Rx AGC | Automatic gain of digital voice receive: DMR, P25, YSF, D-STAR, M17, NXDN (Off / Very soft / Soft / Medium / Loud / Max: how loud it levels the voice; Loud suits most, Max is at the edge of clipping); FM is not processed |
 
 <img src="manual/en/fm-tx-tones.png" alt="FM Tx tones">
 
@@ -759,14 +784,13 @@ Once the stock sector is back (a backup written back, for example), it is used a
 - "Transmit QSY" (in the APRS configuration, in the CPS): the beacon's comment begins with the channel's voice
   frequency, its Tx tone and offset, e.g. "146.520MHz T100 +000" (Toff: no tone; lower case on a narrow channel),
   which aprs.fi and APRS radios read as the frequency to call you on.
-- Send via: **AFSK** (the default: the FM beacon above) / **DMR** / **YSF** / **All**. DMR: on a DMR channel the
+- Send via: **AFSK** (the default: the FM beacon above) / **DMR** / **Both** / **YSF** / **All**. DMR: on a DMR channel the
   position goes to an APRS gateway as an LRRP data report, without retuning, on the channel's own timeslot and colour
   code; it waits for a free channel first (2 s at most), and a PTT pressed while it is sent waits for it, then the
   voice goes out. The radio needs its DMR ID. YSF: on a YSF channel a short position burst without voice (DN, FT=7),
   which an MMDVM/YSFGateway uploads per its APRS settings; a PTT pressed while it goes out cuts it short and the voice
-  goes out. Independent of the `YSF` option above (the position in voice calls). All: AFSK plus the channel's own
-  digital path (DMR LRRP on a DMR channel, the YSF burst on a YSF channel); a channel sends only its own digital
-  mode, not DMR and YSF at once. On a DMR channel with a beacon
+  goes out. Independent of the `YSF` option above (the position in voice calls). Both: AFSK and DMR, as before YSF came. All: AFSK plus the channel's own digital path (DMR LRRP on a DMR channel, the YSF burst on a YSF
+  channel); a channel sends only its own digital mode, not DMR and YSF at once. On a DMR channel with a beacon
   frequency the AFSK beacon goes first, then the LRRP report; on a YSF channel the AFSK beacon (when it has a
   frequency) and then the YSF burst.
 - Gateway: the DMR ID of the gateway that receives the LRRP reports, 222999 by default (BrandMeister's APRS gateway);

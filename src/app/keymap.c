@@ -88,6 +88,7 @@ static const action_t actions[KEYMAP_ACTIONS] = {
     [KEYMAP_MONITOR_HOLD] = {TEXT_KEY_MONITOR_HOLD, BOTH, false, NO_KEY},
     [KEYMAP_WIRESX] = {TEXT_KEY_YSF_MENU, BOTH, false, NO_KEY},
     [KEYMAP_FREQ_COPY] = {TEXT_FREQ_COPY, BOTH, false, {UI_KEY_4, SK1, 0, 0}},
+    [KEYMAP_P25_HOLD] = {TEXT_KEY_P25_HOLD, BOTH, false, NO_KEY}, // no keys either: no new version (as the monitor)
 };
 
 static struct {
