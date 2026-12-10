@@ -50,5 +50,8 @@ void tones_format(uint16_t tone, char *out, size_t size); // "88.5Hz", "D023N", 
 // and the DCS code word (23 bits, rotations and the inverted code tried). CODEPLUG_CSS_NONE: none.
 uint16_t tones_from_css_ctcss(uint16_t raw);
 uint16_t tones_from_css_dcs(uint32_t word);
+// With the polarity the chip reports (REG_0C bit 15: the inverted CDCSS): only that side's rotations are tried, so an
+// inverted code is never read as the normal code whose rotated word it also is.
+uint16_t tones_from_css_dcs_polarity(uint32_t word, bool inverted);
 
 #endif

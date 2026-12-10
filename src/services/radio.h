@@ -147,6 +147,7 @@ void radio_css_scan_start(void);
 void radio_css_scan_stop(void);
 uint16_t radio_css_ctcss_raw(void);
 bool radio_css_dcs_word(uint32_t *word);
+uint16_t radio_css_flags(void); // REG_0C: bit 10 CTCSS, bit 14 CDCSS, bit 15 the inverted CDCSS
 // The monitor (#313): an analog channel's squelch held open, CTCSS / DCS not checked, while the radio is on this
 // channel's RX frequency and mode (the dual watch then stays on that path: it is always heard). Off (NULL) by itself
 // when another frequency or mode is asked for (radio_set_channel()), at the PTT, or when a scan starts

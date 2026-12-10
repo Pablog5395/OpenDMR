@@ -551,3 +551,8 @@ bool radio_css_dcs_word(uint32_t *word)
 {
     return trx_css_dcs_word(word);
 }
+
+uint16_t radio_css_flags(void)
+{
+    return trx_css_flags();
+}

@@ -350,7 +350,11 @@ void trx_css_scan_start(void)
 {
     css_mode_saved = trx_spi_read(0x51);
     css_mode_valid = true;
+    // As the BK4819 tone scan (BK4819_CssScanStart()): mode off, REG_51 to the CDCSS scan, mode receive on again.
+    // Without the mode cycle the chip keeps the normal receive tone gate and does not fill the scan results.
+    trx_spi_write(0x30, 0x0000);
     trx_spi_write(0x51, 0x0300); // CDCSS, the automatic bandwidths off (BK4819_SetScanFrequency())
+    trx_spi_write(0x30, 0xBFF1); // receive, as CONTROL_RX (trx_fd68xx.h)
 }
 
 void trx_css_scan_stop(void)
@@ -359,6 +363,11 @@ void trx_css_scan_stop(void)
         trx_spi_write(0x51, css_mode_saved);
         css_mode_valid = false;
     }
+}
+
+uint16_t trx_css_flags(void)
+{
+    return trx_spi_read(0x0C); // bit 10 CTCSS, bit 14 CDCSS, bit 15 the inverted CDCSS (fd68xx_rx_tone_detected())
 }
 
 uint16_t trx_css_ctcss_raw(void)

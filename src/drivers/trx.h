@@ -103,9 +103,10 @@ bool trx_rx_tone_detected(uint16_t tone);
 void trx_frequency_scan_start(uint32_t center);    // REG_32: 0.2 s scan time, on; the chip scans around center
 bool trx_frequency_scan_poll(uint32_t *frequency); // true: finished, frequency in 10 Hz units
 void trx_frequency_scan_stop(void);
-void trx_css_scan_start(void);         // REG_51 in the BK4819 scan mode (0x0300)
+void trx_css_scan_start(void);         // REG_51 / REG_30 in the BK4819 tone scan mode (0x0300), receive back on
 void trx_css_scan_stop(void);          // REG_51 back
 uint16_t trx_css_ctcss_raw(void);      // REG_68, the low 13 bits: the tone
 bool trx_css_dcs_word(uint32_t *word); // REG_69 / 6A: true when the CDCSS indicator says a word is there
+uint16_t trx_css_flags(void);          // REG_0C: bit 10 CTCSS, bit 14 CDCSS, bit 15 the inverted CDCSS
 
 #endif

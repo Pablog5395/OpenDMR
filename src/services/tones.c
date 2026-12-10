@@ -178,6 +178,20 @@ uint16_t tones_from_css_ctcss(uint16_t raw)
     return (best >= 0) ? ctcss_tones[best] : CODEPLUG_CSS_NONE;
 }
 
+// The same word with its polarity known (the chip's own CDCSS flag): only that polarity's rotations are tried. An
+// inverted word is also a rotated normal word of another code (the Golay code is cyclic and the all-ones word is a
+// codeword), so the polarity is what tells the two apart -- without it D465I reads as D331N.
+uint16_t tones_from_css_dcs_polarity(uint32_t word, bool inverted)
+{
+    word &= 0x7FFFFF;
+    for (int i = 0; i < DCS_COUNT; i++) {
+        if (css_dcs_match(word, dcs_codes[i], inverted)) {
+            return (uint16_t)(TONES_DCS | (inverted ? TONES_DCS_INVERTED : 0) | dcs_codes[i]);
+        }
+    }
+    return CODEPLUG_CSS_NONE;
+}
+
 uint16_t tones_from_css_dcs(uint32_t word)
 {
     word &= 0x7FFFFF;

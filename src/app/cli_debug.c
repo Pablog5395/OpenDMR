@@ -233,14 +233,16 @@ static void run_fd_write(cli_args_t *args, cli_out_t *out)
     }
 }
 
-// fd css [setup]: the FD6818's CTCSS / DCS scan result (REG_68 / 69 / 6A, as the BK4819's) -> 68= 69= 6a=, and
-// ctcss= (Hz) or dcs= (the 23 bit code) when one is found. "setup" puts 0x51 in the BK4819 scan mode (0x0300) for
-// 250 ms first, then restores it; without it the registers are read as they are.
+// fd css [setup]: the FD6818's CTCSS / DCS scan result (REG_68 / 69 / 6A and the flags in REG_0C, as the BK4819's) ->
+// 68= 69= 6a= 0c=, and ctcss= (Hz) or dcs= (the 23 bit code) when one is found. "setup" runs the tone scan as the
+// frequency copy screen does (REG_30 off, REG_51 to 0x0300, receive on) for 250 ms first, then restores REG_51;
+// without it the registers are read as they are.
 static void run_fd_css(cli_args_t *args, cli_out_t *out)
 {
     uint16_t reg68;
     uint16_t reg69;
     uint16_t reg6a;
+    uint16_t flags;
     uint16_t old_css = 0;
     bool setup = (args->count == 1) && (strcmp(args->word[0], "setup") == 0);
 
@@ -250,23 +252,35 @@ static void run_fd_css(cli_args_t *args, cli_out_t *out)
     }
     if (setup) {
         old_css = trx_spi_read(0x51);
-        trx_spi_write(0x51, 0x0300); // CDCSS mode, the automatic bandwidths off (BK4819_GetCxCSSScanResult)
-        delay_ms(250);               // CTCSS 125 ms, DCS 171 ms (the datasheet)
+        trx_spi_write(0x30, 0x0000);  // the mode cycle the tone scan needs (BK4819_CssScanStart())
+        trx_spi_write(0x51, 0x0300);  // CDCSS mode, the automatic bandwidths off (BK4819_GetCxCSSScanResult)
+        trx_spi_write(0x30, 0xBFF1);  // receive back on
+        delay_ms(250);                // CTCSS 125 ms, DCS 171 ms (the datasheet)
     }
     reg68 = trx_spi_read(0x68);
     reg69 = trx_spi_read(0x69);
     reg6a = trx_spi_read(0x6A);
+    flags = trx_spi_read(0x0C);
     if (setup) {
         trx_spi_write(0x51, old_css);
     }
     cli_put(out, "68", "%04x", (unsigned)reg68);
     cli_put(out, "69", "%04x", (unsigned)reg69);
     cli_put(out, "6a", "%04x", (unsigned)reg6a);
-    // The same decoders the frequency copy screen uses: a DCS word only when its Golay code is valid, else the
-    // CTCSS field (whose bit 15 is not a reliable "found" flag on the FD6818).
+    cli_put(out, "0c", "%04x", (unsigned)flags);
+    // The same decoder the frequency copy screen uses. The chip's flags (REG_0C: bit 10 CTCSS, bit 14 CDCSS, bit 15
+    // the inverted CDCSS) give the polarity, which is what tells an inverted code from the normal code whose rotated
+    // word it also is; without them the word is tried as it is, then the CTCSS field (whose bit 15 is not a reliable
+    // "found" flag on the FD6818).
     uint32_t dcs = ((uint32_t)(reg69 & 0x0FFF) << 12) | (reg6a & 0x0FFF);
-    uint16_t tone = tones_from_css_dcs(dcs);
+    uint16_t tone = CODEPLUG_CSS_NONE;
 
+    if (flags & 0xC000) {
+        tone = tones_from_css_dcs_polarity(dcs, (flags & 0x8000) != 0);
+    }
+    if (tone == CODEPLUG_CSS_NONE) {
+        tone = tones_from_css_dcs(dcs);
+    }
     if (tone == CODEPLUG_CSS_NONE) {
         tone = tones_from_css_ctcss(reg68);
     }

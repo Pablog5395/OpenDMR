@@ -35,7 +35,9 @@
  * The frequency scan is the chip's: REG_32 starts a 0.2 s sweep around the tuned frequency, REG_0D / 0E give the
  * frequency it found (10 Hz units). Three results within 1 kHz lock it, as the UV-K5 firmware does; otherwise the
  * sweep is re-centred on the last result, and after a window without a result it steps 5 MHz across the band.
- * The tone scan is the chip's too: REG_68 is the CTCSS frequency, REG_69 / 6A the DCS code word. A DCS word is
+ * The tone scan is the chip's too: REG_68 is the CTCSS frequency, REG_69 / 6A the DCS code word, and REG_0C says what
+ * it heard (a CTCSS, a DCS and its polarity). The polarity guides the DCS search: an inverted word is also a rotated
+ * normal word of another code (the Golay code is cyclic), so without it D465I would read as D331N. A DCS word is
  * accepted only when its Golay code is valid; CTCSS is the nearest standard tone within 1 Hz. The bit 15 of REG_68
  * is not a reliable "found" flag on the FD6818: the frequency is valid with it set or clear.
  */
@@ -68,7 +70,12 @@
 #define FC_SCAN_MAX_STEPS  30
 #define FC_TONE_POLL_MS    50
 #define FC_TONE_TIMEOUT_MS 1500 // the chip answers in 125 (CTCSS) / 171 (DCS) ms; this is generous
-#define FC_TONE_HITS       2    // CTCSS must read the same tone twice; DCS is checked by its Golay word
+#define FC_TONE_HITS       2    // the same tone twice: a DCS word mid-update, or a CTCSS reading, does not win alone
+#define FC_TONE_SETTLE_MS  400  // before the scan registers are believed: the DCS detector needs its 171 ms first
+#define FC_DCS_FLAG        0x4000 // REG_0C bit 14: a CDCSS (DCS) was received
+#define FC_DCS_INVERTED    0x8000 // REG_0C bit 15: and it is the inverted code
+#define FC_CTCSS_FLAG      0x0400 // REG_0C bit 10: a CTCSS tone was received
+#define FC_SNAP_10HZ       30     // 300 Hz: the chip's frequency scan is a few hundred Hz off (463.1248 for 463.1250)
 #define FC_MIN_SQUELCH     12
 #define FC_FLAG4_WIDE      0x02
 #define FC_FLAG4_RX_ONLY   0x04
@@ -104,6 +111,7 @@ static int scan_steps;
 static bool scan_started;
 static uint32_t tone_deadline;
 static uint32_t tone_ready;
+static uint32_t tone_regs_ready;
 static uint32_t tone_last;
 static int tone_hits;
 static uint16_t found_tone = CODEPLUG_CSS_NONE;
@@ -358,7 +366,8 @@ static bool confirm_tick(uint32_t now)
     found_tone = CODEPLUG_CSS_NONE;
     tone_last = 0;
     tone_hits = 0;
-    tone_ready = now + 200; // the chip's CTCSS 125 ms and DCS 171 ms; the registers may hold the last tone before that
+    tone_ready = now + 200;       // the chip's CTCSS 125 ms and DCS 171 ms; the registers may hold the last tone before
+    tone_regs_ready = now + FC_TONE_SETTLE_MS; // before this the chip's own flags decide, never the raw registers
     tone_deadline = now + FC_TONE_TIMEOUT_MS;
     state = FC_TONE;
     ui_timer_start(FC_TONE_POLL_MS);
@@ -371,6 +380,18 @@ static void finish_found(uint16_t tone)
     restore_context();
     ui_timer_stop();
     found_tone = tone;
+    // The chip's frequency scan is a few hundred Hz off (463.1248 for a signal on 463.1250). Close to the 12.5 kHz
+    // raster, the channel frequency is snapped to it: the operator programmed a channel, not that measurement error.
+    // A frequency farther off the raster is kept as the chip read it.
+    uint32_t rem = frequency % 1250; // 12.5 kHz steps, in 10 Hz units
+
+    if (rem <= FC_SNAP_10HZ) {
+        frequency -= rem;
+    } else if (rem >= (1250 - FC_SNAP_10HZ)) {
+        frequency += 1250 - rem;
+    }
+    probe.rx_freq = frequency;
+    probe.tx_freq = frequency;
     probe.rx_tone = tone;
     probe.tx_tone = tone;
     radio_set_channel(&probe);
@@ -384,6 +405,8 @@ static void finish_found(uint16_t tone)
 static bool tone_tick(uint32_t now)
 {
     uint32_t dcs;
+    uint16_t tone = CODEPLUG_CSS_NONE;
+    uint16_t flags;
 
     if (radio_is_transmitting() || hotspot_active()) {
         stop_scan(false);
@@ -393,19 +416,31 @@ static bool tone_tick(uint32_t now)
         ui_timer_start(FC_TONE_POLL_MS);
         return false;
     }
-    // DCS first: a valid Golay word is unambiguous. The FD6818 also leaves the CTCSS field at its last reading,
-    // so it must not win over a DCS code.
-    if (radio_css_dcs_word(&dcs)) {
-        uint16_t tone = tones_from_css_dcs(dcs);
+    flags = radio_css_flags();
+    // The chip's own flags say what it heard (REG_0C): a DCS, and its polarity. The polarity must guide the search:
+    // an inverted word is also a rotated normal word of another code (the Golay code is cyclic), so without it D465I
+    // reads as D331N. A DCS present with the polarity, only that side's rotations are tried.
+    if (flags & (FC_DCS_FLAG | FC_DCS_INVERTED)) {
+        bool inverted = (flags & FC_DCS_INVERTED) != 0;
 
-        if (tone != CODEPLUG_CSS_NONE) {
-            finish_found(tone);
-            return true;
+        if (radio_css_dcs_word(&dcs)) {
+            tone = tones_from_css_dcs_polarity(dcs, inverted);
+            if (tone == CODEPLUG_CSS_NONE) {
+                tone = tones_from_css_dcs_polarity(dcs, !inverted); // the flag said the other side: still a code
+            }
+        }
+    } else if (flags & FC_CTCSS_FLAG) {
+        tone = tones_from_css_ctcss(radio_css_ctcss_raw());
+    } else if ((int32_t)(now - tone_regs_ready) >= 0) {
+        // No flag yet (the FD6818 does not always raise them): the scan registers, DCS first. The CTCSS field is
+        // left at its last reading in DCS mode, so a DCS code must win over it.
+        if (radio_css_dcs_word(&dcs)) {
+            tone = tones_from_css_dcs(dcs);
+        }
+        if (tone == CODEPLUG_CSS_NONE) {
+            tone = tones_from_css_ctcss(radio_css_ctcss_raw());
         }
     }
-    uint16_t raw = radio_css_ctcss_raw();
-    uint16_t tone = tones_from_css_ctcss(raw);
-
     if (tone != CODEPLUG_CSS_NONE) {
         if (tone == tone_last) {
             tone_hits++;
