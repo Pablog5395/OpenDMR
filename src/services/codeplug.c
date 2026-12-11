@@ -284,6 +284,76 @@ static bool zone_write(const codeplug_zone_t *zone)
     return flash_write(ADDR_ZONE_LIST + ((uint32_t)zone->index * size), data, (uint32_t)size);
 }
 
+static bool zone_in_use(int slot)
+{
+    return (slot >= 0) && (slot < ZONES_MAX) && (((zones_in_use[slot / 8] >> (slot % 8)) & 1) != 0);
+}
+
+// The first free zone after the last one used when there is room, so the zones already shown keep their numbers (a
+// hole before it is taken only once nothing is left after). Its name, 0xFF filled as the CPS, and no channels.
+int codeplug_zone_create(const char *name)
+{
+    static codeplug_zone_t zone; // 176 bytes: not on the UI task stack
+    int last = -1;
+    int slot = -1;
+
+    if ((name == NULL) || (name[0] == '\0')) {
+        return -1;
+    }
+    for (int i = 0; i < ZONES_MAX; i++) {
+        if (zone_in_use(i)) {
+            last = i;
+        }
+    }
+    for (int i = last + 1; (i < ZONES_MAX) && (slot < 0); i++) {
+        if (!zone_in_use(i)) {
+            slot = i;
+        }
+    }
+    for (int i = 0; (i < last) && (slot < 0); i++) {
+        if (!zone_in_use(i)) {
+            slot = i;
+        }
+    }
+    if (slot < 0) {
+        return -1;
+    }
+
+    memset(&zone, 0, sizeof(zone));
+    memset(zone.name, 0xFF, sizeof(zone.name));
+    for (int i = 0; (i < CODEPLUG_NAME_LENGTH) && name[i]; i++) {
+        zone.name[i] = name[i];
+    }
+    zone.index = slot;
+
+    zones_in_use[slot / 8] |= (uint8_t)(1 << (slot % 8));
+    if (!zone_write(&zone) || !flash_write(ADDR_ZONE_IN_USE, zones_in_use, sizeof(zones_in_use))) {
+        zones_in_use[slot / 8] &= (uint8_t)~(1 << (slot % 8));
+        return -1;
+    }
+
+    int number = 0;
+
+    for (int i = 0; i < slot; i++) {
+        number += zone_in_use(i) ? 1 : 0;
+    }
+    return number;
+}
+
+bool codeplug_zone_rename(int zone_number, const char *name)
+{
+    static codeplug_zone_t zone; // 176 bytes: not on the UI task stack
+
+    if ((name == NULL) || (name[0] == '\0') || !codeplug_get_zone(zone_number, &zone) || (zone.index < 0)) {
+        return false;
+    }
+    memset(zone.name, 0xFF, sizeof(zone.name));
+    for (int i = 0; (i < CODEPLUG_NAME_LENGTH) && name[i]; i++) {
+        zone.name[i] = name[i];
+    }
+    return zone_write(&zone);
+}
+
 bool codeplug_add_channel_to_zone(int zone_number, int channel)
 {
     static codeplug_zone_t zone; // 176 bytes: not on the UI task stack

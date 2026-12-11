@@ -274,6 +274,11 @@ bool codeplug_get_zone(int number, codeplug_zone_t *zone);
 // a full or invalid zone, the channel already there / not in use, or a flash error. Never reorders: the last-used
 // positions of the zone keep meaning the same thing.
 bool codeplug_add_channel_to_zone(int zone_number, int channel);
+// A new zone in the first free place (after the last one used when there is room), with its name and no channels: the
+// place it shows at in the zone list (0 ..), -1: no room, an empty name or the flash write
+int codeplug_zone_create(const char *name);
+// The name of a zone of the list (as codeplug_get_zone()); false: "all channels", an empty name or the flash write
+bool codeplug_zone_rename(int zone_number, const char *name);
 
 // The channel last used in a zone: its position in the zone (0 ..); in "all channels" (index -1) its number (1 ..)
 int codeplug_get_last_used_channel(int zone_index);
