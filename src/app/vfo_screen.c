@@ -91,7 +91,6 @@
 #include "ysf_hash.h"
 #include "ysf_wiresx.h"
 #include "ysf_wiresx_screen.h"
-#include "systime.h"
 #include "number_entry.h"
 #include "fm_radio.h"
 #include "scan.h"

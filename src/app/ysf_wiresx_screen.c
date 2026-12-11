@@ -403,7 +403,6 @@ static void list_after_unlink_step(void)
 
 static bool handle(const ui_event_t *ev)
 {
-    ysf_wiresx_tick(systime_get_ms());
     refresh_snapshot();
     list_after_unlink_step();
 
