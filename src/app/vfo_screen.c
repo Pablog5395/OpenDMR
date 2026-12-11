@@ -91,7 +91,6 @@
 #include "ysf_hash.h"
 #include "ysf_wiresx.h"
 #include "ysf_wiresx_screen.h"
-#include "systime.h"
 #include "number_entry.h"
 #include "fm_radio.h"
 #include "freq_copy_screen.h"
@@ -962,7 +961,6 @@ static bool handle(const ui_event_t *ev)
         }
     }
     // El menu WIRES-X se abre con la tecla # (ciclo DG-ID -> DTMF -> Wires-X), no con *.
-    ysf_wiresx_tick(systime_get_ms());
     if (tone_scan.active && ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_ROTARY))) {
         tone_scan.active = false; // a key stops it, on the tone it was at
         changed();

@@ -953,7 +953,6 @@ static bool handle(const ui_event_t *ev)
         }
     }
     // El menu WIRES-X se abre con la tecla # (ciclo DG-ID -> DTMF -> Wires-X), no con *.
-    ysf_wiresx_tick(systime_get_ms());
 
     switch (ev->type) {
         case UI_EVENT_ROTARY:

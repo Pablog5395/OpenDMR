@@ -88,7 +88,4 @@ bool ysf_wiresx_disconnect(void);
 /* fich: the frame's FICH (fi/fn/ft/bn/bt for the multi-frame reassembly) */
 bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int len2, const ysf_fich_t *fich);
 
-/* Periodic tick (call it every ~100 ms): handles the timeouts. */
-void ysf_wiresx_tick(uint32_t now_ms);
-
 #endif
