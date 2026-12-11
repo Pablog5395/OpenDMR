@@ -60,6 +60,12 @@ static uint32_t search_unlink_ms;      /* when the UNLINK was asked */
 static bool     list_after_unlink;     /* disconnect before asking the list (green on a room) */
 static uint32_t list_unlink_ms;        /* when the UNLINK was asked */
 
+/* Entering the host list or the search while a room is in use: ask first.
+   The room stays linked until the user answers yes, then the pending action
+   (the list or the search) runs. */
+static bool     confirm_unlink;
+static bool     confirm_for_search;    /* the prompt was for a search (else the list) */
+
 /* A timeout is the service's inactivity window plus the retry: a long ALL or
    SEARCH reply (several seconds on the air) is not cut short. */
 #define WX_PAGE_TIMEOUT_MS 10000
@@ -100,17 +106,23 @@ static bool unlink_pending(wx_state_t st)
     return (st == WX_LINKED) || (st == WX_DISCONNECTING) || (st == WX_CONNECTING);
 }
 
-/* Room name without the gateway's padding spaces */
-static void host_name(const wx_host_t *h, char *out, size_t size)
+/* The room to show: its name (without the gateway's padding spaces), or
+   "Room <id>" when the gateway sent none (a DTMF room entry). */
+static void room_label(const char *name, const uint8_t *id, char *out, size_t size)
 {
-    snprintf(out, size, "%.*s", WX_ROOM_NAME_LEN, (const char *)h->name);
+    snprintf(out, size, "%.*s", WX_ROOM_NAME_LEN, name);
     size_t n = strlen(out);
     while ((n > 0) && (out[n - 1] == ' ')) {
         out[--n] = '\0';
     }
     if (n == 0) {
-        snprintf(out, size, text(TEXT_YSF_ROOM), WX_ROOM_ID_LEN, (const char *)h->id);
+        snprintf(out, size, text(TEXT_YSF_ROOM), WX_ROOM_ID_LEN, (const char *)id);
     }
+}
+
+static void host_name(const wx_host_t *h, char *out, size_t size)
+{
+    room_label((const char *)h->name, h->id, out, size);
 }
 
 static void search_reset(void)
@@ -182,11 +194,11 @@ static void search_begin(void)
     search_selected = 0;
     search_tries = 0;
     if (ysf_wiresx_state() == WX_LINKED) {
-        /* The gateway does not answer SEARCH while in a room: disconnect first. */
-        if (ysf_wiresx_disconnect()) {
-            search_after_unlink = true;
-            search_unlink_ms = systime_get_ms();
-        }
+        /* The gateway does not answer SEARCH while in a room: ask before
+           dropping it, the user may want to keep the room. */
+        search_scan = false; /* held until the answer */
+        confirm_unlink = true;
+        confirm_for_search = true;
     } else if (ysf_wiresx_search(search_query, 0)) {
         search_waiting = true;
         search_page_ms = systime_get_ms();
@@ -294,6 +306,41 @@ static void connect_result(void)
     }
 }
 
+/* Answer to the "disconnect?" prompt: yes drops the room and runs the action
+   that asked for it (the search, or the host list). */
+static void confirm_yes(void)
+{
+    bool searching = confirm_for_search;
+
+    confirm_unlink = false;
+    if (searching) {
+        search_scan = true;
+        search_waiting = false;
+        search_done = false;
+        search_failed = false;
+        search_page = 0;
+        search_total = 0;
+        search_selected = 0;
+        search_tries = 0;
+        if (ysf_wiresx_disconnect()) {
+            search_after_unlink = true;
+            search_unlink_ms = systime_get_ms();
+        } else {
+            search_scan = false;
+            search_failed = true;
+            search_done = true;
+        }
+    } else {
+        list_after_unlink = true;
+        list_unlink_ms = systime_get_ms();
+        send_failed = !ysf_wiresx_disconnect();
+        if (send_failed) {
+            list_after_unlink = false;
+        }
+    }
+    ui_timer_start(WX_REFRESH_MS);
+}
+
 static void enter(void *arg)
 {
     int32_t *selected = ui_state();
@@ -302,6 +349,8 @@ static void enter(void *arg)
     snap_ok = false;
     send_failed = false;
     list_after_unlink = false;
+    confirm_unlink = false;
+    confirm_for_search = false;
     search_reset();
     refresh_snapshot();
     /* The previous screen may have anything below: this screen's first frame is
@@ -358,14 +407,10 @@ static void action(void)
     wx_state_t st = ysf_wiresx_state();
 
     if (st == WX_LINKED) {
-        /* Drop the room first: the gateway does not answer ALL while in one.
-           The list is asked for when the UNLINK reply arrives. */
-        list_after_unlink = true;
-        list_unlink_ms = systime_get_ms();
-        send_failed = !ysf_wiresx_disconnect();
-        if (send_failed) {
-            list_after_unlink = false;
-        }
+        /* Ask before dropping the room: the user may want to stay in it. The
+           list is asked for only after the answer and the UNLINK reply. */
+        confirm_unlink = true;
+        confirm_for_search = false;
     } else if ((st == WX_LIST) && (snap.list_count > 0)) {
         int32_t *selected = ui_state();
 
@@ -414,6 +459,19 @@ static bool handle(const ui_event_t *ev)
             search_step();
         }
         ui_timer_start(WX_REFRESH_MS);
+        return true;
+    }
+
+    /* "Disconnect this room?": Green / 1 yes, Red / 3 no. The keys are
+       swallowed until the user answers. */
+    if (confirm_unlink) {
+        if (ev->type == UI_EVENT_KEY_RELEASE) {
+            if (!ev->long_press && ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1))) {
+                confirm_yes();
+            } else if ((ev->key == UI_KEY_RED) || (!ev->long_press && (ev->key == UI_KEY_3))) {
+                confirm_unlink = false;
+            }
+        }
         return true;
     }
 
@@ -560,14 +618,7 @@ static void draw_linked(const wx_snapshot_t *v)
     int32_t x = WIDGET_SAFE + 14;
     int32_t width = FB_WIDTH - (2 * x);
 
-    snprintf(name, sizeof(name), "%.*s", WX_ROOM_NAME_LEN, v->room_name);
-    size_t n = strlen(name);
-    while ((n > 0) && (name[n - 1] == ' ')) {
-        name[--n] = '\0';
-    }
-    if (n == 0) {
-        snprintf(name, sizeof(name), text(TEXT_YSF_ROOM), WX_ROOM_ID_LEN, (const char *)v->room_id);
-    }
+    room_label(v->room_name, v->room_id, name, sizeof(name));
 
     card_draw(CARD_Y, CARD_Y + CARD_H, CARD_RADIUS, true, theme_colour(THEME_COLOUR_RX));
     draw_text(x, CARD_Y + 12, text(TEXT_YSF_CONNECTED), &font_roboto14, FONT_ALIGN_LEFT,
@@ -665,6 +716,19 @@ static void draw_search_results(const wx_snapshot_t *v)
     draw_text(WIDGET_SAFE, FOOTER_Y, footer, &font_roboto14, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
 }
 
+/* "Connected to this room: disconnect?" before loading the list or searching. */
+static void draw_confirm(const wx_snapshot_t *v)
+{
+    char name[WX_ROOM_NAME_LEN + 1];
+    char line[32];
+
+    room_label(v->room_name, v->room_id, name, sizeof(name));
+    snprintf(line, sizeof(line), "%s?", text(TEXT_YSF_DISCONNECT));
+    bars_draw_title(text(TEXT_YSF_CONNECTED), NULL);
+    list_view_draw_text(name, line, THEME_COLOUR_TEXT);
+    bars_draw_keys(text(TEXT_YES), text(TEXT_NO));
+}
+
 static void draw(void)
 {
     const wx_snapshot_t *v = view();
@@ -672,6 +736,10 @@ static void draw(void)
     char position[24];
     char buffer[64];
 
+    if (confirm_unlink) {
+        draw_confirm(v);
+        return;
+    }
     if (search_entry) {
         draw_search_entry();
         return;
