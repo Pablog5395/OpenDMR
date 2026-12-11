@@ -72,14 +72,20 @@
 #define AM_HOLD_TICKS 12     // about 300 ms (25 ms ticks) after a cut or near the target before the gain goes up
 
 // The gains of index 3 for AM, least first, each stage only going down along it (the PGA first, then the mixer, the
-// LNA, the LNA short): the BK4819 manual's dB (REG_10: LNA short 9:8, LNA 7:5, mixer 4:3, PGA 2:0), 0 to -84 dB
+// LNA, the LNA short): the BK4819 manual's dB (REG_10: LNA short 9:8, LNA 7:5, mixer 4:3, PGA 2:0), 0 to -93 dB.
+// Table adapted from the Quansheng UV-K5/K6 "AM fix" (egzumer/uv-k5-firmware-custom, am_fix.c): one entry per 1-2 dB
+// so the front-end gain can be trimmed finely to keep the AM demodulator from saturating on strong signals while still
+// offering full gain on weak ones. REG_AGC_3 (0x13) word values are the BK4819 REG_10 gain word.
 static const struct {
     uint16_t word;
     uint8_t db; // taken off
 } am_gains[] = {
-    {0x0000, 84}, {0x0100, 81}, {0x0200, 76}, {0x0300, 65}, {0x0320, 60}, {0x0340, 55}, {0x0360, 50}, {0x0380, 47},
-    {0x03A0, 45}, {0x03C0, 43}, {0x03E0, 41}, {0x03E8, 39}, {0x03F0, 36}, {0x03F8, 33}, {0x03F9, 27}, {0x03FA, 21},
-    {0x03FB, 15}, {0x03FC, 9},  {0x03FD, 6},  {0x03FE, 3},  {0x03FF, 0},
+    {0x0000, 93}, {0x0008, 91}, {0x0010, 88}, {0x0001, 87}, {0x0009, 85}, {0x0011, 82}, {0x0002, 81}, {0x000A, 79},
+    {0x0012, 76}, {0x0003, 75}, {0x000B, 73}, {0x0013, 70}, {0x0004, 69}, {0x000C, 67}, {0x000D, 64}, {0x001C, 61},
+    {0x001D, 58}, {0x001E, 55}, {0x001F, 52}, {0x003E, 50}, {0x003F, 47}, {0x005E, 45}, {0x005F, 42}, {0x007E, 40},
+    {0x007F, 37}, {0x009F, 34}, {0x00BF, 32}, {0x00DF, 30}, {0x00FF, 28}, {0x01DF, 26}, {0x01FF, 24}, {0x02BF, 23},
+    {0x02DF, 21}, {0x02FF, 19}, {0x035E, 17}, {0x035F, 14}, {0x037E, 12}, {0x037F, 9},  {0x038F, 6},  {0x03BF, 4},
+    {0x03DF, 2},  {0x03FF, 0},
 };
 #define AM_GAINS ((int)(sizeof(am_gains) / sizeof(am_gains[0])))
 

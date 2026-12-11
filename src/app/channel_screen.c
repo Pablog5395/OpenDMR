@@ -952,12 +952,7 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
     }
-    // * abre el menu WIRES-X (nuevo) en modo YSF
-    if ((ev->type == UI_EVENT_KEY_RELEASE) && (channel.mode == CODEPLUG_MODE_YSF) &&
-        (ev->key == UI_KEY_STAR)) {
-        ui_push(&ysf_wiresx_screen, NULL);
-        return true;
-    }
+    // El menu WIRES-X se abre con la tecla # (ciclo DG-ID -> DTMF -> Wires-X), no con *.
     ysf_wiresx_tick(systime_get_ms());
 
     switch (ev->type) {
