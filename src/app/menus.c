@@ -464,6 +464,8 @@ static const ui_item_t main_menu_items[] = {
     {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_LIST, &games, NULL},
     {TEXT_SCAN_LOCKOUTS, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen, (void *)&lockouts_list},
     {TEXT_FREQ_COPY, ICONS_SCAN, UI_ITEM_SCREEN, &freq_copy_screen, NULL},
+    // Last: the quick keys store the main menu's items by their place in this list
+    {TEXT_MANAGE_ZONES, ICONS_ZONE, UI_ITEM_SCREEN, &zone_manage_screen, NULL},
 };
 
 const ui_list_t main_menu = {
