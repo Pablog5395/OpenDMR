@@ -115,6 +115,7 @@ typedef struct {
     void (*name)(int index, char *buffer, size_t size);
     void (*value)(int index, char *buffer, size_t size); // right aligned, in the label colour; may be NULL
     void (*pick)(int index);
+    bool (*keys)(const ui_event_t *ev, int selected); // more keys of this list, before the pick; true: taken; may be NULL
     text_id_t action; // the left key's label; 0 (the language name, never one): Select
 } ui_pick_list_t;
 

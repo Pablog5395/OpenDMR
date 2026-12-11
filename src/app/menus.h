@@ -37,7 +37,6 @@ extern const ui_list_t main_menu;
 const ui_item_t *menus_quick_item(int menu);
 int menus_quick_id(const ui_item_t *item);
 extern const ui_pick_list_t zone_list;         // zone_list.c
-extern const ui_screen_t zone_manage_screen;   // zone_list.c: New zone / rename
 // Opens the zone picker to append a channel (the channel screen's) to a zone; for the channel quick menu
 void zone_list_add_to(int channel);
 extern const ui_screen_t firmware_info_screen; // firmware_info.c

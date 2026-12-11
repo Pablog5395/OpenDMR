@@ -606,6 +606,9 @@ static bool pick_handle(const ui_event_t *ev)
     if ((count > 0) && ui_list_quick_pick && ui_list_quick_pick(ev, p, *selected)) {
         return false;
     }
+    if ((count > 0) && p->keys && p->keys(ev, *selected)) {
+        return false;
+    }
     if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_GREEN) && (count > 0)) {
         p->pick(*selected);
         return false;
