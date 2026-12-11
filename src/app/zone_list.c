@@ -126,8 +126,9 @@ void zone_list_add_to(int channel)
 
 /*
  * The zone name screen, pushed from the zone list's "New zone" / "Edit zone" rows. The name is typed with the
- * keypad (text_entry.c), the green key writes it (SK2 + LEFT deletes, SK2 + RIGHT inserts a space), the red key
- * cancels. A new zone is empty: the channel menu's "Add to zone" fills it.
+ * keypad (text_entry.c) and is always uppercase (the tap map starts lowercase). The green key writes it (SK2 + LEFT
+ * deletes a character, holding SK2 + LEFT clears the name), the red key cancels. A new zone is empty: the channel
+ * menu's "Add to zone" fills it.
  */
 
 static struct {
@@ -138,6 +139,16 @@ static struct {
 } zname;
 
 static const ui_screen_t zone_name_screen; // below
+
+// A zone's name is always uppercase (only ASCII letters: a GB2312 character's bytes are left alone)
+static void zone_name_upper(void)
+{
+    for (char *p = zname.name; *p; p++) {
+        if ((*p >= 'a') && (*p <= 'z')) {
+            *p = (char)(*p - ('a' - 'A'));
+        }
+    }
+}
 
 static void zone_name_edit(bool create, int zone_number)
 {
@@ -157,6 +168,7 @@ static void zone_name_edit(bool create, int zone_number)
             zname.name[i] = '\0';
         }
     }
+    zone_name_upper();
     text_entry_start(&zname.entry, zname.name, CODEPLUG_NAME_LENGTH, false);
     ui_push(&zone_name_screen, NULL);
 }
@@ -203,6 +215,7 @@ static void zone_list_pick(int index)
 static bool zone_name_save(void)
 {
     text_entry_commit(&zname.entry);
+    zone_name_upper();
     if (zname.name[0] == '\0') { // no empty name, as the CPS
         ui_key_beep(SOUND_ERROR);
         return false;
@@ -250,7 +263,19 @@ static bool zone_name_handle(const ui_event_t *ev)
         }
         return false;
     }
-    return text_entry_handle(&zname.entry, ev);
+    if ((ev->type == UI_EVENT_KEY_LONG) && (ev->key == UI_KEY_LEFT) && (ev->modifiers & UI_MODIFIER_SK2)) {
+        // Holding SK2 + LEFT clears the name (a tap of SK2 + LEFT deletes one character, in text_entry.c)
+        zname.name[0] = '\0';
+        text_entry_start(&zname.entry, zname.name, CODEPLUG_NAME_LENGTH, false);
+        ui_timer_stop();
+        return true;
+    }
+    bool taken = text_entry_handle(&zname.entry, ev);
+
+    if (taken) {
+        zone_name_upper();
+    }
+    return taken;
 }
 
 static void zone_name_draw(void)
