@@ -19,6 +19,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_LANGUAGE] = "Language",
     [TEXT_NEW_CONTACT] = "New contact",
     [TEXT_NEW_ZONE] = "New zone",
+    [TEXT_EDIT_ZONE] = "Edit zone",
     [TEXT_DMR_CONTACTS] = "DMR contacts",
     [TEXT_CONTACT_DETAILS] = "Contact Details",
     [TEXT_HOTSPOT_MODE] = "Hotspot",

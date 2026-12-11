@@ -30,7 +30,8 @@
  * OpenDMR, screen: the zone list (menuZoneList.c). The zones of the codeplug and "all channels", from the
  * current one; the left key makes the zone current (the first channel of its list, no talkgroup override) and goes
  * back to the channel screen. The same picker, without "all channels", adds the channel shown to a zone.
- * SK1 names a new zone, SK2 names the selected one again (the name screen below).
+ * At the end of the list: "New zone" names a new zone, "Edit zone" names the zone in use again (the name screen
+ * below).
  */
 
 #include <stdio.h>
@@ -78,16 +79,17 @@ static void zone_pick(int index)
     ui_home();
 }
 
-static bool zone_list_keys(const ui_event_t *ev, int selected); // below, with the name screen
+static int zone_list_count(void);                          // below: the zones, "all channels", New zone, Edit zone
+static void zone_list_name(int index, char *buffer, size_t size);
+static void zone_list_pick(int index);
 
 const ui_pick_list_t zone_list = {
     .title = TEXT_ZONES,
     .icon = ICONS_ZONE,
-    .count = zone_count,
+    .count = zone_list_count,
     .current = zone_current,
-    .name = zone_name,
-    .pick = zone_pick,
-    .keys = zone_list_keys,
+    .name = zone_list_name,
+    .pick = zone_list_pick,
 };
 
 static int add_channel; // the channel to append, from the channel screen
@@ -123,9 +125,9 @@ void zone_list_add_to(int channel)
 }
 
 /*
- * The zone name screen, pushed from the zone list: a new zone (SK1) or the selected one again (SK2, not "all
- * channels"). The name is typed with the keypad (text_entry.c), the green key writes it (SK2 + LEFT deletes, SK2 +
- * RIGHT inserts a space), the red key cancels. A new zone is empty: the channel menu's "Add to zone" fills it.
+ * The zone name screen, pushed from the zone list's "New zone" / "Edit zone" rows. The name is typed with the
+ * keypad (text_entry.c), the green key writes it (SK2 + LEFT deletes, SK2 + RIGHT inserts a space), the red key
+ * cancels. A new zone is empty: the channel menu's "Add to zone" fills it.
  */
 
 static struct {
@@ -159,24 +161,43 @@ static void zone_name_edit(bool create, int zone_number)
     ui_push(&zone_name_screen, NULL);
 }
 
-static bool zone_list_keys(const ui_event_t *ev, int selected)
+// The zone list: the zones of the codeplug, "all channels", and at the end "New zone" and "Edit zone" (the zone in
+// use; its place at the end keeps the zones' numbers, and the quick keys stored for them, as they were)
+static int zone_list_count(void)
 {
-    if (ev->type != UI_EVENT_KEY_PRESS) {
-        return false;
+    return zone_count() + 2;
+}
+
+static void zone_list_name(int index, char *buffer, size_t size)
+{
+    int count = zone_count();
+
+    if (index == count) {
+        snprintf(buffer, size, "%s", text(TEXT_NEW_ZONE));
+    } else if (index == count + 1) {
+        snprintf(buffer, size, "%s", text(TEXT_EDIT_ZONE));
+    } else {
+        zone_name(index, buffer, size);
     }
-    if (ev->key == UI_KEY_SK1) { // a new zone
+}
+
+static void zone_list_pick(int index)
+{
+    int count = zone_count();
+
+    if (index == count) { // New zone
         zone_name_edit(true, 0);
-        return true;
-    }
-    if (ev->key == UI_KEY_SK2) { // the selected zone again, named
-        if (selected < zone_count() - 1) {
-            zone_name_edit(false, selected);
+    } else if (index == count + 1) { // Edit zone: the zone in use
+        int current = settings_valid() ? settings.current_zone : 0;
+
+        if ((current < 0) || (current >= count - 1)) {
+            ui_key_beep(SOUND_ERROR); // "all channels" has no zone to name
         } else {
-            ui_key_beep(SOUND_ERROR); // "all channels" has no name to change
+            zone_name_edit(false, current);
         }
-        return true;
+    } else {
+        zone_pick(index);
     }
-    return false;
 }
 
 static bool zone_name_save(void)

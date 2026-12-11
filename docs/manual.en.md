@@ -498,8 +498,8 @@ Choose the zone; "All Channels" is every channel of the codeplug.
 A channel already in the codeplug can be added to a zone from the radio: select it, then Quick Menu → Add to zone
 and pick the zone. Saving a VFO with VFO --> New Chan adds the new channel to the zone in use. Channels are appended at the end.
 
-In the zone list, SK1 names a new, empty zone (fill it with Add to zone) and SK2 renames the selected zone (not
-"All Channels"). The name is typed on the digit keys, the menu key saves it and the back key cancels; the zone shown
+At the end of the zone list: "New zone" names a new, empty zone (fill it with Add to zone), and "Edit zone" renames
+the zone in use. The name is typed on the digit keys, the menu key saves it and the back key cancels; the zone shown
 keeps its place. Reordering channels still needs the CPS.
 
 ### RSSI
