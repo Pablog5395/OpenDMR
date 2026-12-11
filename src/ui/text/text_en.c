@@ -596,4 +596,5 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_FREQ_COPY_START] = "Iniciar",
     [TEXT_FREQ_COPY_BACK] = "Atrás",
     [TEXT_FREQ_COPY_NONE] = "Ninguno",
+    [TEXT_NXDN_RATE] = "Rate",
 };

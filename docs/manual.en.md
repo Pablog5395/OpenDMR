@@ -90,7 +90,9 @@ Also: SK2 + menu key opens the channel details directly; SK2 + a digit is a quic
 
 - **Status bar** (top, on the theme's band): the time and unread messages (an envelope and how many) on the left;
   the scan icon, the keypad lock, the GPS pin (when the GPS is on: dim while it searches, lit with a fix) and the
-  battery with its percentage on the right. The whole bar turns green while receiving and red while transmitting, nothing else moves.
+  battery with its percentage on the right (the percentage left out only when that alone makes room for a screen's own
+  status, e.g. the GPS screen's "No fix"). The whole bar turns green while receiving and red while transmitting,
+  nothing else moves.
   The signal is on each screen's own S meter.
 - **Main area**: frequencies and channels on cards. On the channel screen the zone and position, the channel name
   (large, on a card), the receive and transmit frequencies (cards with a green / red edge on the left, larger when
@@ -144,7 +146,7 @@ opened and closes it. The VFO quick menu works the same.
 | Channel --> VFO | Copy this channel into the VFO in use, then go to the VFO |
 | VFO --> Channel | Overwrite this channel with the VFO in use (asks first) |
 | Filter | Analogue tone filter: `CTCSS\|DCS` hears only signals with the right tone, `None` hears all |
-| DMR Filter | None / this talk group / this contact / the talk groups of the RX group list |
+| DMR Filter | None / this talk group / this contact / the talk groups of the RX group list; also which calls P25 trunk following takes ([P25 trunk following](#p25-trunk-following)) |
 | CC Scan | On: finds the colour code by itself (the colour code filter off) |
 | TS Filter | On: only the channel's timeslot is heard |
 | Talkaround | On a repeater channel: talk direct on the receive frequency |
@@ -156,7 +158,7 @@ opened and closes it. The VFO quick menu works the same.
 <img src="manual/en/channel-details.png" alt="Channel details 1"> <img src="manual/en/channel-details-2.png" alt="Channel details 2"> <img src="manual/en/channel-details-3.png" alt="Channel details 3"> <img src="manual/en/channel-details-4.png" alt="Channel details 4">
 
 Name, receive and transmit frequencies, mode, DMR ID, colour code (the NAC on a P25 channel, the RAN on an NXDN channel, the CAN on an M17 channel, the DG-ID on a YSF channel), timeslot, TG list, contact, receive and transmit
-CTCSS/DCS, bandwidth, step, transmit timeout, Rx only, zone skip, all skip, VOX, channel power, squelch, beep, eco,
+CTCSS/DCS, bandwidth, step, transmit timeout, Rx only, P25 trunking (a P25 control channel), Rate (NXDN48 / NXDN96, NXDN only), zone skip, all skip, VOX, channel power, squelch, beep, eco,
 talker alias transmit on TS1 / TS2, APRS configuration.
 
 - ▲ ▼ choose, ◀ ▶ or the knob change;
@@ -226,9 +228,16 @@ its talk group: only its calls are followed, the other talk groups' grants are i
 second) `CC` shows before the NAC on the talk group line; no `CC`: the frequency or the NAC is wrong, or the signal is
 too weak. During a call followed, the status bar shows the voice channel's frequency (e.g. `432.5000`).
 
-**NXDN** (NXDN48, 6.25 kHz, conventional simplex voice, clear): the bottom bar shows `NXDN` and `6.25K`; below the
-frequency comes the target transmitted to (a group or an individual call), with the RAN on the right of its line
-(e.g. `RAN 1`).
+**NXDN** (NXDN48, 6.25 kHz, conventional simplex voice, clear; NXDN96 receive only): the bottom bar shows `NXDN` and
+`6.25K` (NXDN96: `12.5K`); below the frequency comes the target transmitted to (a group or an individual call), with
+the RAN on the right of its line (e.g. `RAN 1`).
+
+- **NXDN48 or NXDN96**: the **Rate** row of the channel details (on an NXDN channel or VFO; N/A in the other modes),
+  ◀ NXDN48, ▶ NXDN96. A new NXDN channel is NXDN48. The bandwidth row then shows 6.25 kHz or 12.5 kHz; it doesn't
+  change the rate.
+- **NXDN96 is received only**: conventional voice with EHR (the half-rate AMBE+2, as NXDN48), clear, e.g. a
+  commercial NXDN96 repeater's output. The PTT is refused on an NXDN96 channel ("Rx Only"). EFR voice (full rate),
+  which some NXDN96 systems use, is not decoded.
 
 - The **RAN** (radio access number, 0 - 63, 1 by default) works like DMR's colour code: only calls with the same RAN
   are received; 0 receives them all (and transmits 0). It is set in the channel details (on an NXDN channel the
@@ -275,24 +284,6 @@ comes the target, `ALL`, with the CAN on the right of its line (e.g. `CAN 0`).
   with an MMDVM hotspot (it decodes our transmissions at 0.1 - 0.2 % BER) and with real Yaesu FTM-400D recordings.
 - The CPS does not support YSF channels yet: use the VFO, or set a channel's mode to YSF in its details on the radio.
 
-**Wires-X menu** (YSF channels and VFOs): opens from the channel or VFO quick menu (the `Wires-X` row, shown
-only in YSF), from Settings → Keys (the `Wires-X` action, no key by default), or from a YSF main screen with
-the `#` cycle: `#` opens the DG-ID, `#` again there opens the DTMF room, and `#` again opens Wires-X (a quick
-double `#` still opens the DTMF room directly). The screen lists the rooms the gateway sends, 20 per page:
-
-- ▲ / ▼ choose a room; past the last one (or before the first) the next (previous) page is asked.
-- OK / green / 1 connects to the selected room; on a connected room it drops it and asks the list again
-  (the gateway does not answer `ALL` while in a room).
-- P1 (◀) opens the search keyboard: 0-9 type letters (T9; hold a digit for that number), Green searches,
-  Red deletes the last character (or leaves when nothing is typed), Red held leaves.
-- Red returns; held, home.
-
-The search asks the gateway for a name substring (the `SEARCH` command). While connected to a room the
-gateway does not answer `SEARCH`, so the radio disconnects first and then searches (as it does for the
-room list). It needs a gateway that
-implements `SEARCH` (YSFGateway `20261028 git #b709e41` or later); on Pi-Star, `Wires-X Passthrough` must be
-off so the gateway does the filtering. The room list (`ALL`) works with any gateway.
-
 **D-STAR** (JARL standard, GMSK 4800 bit/s, 12.5 kHz, simplex voice, AMBE 3600x2400): the bottom bar shows `D-STAR` and `12.5K`; below the frequency `All` (every call received is
 played, there is no callsign filter).
 
@@ -324,7 +315,7 @@ played, there is no callsign filter).
 | Filter, DMR Filter, CC Scan, TS Filter | As in the channel menu |
 | VFO --> New Chan | Save the VFO as a new channel ("New channel N"); also appended to the zone in use, unless All Channels is selected |
 | Tone scan | Find the CTCSS / DCS tone the other station uses (any key stops on the tone found) |
-| Scan low = RX / Scan high = RX | The receive frequency becomes the lower / upper limit of the VFO scan |
+| Scan low = RX / Scan high = RX | OK or right: the receive frequency becomes the lower / upper limit of the VFO scan; left: cleared (None), the scan goes back to the whole band of the receive frequency |
 
 ---
 
@@ -408,7 +399,8 @@ While transmitting:
   a held **\***; also after a Stop mode scan ended on it), Off puts it back in the scans, however it was locked out. As
   every row of the quick menu, the menu key (OK) keeps it; the back key (Cancel) puts it back as it was.
 - Main menu → **Scan lockouts** lists all of them, the kind on the right: Temp (until power off), Saved (a VFO
-  frequency), Zone skip / All skip (a channel, from the codeplug: also those set in the CPS or the channel details).
+  frequency), Zone skip / All skip (a channel, from the codeplug: also those set in the CPS or the channel details),
+  and the P25 talk groups locked out of trunk following (`P25 TG …`, Temp or Saved).
   The menu key on a row unlocks it, the last row unlocks them all.
 - Radio options: Scan delay (how long it stays), Scan dwell (the time on each channel / frequency), Scan mode (Hold /
   Pause / Stop), Scan On Boot.
@@ -615,8 +607,10 @@ with CPS".
 <img src="manual/en/gps.png" alt="GPS">
 
 Sky plot (GPS blue, BeiDou orange, filled when used), signal bars of the satellites, latitude and longitude,
-satellites, altitude, UTC and local time. **The menu key switches the GPS on / off.** With a fix the clock is set from
-the GPS; APRS and the satellite screen can use the GPS location.
+satellites, altitude, UTC and local time, and the Maidenhead locator of the fix in the top left corner. **The menu key
+switches the GPS on / off.** **◀ / ▶** switch the latitude and longitude between decimal degrees (43.6532°N) and
+degrees, minutes, seconds (43°39'12"N); the screen opens in decimal degrees. With a fix the clock is set from the GPS;
+APRS and the satellite screen can use the GPS location.
 
 ---
 
@@ -720,9 +714,6 @@ each in the source (`src/graphics/themes/`).
 | Beep vol | Volume of the key beeps and other beeps |
 | DMR beep | DMR transmit start / stop beeps |
 | RX beep | Beeps on receive: None / Carrier (when it ends) / Talker (when a DMR talker ends) / Talker+start (when it starts too) / Both (carrier and talker) / All |
-| Sound style | Classic / Chirp: carrier, talker and PTT beeps on the speaker, including FM carrier begin/end; the key, error and boot sounds are unchanged |
-| DMR air beep | Off / Start / Stop (roger beep) / Both: send the air melody as native DMR tone frames so other radios hear it |
-| Roger style | Rising / High beep / 850 Hz / 1150 Hz / 1850 Hz / Double 1k: the melody sent at both the start and the end |
 | FM Tx tones | FM transmit tones (below) |
 | DMR mic / FM mic | Microphone gain of each mode |
 | VOX Thres. / VOX Tail | VOX: 0 = off, smaller is more sensitive; how long it keeps transmitting after you stop |
@@ -777,8 +768,8 @@ Once the stock sector is back (a backup written back, for example), it is used a
   PTT (the beacon goes out on the channel after each transmission). A channel opts in by naming a configuration: one
   without it never beacons, and a receive-only channel never beacons either. With no beacon frequency, an FM channel
   beacons on its own frequency; a DMR, P25, NXDN, AM or USB channel never beacons. PTT mode beacons only on FM
-  channels. The radio's channel editor offers the APRS configuration only on FM channels; on a DMR, P25 or NXDN channel
-  it can only be set with the CPS. While the beacon goes out the radio tunes FM to that frequency for the frame and
+  channels. The configuration is chosen in the CPS or on the radio (Channel details, APRS), on a channel of any mode.
+  While the beacon goes out the radio tunes FM to that frequency for the frame and
   comes back: the channel you had selected is left as it was, and a call being received holds the beacon for the next
   round.
 - "Transmit QSY" (in the APRS configuration, in the CPS): the beacon's comment begins with the channel's voice
@@ -903,12 +894,12 @@ firmware: see the README.
 - No voice prompts (the radio has no voice data).
 - The calibration is read only: power and oscillator can't be changed.
 - Safe Pwr-On and Sat (Manual / Auto) have no effect yet.
-- P25: simplex group calls in clear only; known issues in [docs/p25.md](p25.md), section 6.
-- NXDN: NXDN48 simplex in clear only (no NXDN96, trunking or encryption); a caller shows as its ID, there is no NXDN
-  ID to callsign database yet.
+- P25: simplex group calls in clear only; trunked systems can only be followed and listened to (Phase 1, see P25
+  trunk following); known issues in [docs/p25.md](p25.md), section 6.
+- NXDN: NXDN48 simplex in clear; NXDN96 received only (EHR voice, clear; no EFR); no trunking or encryption; a caller
+  shows as its ID, there is no NXDN ID to callsign database yet.
 - M17: simplex voice and text messages only (no other packet data, no encryption), always to ALL; the voice is duller than DMR / NXDN (Codec 2 3200).
-- YSF: DN (V/D mode 2) simplex voice only, always to ALL; VW (full rate) is shown, not played; the Wires-X
-  menu handles the room list, connect / disconnect and `SEARCH` only (no Wires-X voice, pictures or other
-  data). GPS rides in DN / V-D1 calls only (VW has none); the transmit side has not been tested with a Yaesu radio.
+- YSF: DN (V/D mode 2) simplex voice only, always to ALL; VW (full rate) is shown, not played; no Wires-X, pictures or
+  other data. GPS rides in DN / V-D1 calls only (VW has none); the transmit side has not been tested with a Yaesu radio.
 - D-STAR: voice and the message (no GPS / D-PRS, fast data); one repeater (the CPS's General page); YOUR set in the CPS only; tone frames are not played.
 - Not fully tested on the air yet: the hotspot's CW ID, satellite passes, talkaround, distance sort.

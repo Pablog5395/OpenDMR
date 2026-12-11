@@ -600,6 +600,7 @@ typedef enum {
     TEXT_FREQ_COPY_START,
     TEXT_FREQ_COPY_BACK,
     TEXT_FREQ_COPY_NONE,
+    TEXT_NXDN_RATE,
     TEXT_COUNT
 } text_id_t;
 
