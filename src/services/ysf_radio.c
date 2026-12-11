@@ -61,6 +61,7 @@
 #include "ysf_radio.h"
 #include "ysf_wiresx.h"
 #include "ui.h"
+#include "lock_screen.h"
 #include "last_heard.h"
 #include "voice_play.h"
 #include "afrx.h"
@@ -584,6 +585,17 @@ bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
     if (data == NULL || len == 0 || len > 40 ||
         wx_cmd_pending || dtmf_pending || afrx_transmitting() || !afrx_running(&ops)) {
         return false;
+    }
+    if (lock_screen_refuses_tx()) {
+        return false; // a transmission outside the home screens while locked
+    }
+    char name[9];
+    codeplug_get_radio_name(name);
+    if (!codeplug_name_is_callsign(name)) {
+        return false; // sent from the radio name: none to send from
+    }
+    if (!data_claim(DATA_WX)) {
+        return false; // a DTMF, GPS or Wires-X transmission is already pending
     }
 
     /* Wrap the command the way a Yaesu radio does: [seq][data..][0x03][CRC]. */

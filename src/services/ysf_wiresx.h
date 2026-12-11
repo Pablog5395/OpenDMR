@@ -92,7 +92,4 @@ bool ysf_wiresx_disconnect(void);
 /* fich: FICH del frame (para saber fn/ft del reensamblado multi-frame) */
 bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int len2, const ysf_fich_t *fich);
 
-/* Tick periodico (llamar cada ~100 ms): gestiona timeouts. */
-void ysf_wiresx_tick(uint32_t now_ms);
-
 #endif

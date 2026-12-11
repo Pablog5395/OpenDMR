@@ -39,7 +39,9 @@
 #define WX_RESP_CONN   0x41U
 
 /* Published state and the request in flight: guarded by taskENTER_CRITICAL().
-   The receive task is the only writer of the list and room fields. */
+   The receive task is the only writer of the list fields; room_id / room_name /
+   state are also written from the UI task (connect / note_room) under the
+   same lock, so they are safe, just not receive-task-only. */
 static struct {
     wx_view_t view;
     uint32_t rx_ms;       /* the last frame of the reply (activity timeout) */
@@ -58,6 +60,8 @@ typedef struct {
     uint8_t cur[50];      /* the list entry being assembled */
     uint16_t total;       /* ALL/SEARCH: the total from data[25..27] */
     uint8_t status;       /* CONNECT reply: data[35] */
+    uint8_t conn_room_id[WX_ROOM_ID_LEN]; /* CONNECT reply: room id, copied to shared.view only when ok */
+    char conn_room_name[WX_ROOM_NAME_LEN + 1]; /* CONNECT reply: room name, copied to shared.view only when ok */
     uint8_t bt;
     uint8_t cur_bn;
     uint8_t entry_count;  /* valid entries written to the list slots */
@@ -223,11 +227,11 @@ static void wx_rx_byte(uint8_t b)
             break;
     }
     if ((rx.type == WX_RESP_CONN) && (pos >= 36) && (pos <= 40)) {
-        shared.view.room_id[pos - 36] = b;
+        rx.conn_room_id[pos - 36] = b;
     } else if ((rx.type == WX_RESP_CONN) && (pos >= 41) && (pos <= 56)) {
-        shared.view.room_name[pos - 41] = (char)b;
+        rx.conn_room_name[pos - 41] = (char)b;
         if (pos == 56) {
-            shared.view.room_name[WX_ROOM_NAME_LEN] = '\0';
+            rx.conn_room_name[WX_ROOM_NAME_LEN] = '\0';
         }
     }
     if ((rx.type == WX_RESP_ALL) && (pos >= 29)) {
@@ -299,10 +303,16 @@ static void wx_rx_complete(void)
             if (ok) {
                 if (rx.status == '3') {
                     shared.view.state = WX_LINKED; /* the connect reply sets its own state */
+                    memcpy(shared.view.room_id, rx.conn_room_id, WX_ROOM_ID_LEN);
+                    memcpy(shared.view.room_name, rx.conn_room_name, WX_ROOM_NAME_LEN + 1);
                 } else if (rx.status == '2') {
                     shared.view.state = WX_IDLE;
+                    memset(shared.view.room_id, 0, WX_ROOM_ID_LEN);
+                    shared.view.room_name[0] = '\0';
                 } else {
                     shared.view.state = WX_REFUSED;
+                    memset(shared.view.room_id, 0, WX_ROOM_ID_LEN);
+                    shared.view.room_name[0] = '\0';
                 }
             }
         }
@@ -340,6 +350,13 @@ wx_state_t ysf_wiresx_state(void)
     wx_state_t state;
 
     lock();
+    /* Inactivity timeout: a reply that stops arriving for 6 s is dead even if
+       the screen that asked for it was left (ysf_wiresx_tick() only runs while
+       the Wires-X screen is open). */
+    if (shared.rx_all && ((systime_get_ms() - shared.rx_ms) >= WX_TIMEOUT_MS)) {
+        shared.view.state = WX_TIMEOUT;
+        shared.rx_all = false;
+    }
     state = shared.view.state;
     unlock();
     return state;
@@ -467,6 +484,12 @@ void ysf_wiresx_note_room(const uint8_t room_id[WX_ROOM_ID_LEN])
         return;
     }
     lock();
+    /* Inactivity timeout: a stalled reply frees the service so a DTMF room
+       change is not blocked forever by a reply that never came. */
+    if (shared.rx_all && ((systime_get_ms() - shared.rx_ms) >= WX_TIMEOUT_MS)) {
+        shared.view.state = WX_TIMEOUT;
+        shared.rx_all = false;
+    }
     if (shared.rx_all || (shared.view.state == WX_CONNECTING) ||
         (shared.view.state == WX_DISCONNECTING)) {
         unlock();
@@ -527,9 +550,6 @@ bool ysf_wiresx_connect(const uint8_t room_id[5])
         return false;
     }
     request_start(WX_CONNECTING, -1, false);
-    lock();
-    memcpy(shared.view.room_id, room_id, WX_ROOM_ID_LEN);
-    unlock();
     return true;
 }
 
@@ -547,16 +567,6 @@ bool ysf_wiresx_disconnect(void)
     }
     request_start(WX_DISCONNECTING, -1, false);
     return true;
-}
-
-void ysf_wiresx_tick(uint32_t now_ms)
-{
-    lock();
-    if (shared.rx_all && ((now_ms - shared.rx_ms) >= WX_TIMEOUT_MS)) {
-        shared.view.state = WX_TIMEOUT;
-        shared.rx_all = false;
-    }
-    unlock();
 }
 
 bool ysf_wiresx_rx_data(const uint8_t *dch1, int len1, const uint8_t *dch2, int len2, const ysf_fich_t *fich)

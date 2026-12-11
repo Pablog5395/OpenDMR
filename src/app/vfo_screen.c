@@ -89,6 +89,8 @@
 #include "quick_keys.h"
 #include "tx_target.h"
 #include "ysf_hash.h"
+#include "ysf_wiresx.h"
+#include "ysf_wiresx_screen.h"
 #include "number_entry.h"
 #include "fm_radio.h"
 #include "systime.h"
