@@ -126,9 +126,9 @@ void zone_list_add_to(int channel)
 
 /*
  * The zone name screen, pushed from the zone list's "New zone" / "Edit zone" rows. The name is typed with the
- * keypad (text_entry.c) and is always uppercase (the tap map starts lowercase). The green key writes it (SK2 + LEFT
- * deletes a character, holding SK2 + LEFT clears the name), the red key cancels. A new zone is empty: the channel
- * menu's "Add to zone" fills it.
+ * keypad (text_entry.c) and is always uppercase (the tap map starts lowercase). The green key writes it; the red
+ * key deletes a character (with an empty name it cancels), SK2 + LEFT deletes one too and holding SK2 + LEFT
+ * clears the name. A new zone is empty: the channel menu's "Add to zone" fills it.
  */
 
 static struct {
@@ -244,6 +244,22 @@ static bool zone_name_save(void)
     return true;
 }
 
+// Deletes the name's last character (a GB2312 character is two bytes, as in text_entry.c), the cursor at the end
+static void zone_name_backspace(void)
+{
+    int len, at = 0, last = 0;
+
+    text_entry_commit(&zname.entry); // the tapped character counts as written
+    len = (int)strlen(zname.name);
+    while (at < len) {
+        last = at;
+        at += (((uint8_t)zname.name[at] >= 0xA1) && (zname.name[at + 1] != 0)) ? 2 : 1;
+    }
+    zname.name[last] = '\0';
+    text_entry_start(&zname.entry, zname.name, CODEPLUG_NAME_LENGTH, false);
+    ui_timer_stop();
+}
+
 static void zone_name_leave(void)
 {
     ui_timer_stop();
@@ -258,7 +274,11 @@ static bool zone_name_handle(const ui_event_t *ev)
         if (ev->type == UI_EVENT_KEY_LONG) {
             ui_home();
         } else if ((ev->type == UI_EVENT_KEY_RELEASE) && !ev->long_press) {
-            ui_timer_stop();
+            if (zname.name[0] != '\0') { // backspace: one character at a time
+                zone_name_backspace();
+                return true;
+            }
+            ui_timer_stop(); // an empty name: back leaves (cancel)
             ui_pop();
         }
         return false;
