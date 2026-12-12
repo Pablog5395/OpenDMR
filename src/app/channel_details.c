@@ -54,6 +54,7 @@
 #include "codeplug_text.h"
 #include "vfo_screen.h"
 #include "channel_screen.h"
+#include "aprs_path.h"
 #include "tones.h"
 #include "text_entry.h"
 #include "power.h"
@@ -87,6 +88,7 @@ enum {
     ITEM_TA_TX_TS1,
     ITEM_TA_TX_TS2,
     ITEM_APRS,
+    ITEM_APRS_PATH,
     ITEM_FORCE_DMO,
     ITEM_COUNT
 };
@@ -136,6 +138,8 @@ static text_entry_t name_entry;
 static int shift_index;
 static digit_entry_t entry; // Rx, Tx, DMR ID
 static int entry_item;
+static uint8_t path_preset;          // the APRS path preset edited here (aprs_path.c flash, not the channel struct)
+static uint8_t path_preset_original; // as it was when the screen was entered
 
 int channel_details_current_ref(void)
 {
@@ -310,6 +314,19 @@ static void step_aprs(int direction)
     }
 }
 
+// The APRS path presets (aprs_path.c): FOLLOW (0xFF, the codeplug config) then 0 .. APRS_PATH_PRESET_MAX (direct,
+// WIDE1-1, ... ARISS, APRSAT). Shown as an index 0 .. PRESET_MAX+1 and mapped back.
+static void step_aprs_path(int direction)
+{
+    int index = (path_preset == APRS_PATH_FOLLOW) ? 0 : ((int)path_preset + 1);
+
+    index += direction;
+    if ((index < 0) || (index > (int)(APRS_PATH_PRESET_MAX + 1))) {
+        return;
+    }
+    path_preset = (index == 0) ? APRS_PATH_FOLLOW : (uint8_t)(index - 1);
+}
+
 // LEFT (-1) / RIGHT (+1) on an item, as menuChannelDetails.c handleEvent()
 static void change(int item, int direction, bool fast, uint8_t modifiers)
 {
@@ -458,6 +475,9 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
         case ITEM_APRS: // every mode: a DMR channel sends its position over DMR with it (aprs.c, #269)
             step_aprs(direction);
             break;
+        case ITEM_APRS_PATH:
+            step_aprs_path(direction);
+            break;
         default:
             break;
     }
@@ -508,6 +528,7 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
         [ITEM_TA_TX_TS1] = TEXT_TRANSMITTALKERALIASTS1,
         [ITEM_TA_TX_TS2] = TEXT_TRANSMITTALKERALIASTS2,
         [ITEM_APRS] = TEXT_APRS,
+        [ITEM_APRS_PATH] = TEXT_APRS_PATH,
         [ITEM_FORCE_DMO] = TEXT_DMR_FORCE_DMO,
     };
     bool fm = !is_dmr();
@@ -714,6 +735,63 @@ static void format_item(int item, char *label, size_t label_size, char *out, siz
                 }
             }
             break;
+        case ITEM_APRS_PATH: { // the channel's own APRS path preset (aprs_path.c), not in the channel struct
+            const char *preset;
+
+            if (path_preset == APRS_PATH_FOLLOW) {
+                // the codeplug configuration's paths
+                snprintf(out, size, "%s", text(TEXT_NONE));
+                if (edit->aprs_config_index != 0) {
+                    codeplug_aprs_config_t config;
+                    bool first = true;
+                    size_t at = 0;
+
+                    if (codeplug_get_aprs_config((int)edit->aprs_config_index, &config)) {
+                        for (int p = 0; p < 2; p++) {
+                            const codeplug_aprs_path_t *path = &config.paths[p];
+                            int n = 0;
+
+                            if ((path->name[0] == 0) || ((uint8_t)path->name[0] == 0xFF)) {
+                                continue;
+                            }
+                            while ((n < 6) && (path->name[n] != 0) && ((uint8_t)path->name[n] != 0xFF)) {
+                                n++;
+                            }
+                            if (n == 0) {
+                                continue;
+                            }
+                            if (!first && (at < size - 1)) {
+                                out[at++] = ',';
+                            }
+                            first = false;
+                            for (int k = 0; k < n; k++) {
+                                if (at < size - 1) {
+                                    out[at++] = path->name[k];
+                                }
+                            }
+                            if (path->ssid != 0) {
+                                if (at < size - 2) {
+                                    out[at++] = '-';
+                                    out[at++] = (char)('0' + path->ssid);
+                                }
+                            }
+                        }
+                        out[at] = 0;
+                    }
+                }
+                if (out[0] == 0) {
+                    snprintf(out, size, "%s", text(TEXT_OFF));
+                }
+                break;
+            }
+            preset = aprs_path_preset_text(path_preset);
+            if (preset[0] == 0) {
+                snprintf(out, size, "%s", text(TEXT_OFF));
+            } else {
+                snprintf(out, size, "%s", preset);
+            }
+            break;
+        }
         case ITEM_FORCE_DMO:
             snprintf(out, size, "%s", (fm ? na : on_off(edit->libre_dmr_flag1 & FLAG1_FORCE_DMO)));
             break;
@@ -790,6 +868,8 @@ static void enter(void *arg)
         return;
     }
     memcpy(&original, edit, sizeof(original));
+    path_preset_original = aprs_path_get(ref);
+    path_preset = path_preset_original;
 
     codeplug_name_to_string(edit->name, name, NAME_LENGTH);
     name_editable = !is_vfo();
@@ -806,6 +886,10 @@ static void save(void)
     if (name_editable && (name[0] != '\0')) {
         memset(edit->name, 0xFF, NAME_LENGTH);
         memcpy(edit->name, name, strlen(name));
+    }
+    if (path_preset != path_preset_original) {
+        aprs_path_set(ref, path_preset); // our own flash block (aprs_path.c)
+        path_preset_original = path_preset;
     }
     if (memcmp(edit, &original, sizeof(original)) == 0) {
         return;
@@ -827,7 +911,8 @@ static bool changed(void)
         return false;
     }
     codeplug_name_to_string(original.name, was, NAME_LENGTH);
-    return (memcmp(edit, &original, sizeof(original)) != 0) || (name_editable && (strcmp(was, name) != 0));
+    return (memcmp(edit, &original, sizeof(original)) != 0) || (name_editable && (strcmp(was, name) != 0)) ||
+           (path_preset != path_preset_original);
 }
 
 // Cancel: the channel or VFO as it was when the screen was entered, nothing written
@@ -837,6 +922,7 @@ static void put_back(void)
         return;
     }
     memcpy(edit, &original, sizeof(original));
+    path_preset = path_preset_original; // not written: the flash block only changes on OK (save())
     codeplug_name_to_string(edit->name, name, NAME_LENGTH);
     text_entry_start(&name_entry, name, NAME_LENGTH, false);
 }

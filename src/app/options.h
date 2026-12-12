@@ -36,5 +36,6 @@ extern const ui_list_t general_options; // general_options.c
 extern const ui_list_t radio_options;   // radio_options.c
 extern const ui_list_t sound_options;   // sound_options.c
 extern const ui_list_t aprs_options;    // aprs_options.c
+extern const ui_list_t aprs_satellite_options; // aprs_satellite.c
 
 #endif
