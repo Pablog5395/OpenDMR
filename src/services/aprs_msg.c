@@ -38,6 +38,7 @@
 #include "aprs_parse.h"
 #include "aprs_path.h"
 #include "radio.h"
+#include "sms.h"
 
 static aprs_msg_in_t inbound[APRS_MESSAGES];
 static int inbound_count = 0;          // 0 .. APRS_MESSAGES
@@ -208,6 +209,10 @@ bool aprs_msg_on_packet(const aprs_packet_t *p)
     if (p->type == APRS_T_TELEMETRY) {
         return false;
     }
+    // Only text messages for us (or for us in a third party): the ring and the SMS inbox are the station's own
+    if ((p->addressee[0] == 0) || !call_matches_ours(p->addressee)) {
+        return false;
+    }
     // Dedup: same from + msgno within 30 s (only if msgno present)
     if (is_dup(p->call, p->msgno)) {
         return false;
@@ -229,6 +234,7 @@ bool aprs_msg_on_packet(const aprs_packet_t *p)
     msg.ms = systime_get_ms();
     msg.read = false;
     inbound_push(&msg);
+    sms_aprs_text(p->call, p->text); // also into the Messages inbox (sms.c), as an SMS_MODE_APRS record
     return true;
 }
 
