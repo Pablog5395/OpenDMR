@@ -51,6 +51,8 @@
 #include "fm_radio.h"
 #include "radio.h"
 #include "gps.h"
+#include "aprs_path.h"
+#include "aprs_msg.h"
 #include "rx_capture.h"
 #include "sound.h"
 #include "flash.h"
@@ -108,6 +110,8 @@ int main(void)
     debug_log_init();
     security_load();
     extra_options_load();
+    aprs_path_load();
+    aprs_msg_init();
     sms_init();
     panel_init();
     theme_init();

@@ -55,6 +55,8 @@
 #include "hotspot.h"
 #include "tones.h"
 #include "aprs.h"
+#include "aprs_msg.h"
+#include "aprs_path.h"
 #include "extra_options.h"
 #include "crc.h"
 #include "util.h"
@@ -222,24 +224,157 @@ static void put_address(const char *name, size_t max, uint8_t ssid, bool last)
     put_char((uint8_t)(((ssid + '0') << 1) + (last ? 1 : 0)), true);
 }
 
-// A digipeater path of the configuration: its name not empty (0 or 0xFF, as the CPS leaves it)
-static bool path_used(const codeplug_aprs_path_t *path)
+// The radio's own callsign (base call): codeplug_get_radio_name + valid check.
+static bool own_base_call(char *out, size_t max)
 {
-    return (path->name[0] != 0) && ((uint8_t)path->name[0] != 0xFF);
+    char name[16];
+
+    codeplug_get_radio_name(name);
+    size_t n = 0;
+    while ((n < max - 1) && (name[n] != 0) && ((uint8_t)name[n] != 0xFF) && (name[n] != ' ')) {
+        out[n] = name[n];
+        n++;
+    }
+    out[n] = 0;
+    return codeplug_name_is_callsign(out);
 }
 
-// Destination, source, then the paths used (none: the source is the last address; the main firmware sent an address
-// of spaces then, and took a path 2 of 0xFF for one)
+// bool aprs_has_own_call(void): the radio has a valid callsign
+bool aprs_has_own_call(void)
+{
+    char base[APRS_CALL_MAX];
+
+    if (!own_base_call(base, sizeof(base))) {
+        return false;
+    }
+    char own[APRS_CALL_MAX];
+    uint8_t ssid = aprs.config.sender_ssid;
+    if (!own_base_call(own, sizeof(own))) {
+        return false;
+    }
+    if (ssid) {
+        int n = strlen(own);
+        if (n < APRS_CALL_MAX - 1) {
+            own[n] = '-';
+            own[n + 1] = (char)('0' + ssid);
+            own[n + 2] = 0;
+        }
+    }
+    return true;
+}
+
+// bool aprs_is_addressed_to_me(const char *call): the call matches our own (exact or base call match)
+bool aprs_is_addressed_to_me(const char *call)
+{
+    if (!aprs_has_own_call()) {
+        return false;
+    }
+    if (aprs_is_own(call)) {
+        return true;
+    }
+    char base[APRS_CALL_MAX];
+    char own[APRS_CALL_MAX];
+
+    strncpy(base, call, APRS_CALL_MAX - 1);
+    base[APRS_CALL_MAX - 1] = 0;
+    char *dash = strchr(base, '-');
+    if (dash) {
+        *dash = 0;
+    }
+    if (!own_base_call(own, sizeof(own))) {
+        return false;
+    }
+    dash = strchr(own, '-');
+    if (dash) {
+        *dash = 0;
+    }
+    return strcmp(base, own) == 0;
+}
+
+static void put_header(const char *call);
+static void put_crc(void);
+static bool digital_call_active(void);
+
+// General APRS TX (messages, ACKs, status): the info field (":ADDRESSEE:text", ":ADDRESSEE:ack12", ">status") with
+// the channel's resolved path (put_header); no beaconing mode / enabled needed, only a valid callsign. FM channel
+// (or the config's freq), the radio task's APRS send. False: nothing to send, no callsign, radio busy.
+bool aprs_send_info(const char *info)
+{
+    char call[16];
+    uint32_t frequency = 0;
+    codeplug_channel_t channel;
+
+    if ((info == NULL) || (info[0] == 0) || aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting) {
+        return false;
+    }
+    if (radio_is_scanning() || radio_is_transmitting() || hotspot_active() || digital_call_active()) {
+        return false;
+    }
+    memset(&ax25, 0, sizeof(ax25));
+    codeplug_get_radio_name(call);
+    call[6] = 0;
+    if (!codeplug_name_is_callsign(call)) {
+        return false;
+    }
+    put_flags(32); // ~213 ms of flags, as build_frame()
+    ax25.crc = CRC16_AX25.start;
+    put_header(call);
+    put_string(info);
+    put_crc();
+    put_flags(3);
+    if (aprs.s.mode != MODE_PTT) {
+        frequency = aprs_config_frequency(&aprs.config);
+    }
+    if ((frequency == 0) && radio_get_channel(&channel)) {
+        frequency = channel.rx_freq;
+    }
+    aprs.request = radio_aprs_send(ax25.buffer, ax25.bit, (aprs.config.flags & 0x01) != 0, frequency);
+    if (aprs.request == 0) {
+        return false;
+    }
+    aprs.waiting = true;
+    aprs.waiting_auto = false; // manual: an error tone if it doesn't go out (sent())
+    return true;
+}
+
+// The digipeaters of the next frame, when a caller forces them (the APRS satellite menu's manual send, one alias
+// on a chosen frequency): put_header() takes them instead of resolving the channel's path (aprs_path.c)
+static bool header_override;
+static aprs_digi_t header_digis[2];
+static int header_digi_count;
+// The satellite screen's frame (send_satellite_beacon(): the named configuration swapped in): its paths as they are
+static bool satellite_frame;
+
+// The frequency the next frame goes out on, as send_beacon() decides it (the configuration's, in PTT mode the
+// channel's): the path resolution needs it (a satellite frequency forbids terrestrial paths)
+static uint32_t tx_frequency_for_path(void)
+{
+    codeplug_channel_t channel;
+    uint32_t frequency = 0;
+
+    if (aprs.s.mode != MODE_PTT) {
+        frequency = aprs_config_frequency(&aprs.config);
+    }
+    if ((frequency == 0) && radio_get_channel(&channel)) {
+        frequency = channel.rx_freq;
+    }
+    return frequency;
+}
+
+// Destination, source, then the resolved paths (none: the source is the last address; the main firmware sent an
+// address of spaces then, and took a path 2 of 0xFF for one). The paths are the channel's preset when the radio has
+// one, else the configuration's (aprs_path_resolve(): a satellite frequency or an ARISS / APRSAT preset goes one hop)
 static void put_header(const char *call)
 {
     const codeplug_aprs_config_t *c = &aprs.config;
-    const codeplug_aprs_path_t *paths[2];
-    int count = 0;
+    aprs_digi_t digis[2];
+    int count;
 
-    for (int p = 0; p < 2; p++) {
-        if (path_used(&c->paths[p])) {
-            paths[count++] = &c->paths[p];
-        }
+    if (header_override) {
+        memcpy(digis, header_digis, sizeof(digis));
+        count = header_digi_count;
+    } else {
+        count = aprs_path_resolve(aprs_path_current_ref(), c, tx_frequency_for_path(), satellite_frame, digis);
     }
     for (size_t i = 0; i < strlen(DESTINATION); i++) {
         put_char((uint8_t)(DESTINATION[i] << 1), true);
@@ -247,7 +382,7 @@ static void put_header(const char *call)
     put_char((uint8_t)('0' << 1), true);
     put_address(call, 6, c->sender_ssid, count == 0);
     for (int p = 0; p < count; p++) {
-        put_address(paths[p]->name, sizeof(paths[p]->name), paths[p]->ssid, (p == (count - 1)));
+        put_address(digis[p].name, sizeof(digis[p].name), digis[p].ssid, (p == (count - 1)));
     }
     put_char(0x03, true);
     put_char(0xF0, true);
@@ -748,6 +883,12 @@ static bool send_beacon(bool forced)
     if (codeplug_channel_rx_only(&channel) || !aprs.has_config) {
         return false;
     }
+    // Satellite traffic is manual only: no periodic auto / smart beacon on a satellite frequency (145.825 /
+    // 437.825 MHz, Doppler included) or with a satellite path preset, or the terrestrial digipeaters would repeat
+    // the downlink on the ground. A forced send ("Send beacon now", the satellite menu) and the PTT mode still go
+    if (!manual && aprs_path_is_satellite_tx(aprs_path_current_ref(), tx_frequency_for_path())) {
+        return false;
+    }
     if (!forced && (aprs.s.mode == MODE_PTT) && aprs.next_beacon_running &&
         ((int32_t)(systime_get_ms() - aprs.next_beacon_ms) < 0)) {
         return false; // not yet
@@ -954,7 +1095,11 @@ static bool send_satellite_beacon(void)
     aprs.fixed_lat = NAN;
     aprs.fixed_lon = NAN;
     if (aprs.has_config && position_now(&here)) {
-        uint16_t bits = build_frame(&here, &here);
+        uint16_t bits;
+
+        satellite_frame = true; // the named configuration's own paths, no per-channel preset over it
+        bits = build_frame(&here, &here);
+        satellite_frame = false;
 
         aprs.request = bits ? radio_aprs_send(ax25.buffer, bits, (aprs.config.flags & 0x01) != 0, 0) : 0;
         ok = (aprs.request != 0);
@@ -970,6 +1115,45 @@ static bool send_satellite_beacon(void)
         notice(TEXT_NOTICE_SENDING, UI_NOTICE_TX, NOTICE_SENDING_MS);
     }
     return ok;
+}
+
+// The APRS satellite menu's manual beacon (aprs_satellite.c): the channel's configuration and position, one alias
+// (ARISS/APRSAT, aprs_path.c) on the menu's ISS frequency (145.825 / 437.825 MHz). No config or no position (or
+// busy) => the error tone, as aprs_send_satellite().
+void aprs_send_satellite_manual(void)
+{
+    location_t here;
+    uint16_t bits;
+    uint8_t preset = aprs_path_sat_via_preset();
+    const char *alias = aprs_path_preset_text(preset);
+    uint32_t frequency = aprs_path_sat_freq();
+
+    // Input task context: send directly (aprs_tick() is the caller loop via the menu's select()). We queue through
+    // the same waiting machinery as send_satellite_beacon().
+    if (aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting || !aprs.has_config || !position_now(&here)) {
+        sound_play(SOUND_ERROR);
+        notice(TEXT_NOTICE_NOT_SENT, UI_NOTICE_ERROR, NOTICE_RESULT_MS);
+        return;
+    }
+    // One hop through the alias, on the satellite frequency: no terrestrial path, whatever the channel's preset
+    header_override = true;
+    header_digi_count = 1;
+    memset(&header_digis[0], 0, sizeof(header_digis[0]));
+    strncpy(header_digis[0].name, alias, sizeof(header_digis[0].name) - 1);
+    header_digis[0].ssid = 0;
+    bits = build_frame(&here, &here);
+    header_override = false;
+    header_digi_count = 0;
+    aprs.request = bits ? radio_aprs_send(ax25.buffer, bits, (aprs.config.flags & 0x01) != 0, frequency) : 0;
+    if (aprs.request == 0) {
+        sound_play(SOUND_ERROR);
+        notice(TEXT_NOTICE_NOT_SENT, UI_NOTICE_ERROR, NOTICE_RESULT_MS);
+        return;
+    }
+    aprs.waiting = true;
+    aprs.waiting_auto = false;
+    aprs.sending = here;
+    notice(TEXT_NOTICE_SENDING, UI_NOTICE_TX, NOTICE_SENDING_MS);
 }
 
 static bool corner_pegging(double *speed_mps, uint32_t *time_diff)
@@ -1214,10 +1398,12 @@ void aprs_tick(void)
 
     if ((aprs.s.mode == MODE_OFF) || !aprs.enabled || !aprs.has_config || radio_is_scanning() ||
         ((int32_t)(systime_get_ms() - aprs.check_ms) < 0)) {
+        aprs_msg_tick(); // messages/ACKs run even with beaconing off
         return;
     }
     aprs.check_ms = systime_get_ms() + CHECK_MS;
     check();
+    aprs_msg_tick();
 }
 
 // The beaconing is on (SK1 + 1), not suspended; the bottom bar's "@"
