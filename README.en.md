@@ -1,4 +1,4 @@
-# OpenDMR — open firmware for the Baofeng DM-32UV
+# Peperina — open firmware for the Baofeng DM-32UV (an OpenDMR fork)
 
 [中文](README.md) · **[Installation guide](docs/installation.en.md)** · **[User manual](docs/manual.en.md)** · [Support OpenDMR](#support-opendmr)
 

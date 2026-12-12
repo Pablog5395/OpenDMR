@@ -44,6 +44,7 @@
 #include "systime.h"
 #include "datetime.h"
 #include "debug_log.h"
+#include "peperina.h"
 
 #define XSTRINGIFY(x) STRINGIFY(x)
 #define STRINGIFY(x)  #x
@@ -475,7 +476,7 @@ void debug_log_start(void)
     const char *version = "?";
 #endif
 
-    debug_log("start: OpenDMR %s built %s %s", version, __DATE__, __TIME__);
+    debug_log("start: %s (%s) built %s %s", PEPERINA_VERSION, version, __DATE__, __TIME__);
     if (datetime_is_valid()) {
         datetime_fields_t t;
 

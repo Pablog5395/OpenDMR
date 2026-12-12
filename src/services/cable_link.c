@@ -52,6 +52,7 @@
 #include "hotspot.h"
 #include "dmr_ids.h"
 #include "panel.h"
+#include "peperina.h"
 #include "radio.h"
 #include "serial_update.h"
 #include "dmr_compat.h"
@@ -199,9 +200,6 @@ static uint32_t expected_length(uint32_t received)
     return 0;
 }
 
-#define XSTRINGIFY(x) STRINGIFY(x)
-#define STRINGIFY(x)  #x
-
 // The build time as the CPS parses it: "yyyymmddhhmmss" (from __DATE__ "Nov  5 2026" and __TIME__ "08:19:12")
 static void build_date_time(char *out, size_t size)
 {
@@ -270,11 +268,7 @@ static uint32_t handle_read(void)
         memset(&radio_info, 0, sizeof(radio_info));
         radio_info.struct_version = 0x03;
         radio_info.radio_type = CPS_RADIO_TYPE_DM32;
-#if defined(GITVERSION)
-        snprintf(radio_info.git_revision, sizeof(radio_info.git_revision), "%s", XSTRINGIFY(GITVERSION));
-#else
-        snprintf(radio_info.git_revision, sizeof(radio_info.git_revision), "OpenDMR");
-#endif
+        snprintf(radio_info.git_revision, sizeof(radio_info.git_revision), "%s", PEPERINA_CPS_NAME);
         build_date_time(radio_info.build_date_time, sizeof(radio_info.build_date_time));
         radio_info.flash_id = flash_part_id();
         length = sizeof(radio_info);

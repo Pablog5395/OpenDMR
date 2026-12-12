@@ -79,6 +79,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_LIST_FULL] = "List full",
     [TEXT_DMR_CC_SCAN] = "CC Scan",
     [TEXT_BAND_LIMITS] = "Band Limits",
+    [TEXT_EXTENDED_RX] = "Extended RX",
     [TEXT_BEEP_VOLUME] = "Beep vol",
     [TEXT_DMR_MIC_GAIN] = "DMR mic",
     [TEXT_FM_MIC_GAIN] = "FM mic",

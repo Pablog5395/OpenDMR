@@ -413,18 +413,42 @@ bool codeplug_write_channel(int number, const codeplug_channel_t *channel);
 // A new channel in the first free number, marked in use (not added to a zone); its number, 0: none free / error
 int codeplug_write_new_channel(const codeplug_channel_t *channel);
 
-// The VFOs are stored as channels after the "EEPROM" channels. A VFO out of the bands is read as 144 MHz FM (the main
-// firmware's settingsVFOSanityCheck()).
+// The VFOs are stored as channels after the "EEPROM" channels. A VFO out of the bands (the extended ones included) is
+// read as 144 MHz FM (the main firmware's settingsVFOSanityCheck()). A VFO in an extended band is kept when the option
+// is off, and can be used again when it is turned on.
 bool codeplug_read_vfo(int vfo, codeplug_channel_t *channel);
 bool codeplug_write_vfo(int vfo, const codeplug_channel_t *channel);
 
 // The power (libre_dmr_power: 1 - 10) into every channel in use and both VFOs; the channel count, -1: error
 int codeplug_set_all_power(uint8_t power);
 
+// A band of the radio, in 10 Hz: the receive and transmit bands of the hardware, and the receive only ones the
+// "Extended RX" option opens (extended; never transmit)
+typedef struct {
+    uint32_t min;
+    uint32_t max;
+    bool tx;
+    bool extended;
+} codeplug_band_t;
+
+// The bands in use now (the extended ones only with the option on), in ascending frequency
+int codeplug_band_count(void);
+const codeplug_band_t *codeplug_band(int index);
+
 // The frequency (10 Hz) is in one of the bands of the radio (RADIO_HARDWARE_FREQUENCY_BANDS of the main firmware)
 bool codeplug_frequency_is_valid(uint32_t frequency);
 
-// ... and the radio may transmit there (not in the receive only aviation band, 108 - 137 MHz)
+// ... and the radio may transmit there (not in the receive only aviation band, 108 - 137 MHz, nor in an extended one)
 bool codeplug_frequency_can_transmit(uint32_t frequency);
+
+// The frequency is in an extended band, whether the option is on or not (a stored channel or VFO is not lost when it
+// is turned off)
+bool codeplug_frequency_is_extended(uint32_t frequency);
+
+// The mode may be used on the frequency: the extended bands are analog only (FM, AM, USB, LSB)
+bool codeplug_frequency_supports_mode(uint32_t frequency, uint8_t mode);
+
+// codeplug_mode_step() skipping the modes the frequency does not take
+uint8_t codeplug_mode_step_for_frequency(uint32_t frequency, uint8_t mode, int direction);
 
 #endif

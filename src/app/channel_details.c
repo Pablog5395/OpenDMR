@@ -324,7 +324,7 @@ static void change(int item, int direction, bool fast, uint8_t modifiers)
         case ITEM_MODE: { // FM, AM, USB, LSB, DMR (DMR is 12.5 kHz)
             uint8_t old_mode = edit->mode;
 
-            edit->mode = codeplug_mode_step(edit->mode, direction);
+            edit->mode = codeplug_mode_step_for_frequency(edit->rx_freq, edit->mode, direction);
             vfo_screen_step_mode_changed(edit, old_mode);
             if ((edit->mode == CODEPLUG_MODE_DMR) || (edit->mode == CODEPLUG_MODE_NXDN) ||
                 (edit->mode == CODEPLUG_MODE_M17) || (edit->mode == CODEPLUG_MODE_YSF) ||
@@ -740,6 +740,12 @@ static bool entry_set(uint32_t value)
     } else if (!codeplug_frequency_is_valid(value)) {
         return false;
     } else if (entry_item == ITEM_RX) {
+        if (!codeplug_frequency_supports_mode(value, edit->mode)) {
+            uint8_t old_mode = edit->mode;
+
+            edit->mode = CODEPLUG_MODE_FM; // the extended bands are analog only
+            vfo_screen_step_mode_changed(edit, old_mode);
+        }
         edit->rx_freq = value;
     } else {
         edit->tx_freq = value;
@@ -897,7 +903,7 @@ static bool handle(const ui_event_t *ev)
     }
 
     if ((ev->type == UI_EVENT_KEY_PRESS) && (digit >= 0) && !(ev->modifiers & UI_MODIFIER_SK2)) {
-        if (is_number_item(item) && ((item == ITEM_DMR_ID) || (digit != 0))) { // no frequency under 100 MHz
+        if (is_number_item(item)) { // 0 included: the extended bands are under 100 MHz
             bool id = (item == ITEM_DMR_ID);
 
             entry = (digit_entry_t){.max = DIGITS, .dot_after = (id ? 0 : FREQ_DOT_AFTER), .zero_fill = !id};

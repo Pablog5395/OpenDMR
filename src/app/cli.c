@@ -38,6 +38,7 @@
 #include "systime.h"
 #include "ui.h"
 #include "flash.h"
+#include "peperina.h"
 #include "uart.h"
 
 #define STRINGIFY(x)  #x
@@ -298,6 +299,7 @@ static void run_version(cli_args_t *args, cli_out_t *out)
 {
     (void)args;
     cli_put(out, "proto", "%d", CLI_PROTOCOL);
+    cli_put(out, "name", "%s", PEPERINA_VERSION);
 #if defined(GITVERSION)
     cli_put(out, "git", "%s", XSTRINGIFY(GITVERSION));
 #endif

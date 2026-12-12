@@ -139,10 +139,6 @@ void vfo_screen_step_mode_changed(codeplug_channel_t *v, uint8_t old_mode)
     }
 }
 
-// The bands of the radio (codeplug_frequency_is_valid()), to go from the end of one to the next with the knob
-static const uint32_t band_edges[][2] = {
-    {10800000, 13699750}, {13700000, 18000000}, {20000000, 27997500}, {28000000, 52000000}};
-
 static codeplug_channel_t vfos[2];  // 2 x 64 bytes
 static codeplug_channel_t radio_ch; // the channel for the radio: the VFO with its TG (tx_target_apply())
 static tx_target_t target;          // its TG (DMR)
@@ -386,18 +382,23 @@ static void step_frequency(int steps, bool tx_frequency)
     } else {
         rx += increment;
         if (!codeplug_frequency_is_valid(rx)) {
-            int count = (int)(sizeof(band_edges) / sizeof(band_edges[0]));
-            int band = -1;
+            int count = codeplug_band_count();
+            const codeplug_band_t *band = NULL;
 
             for (int i = 0; i < count; i++) {
-                if ((increment > 0) ? ((band < 0) && (band_edges[i][0] > rx)) : (band_edges[i][1] < rx)) {
-                    band = i;
+                const codeplug_band_t *b = codeplug_band(i);
+
+                if ((increment > 0) ? (b->min > rx) : (b->max < rx)) {
+                    band = b;
+                    if (increment > 0) {
+                        break;
+                    }
                 }
             }
-            if (band < 0) {
+            if (!band) {
                 return;
             }
-            rx = band_edges[band][(increment > 0) ? 0 : 1];
+            rx = (increment > 0) ? band->min : band->max;
         }
     }
     v->rx_freq = rx;
@@ -416,6 +417,12 @@ static bool set_frequency(uint32_t frequency)
     if (editing_tx) {
         v->tx_freq = frequency;
     } else {
+        if (!codeplug_frequency_supports_mode(frequency, v->mode)) {
+            uint8_t old_mode = v->mode;
+
+            v->mode = CODEPLUG_MODE_FM; // the extended bands are analog only
+            vfo_screen_step_mode_changed(v, old_mode);
+        }
         v->rx_freq = frequency;
     }
     changed();
@@ -429,8 +436,8 @@ static bool handle_entry(const ui_event_t *ev)
     uint8_t sides = (UI_MODIFIER_SK1 | UI_MODIFIER_SK2);
 
     if (!digit_entry_active(&entry)) {
-        if ((ev->type != UI_EVENT_KEY_PRESS) || (digit <= 0) || (held & sides)) { // nothing under 100 MHz
-            return false;
+        if ((ev->type != UI_EVENT_KEY_PRESS) || (digit < 0) || (held & sides)) {
+            return false; // a digit starts it, 0 included (the extended bands are under 100 MHz)
         }
     } else if ((digit >= 0) && (held & sides)) {
         return true;
@@ -463,10 +470,12 @@ static void scan_range(uint32_t *low, uint32_t *high)
     }
     *low = rx;
     *high = rx;
-    for (unsigned i = 0; i < (sizeof(band_edges) / sizeof(band_edges[0])); i++) {
-        if ((rx >= band_edges[i][0]) && (rx <= band_edges[i][1])) {
-            *low = band_edges[i][0];
-            *high = band_edges[i][1];
+    for (int i = 0; i < codeplug_band_count(); i++) {
+        const codeplug_band_t *band = codeplug_band(i);
+
+        if ((rx >= band->min) && (rx <= band->max)) {
+            *low = band->min;
+            *high = band->max;
         }
     }
 }
@@ -570,7 +579,7 @@ static void toggle_mode(void)
 
     uint8_t old_mode = v->mode;
 
-    v->mode = codeplug_mode_step(v->mode, 1);
+    v->mode = codeplug_mode_step_for_frequency(v->rx_freq, v->mode, 1);
     vfo_screen_step_mode_changed(v, old_mode);
     ui_key_beep((v->mode == CODEPLUG_MODE_FM) ? SOUND_KEY_FIRST_ITEM : SOUND_KEY);
     changed();

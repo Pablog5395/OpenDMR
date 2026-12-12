@@ -1,4 +1,4 @@
-# OpenDMR — Baofeng DM-32UV 开源固件
+# Peperina — Baofeng DM-32UV 开源固件（OpenDMR 分支）
 
 [English](README.en.md) · **[安装手册](docs/installation.md)** · **[使用说明书](docs/manual.md)** · [支持这个项目](#支持这个项目)
 

@@ -715,7 +715,7 @@ static bool do_action(keymap_action_t action)
             }
             break;
         case KEYMAP_MODE: // FM, AM, USB, LSB, DMR
-            channel.mode = codeplug_mode_step(channel.mode, 1);
+            channel.mode = codeplug_mode_step_for_frequency(channel.rx_freq, channel.mode, 1);
             keep(TEMP_MODE);
             ui_key_beep((channel.mode == CODEPLUG_MODE_FM) ? SOUND_KEY_FIRST_ITEM : SOUND_KEY);
             break;

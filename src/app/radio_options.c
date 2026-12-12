@@ -145,6 +145,12 @@ static const ui_bit_t boot_screen = {
     .mask = SETTINGS_BIT_BOOT_SCREEN,
 };
 
+// The receive only bands of codeplug.c (16 - 65, 180 - 200, 520 - 740 MHz): off by default
+static const ui_bit_t extended_rx = {
+    .word = &settings.bitfield_options,
+    .mask = SETTINGS_BIT_EXTENDED_RX,
+};
+
 /* Default squelch of the three bands, in percent */
 
 static void squelch_format(int band, char *buffer, size_t size)
@@ -329,6 +335,7 @@ static const ui_custom_t ssb_tx_item = {
 
 static const ui_item_t radio_options_items[] = {
     {TEXT_BAND_LIMITS, ICONS_COUNT, UI_ITEM_CUSTOM, &band_limits, NULL},
+    {TEXT_EXTENDED_RX, ICONS_COUNT, UI_ITEM_BIT, &extended_rx, NULL},
     {TEXT_DMR_FILTER_TIMEOUT, ICONS_COUNT, UI_ITEM_NUMBER, &capture_timeout, NULL},
     {TEXT_SCAN_DELAY, ICONS_COUNT, UI_ITEM_NUMBER, &scan_delay, NULL},
     {TEXT_SCAN_DWELL_TIME, ICONS_COUNT, UI_ITEM_CUSTOM, &scan_dwell, NULL},

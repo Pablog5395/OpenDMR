@@ -37,10 +37,8 @@
 #include "draw.h"
 #include "fonts.h"
 #include "menus.h"
+#include "peperina.h"
 #include "trx.h"
-
-#define STRINGIFY(x)  #x
-#define XSTRINGIFY(x) STRINGIFY(x)
 
 // "2026-11-03 21:45" from __DATE__ ("Nov  3 2026") and __TIME__ ("21:45:12"); this file is built every time
 static void format_built(char *buffer, size_t size)
@@ -71,10 +69,8 @@ static void draw(void)
 
     bars_draw_title(text(TEXT_FIRMWARE_INFO), NULL);
 
-    row.name = "OpenDMR";
-#if defined(GITVERSION)
-    row.value = XSTRINGIFY(GITVERSION);
-#endif
+    row.name = PEPERINA_NAME;
+    row.value = PEPERINA_BASE_VERSION;
     list_view_draw_row(0, &row);
 
     format_built(built, sizeof(built));
@@ -101,6 +97,8 @@ static void draw(void)
     // the credits under the rows, their text where the rows' is (list_view.c: the safe margin + 6)
     draw_text(WIDGET_SAFE + 6, y, text(TEXT_CREDITS), font, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
     y += font->line_height + 4;
+    draw_text(WIDGET_SAFE + 6, y, PEPERINA_EXTRAS, font, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+    y += font->line_height;
     draw_text(WIDGET_SAFE + 6, y, "OpenGD77  OpenUV008", font, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
     y += font->line_height;
     draw_text(WIDGET_SAFE + 6, y, "OpenDM32  FreeRTOS", font, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
