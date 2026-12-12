@@ -618,9 +618,25 @@ static bool compose_handle(const ui_event_t *ev)
         }
         return true;
     }
+    // '*' in a callsign field (To): a hyphen, easier than tapping key 1 through the punctuation
+    if (press && (ev->key == UI_KEY_STAR) && !compose_dmr && (focus == 0)) {
+        text_entry_put(&entry_to, '-');
+        return true;
+    }
     if (press && ((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN))) {
         text_entry_commit(e);
         focus = (ev->key == UI_KEY_DOWN) ? 1 : 0;
+        return true;
+    }
+    // Short RED: delete the character before the cursor while the field has text (as the YSF search), else back
+    if ((ev->type == UI_EVENT_KEY_RELEASE) && (ev->key == UI_KEY_RED) && !ev->long_press && (strlen(e->text) > 0)) {
+        ui_event_t del = {.type = UI_EVENT_KEY_PRESS, .key = UI_KEY_LEFT, .modifiers = UI_MODIFIER_SK2};
+
+        text_entry_commit(e);
+        text_entry_handle(e, &del);
+        if (!focus) {
+            to_from_entry();
+        }
         return true;
     }
     if (text_entry_handle(e, ev)) {
@@ -653,7 +669,8 @@ static void compose_draw(void)
 
     snprintf(title, sizeof(title), "%d/%d", units, maxchars);
     bars_draw_title(text(TEXT_SMS_COMPOSE), title);
-    bars_draw_keys(text(TEXT_SMS_SEND), text(TEXT_UI_BACK));
+    bars_draw_keys(text(TEXT_SMS_SEND),
+                   text((strlen((focus ? &entry_text : &entry_to)->text) > 0) ? TEXT_UI_DELETE : TEXT_UI_BACK));
     // the To row
     if (compose_dmr) {
         snprintf(to, sizeof(to), "%s %s", text(compose.group ? TEXT_TG : TEXT_PRIVATE_CALL), to_text);

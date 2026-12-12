@@ -81,6 +81,14 @@ static void leave(void)
 
 static bool handle(const ui_event_t *ev)
 {
+    // Short RED: delete the character before the cursor while there is text (as the YSF search), else back
+    if ((ev->type == UI_EVENT_KEY_RELEASE) && (ev->key == UI_KEY_RED) && !ev->long_press && (message[0] != 0)) {
+        ui_event_t del = {.type = UI_EVENT_KEY_PRESS, .key = UI_KEY_LEFT, .modifiers = UI_MODIFIER_SK2};
+
+        text_entry_commit(&entry);
+        text_entry_handle(&entry, &del);
+        return true;
+    }
     if (text_entry_handle(&entry, ev)) {
         return true;
     }
@@ -111,7 +119,7 @@ static void draw(void)
 
         list_view_draw_row(r, &empty);
     }
-    bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_BACK));
+    bars_draw_keys(text(TEXT_UI_OK), text((message[0] != 0) ? TEXT_UI_DELETE : TEXT_UI_BACK));
 }
 
 const ui_screen_t aprs_message_screen = {
