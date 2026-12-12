@@ -33,6 +33,7 @@
 #define DM32_APRS_PATH_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "codeplug.h"
 
@@ -74,6 +75,12 @@ uint32_t aprs_path_sat_freq(void);    // APRS_FREQ_ISS_VHF / APRS_FREQ_ISS_UHF
 void aprs_path_set_sat_uhf(bool uhf); // saved at once
 uint8_t aprs_path_sat_via_preset(void); // APRS_PATH_ARISS / APRS_PATH_APRSAT
 void aprs_path_set_sat_via(uint8_t preset); // ARISS / APRSAT only; saved at once
+
+// The station message: the comment after the position in a beacon ("Station message"), edited on the radio instead of
+// the CPS configuration. The same flash block, kept across CPS writes. Empty: follows the configuration's comment.
+#define APRS_STATION_MESSAGE_MAX 24
+bool aprs_path_station_message(char *out, size_t size); // true: a message is set (copied); false: follow the config
+void aprs_path_set_station_message(const char *text);   // empty: follow the configuration again; saved at once
 
 // The digipeaters a transmission goes through: trust_config (the satellite screen's swapped configuration) uses the
 // configuration as it is; otherwise a satellite preset wins anywhere, a satellite frequency forbids terrestrial paths

@@ -449,11 +449,13 @@ static void aprs_gate(uint8_t noise)
     }
 }
 
-// Started or stopped as the channel and the requests want it (the radio task: set up, each receive tick)
+// Started or stopped as the channel and the requests want it (the radio task: set up, each receive tick). The APRS
+// options' "RX APRS" off (EXTRA_OPTION_APRS_RX_OFF) stops the channel's own reception (battery) but not an explicit
+// request (the satellite screen, the cable): those still decode
 void aprs_rx_update(void)
 {
     bool want = is_fm() && !rs.is_transmitting && !rs.is_scanning && !aprs_tuned_away() &&
-                (aprs_rx_asked || aprs_rx_channel);
+                (aprs_rx_asked || (aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF)));
 
     if (want == rs.aprs_running) {
         return;

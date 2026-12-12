@@ -47,6 +47,10 @@
                                                     // S meter in two-colour segments); off: colour (widgets_classic())
 #define EXTRA_OPTION_STANDBY_LED         (1UL << 9) // the green LED flashes while idle (#415; off: dark)
 #define EXTRA_OPTION_YSF_GPS             (1UL << 10) // our position in YSF calls/beacons (DN; APRS must be on too)
+// The APRS receiver switched off (radio_rx.c aprs_rx_update()): no AFSK demodulation on the channel, no battery spent
+// listening. Clear (default) it receives on a channel with an APRS configuration (aprs_rx_rule()); the satellite screen
+// and the cable still ask for it explicitly (RADIO_APRS_RX_*), so those keep working with it off
+#define EXTRA_OPTION_APRS_RX_OFF         (1UL << 11)
 
 #define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
 

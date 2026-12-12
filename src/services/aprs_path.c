@@ -49,9 +49,11 @@ typedef struct {
     uint8_t sat_uhf;     // the satellite menu's frequency: 0 = 145.825 MHz, 1 = 437.825 MHz
     uint8_t sat_via;     // the satellite menu's alias: APRS_PATH_ARISS / APRS_PATH_APRSAT
     uint8_t spare[4];
+    uint8_t msg_set;     // 1: message[] is the station's comment; else follow the configuration's
+    char message[APRS_STATION_MESSAGE_MAX + 1]; // NUL terminated when msg_set is 1
 } block_t;
 
-_Static_assert(sizeof(block_t) == 1040, "the block after extra_options, free to the sector's end (0x7000)");
+_Static_assert(sizeof(block_t) <= (0x7000 - 0x6160), "the block after extra_options, free to the sector's end (0x7000)");
 
 static block_t block;
 static bool loaded;
@@ -209,6 +211,57 @@ void aprs_path_set_sat_via(uint8_t preset)
         block.sat_via = value;
         save();
     }
+}
+
+bool aprs_path_station_message(char *out, size_t size)
+{
+    size_t n = 0;
+    bool terminated = false;
+
+    ensure_loaded();
+    if (size == 0) {
+        return false;
+    }
+    out[0] = 0;
+    if (block.msg_set != 1) {
+        return false; // follow the configuration's comment
+    }
+    // A stored message is NUL terminated (set_station_message()). None within the field is a block from before it (or
+    // damage): follow the configuration rather than send garbage
+    for (size_t i = 0; i <= APRS_STATION_MESSAGE_MAX; i++) {
+        if (block.message[i] == 0) {
+            terminated = true;
+            break;
+        }
+    }
+    if (!terminated) {
+        return false;
+    }
+    while ((n + 1 < size) && (n < APRS_STATION_MESSAGE_MAX) && (block.message[n] != 0)) {
+        out[n] = block.message[n];
+        n++;
+    }
+    out[n] = 0;
+    return true;
+}
+
+void aprs_path_set_station_message(const char *text)
+{
+    size_t n = 0;
+
+    ensure_loaded();
+    memset(block.message, 0xFF, sizeof(block.message));
+    if ((text != NULL) && (text[0] != 0)) {
+        while ((n < APRS_STATION_MESSAGE_MAX) && (text[n] != 0)) {
+            block.message[n] = text[n];
+            n++;
+        }
+        block.message[n] = 0;
+        block.msg_set = 1;
+    } else {
+        block.msg_set = 0; // follow the configuration again
+    }
+    save();
 }
 
 // One path entry ("WIDE1-1", "ARISS") into digis (at most 2)

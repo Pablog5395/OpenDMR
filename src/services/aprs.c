@@ -146,6 +146,7 @@ static volatile bool toggle_asked = false;
 static volatile bool send_asked = false;
 static volatile bool ptt_asked = false;
 static volatile bool satellite_asked = false;    // aprs_send_satellite()
+static volatile bool manual_sat_asked = false;   // aprs_send_satellite_manual()
 static char satellite_asked_name[APRS_NAME_LENGTH + 1]; // ... its satellite
 
 /* AX.25 (enqueue...() of aprs.c) */
@@ -431,7 +432,7 @@ static void put_payload(const char *lat, const char *lon, const char *course_spe
     bool has_qsy = qsy_text(qsy, sizeof(qsy));
     uint8_t symbol = (uint8_t)(c->icon_index + '!');
     uint8_t table = (c->icon_table == 0) ? '/' : '\\';
-    char comment[sizeof(c->comment) + 1];
+    char comment[APRS_STATION_MESSAGE_MAX + 1];
 
     put_char('!', true);
     if (aprs.s.state & STATE_COMPRESSED) {
@@ -450,11 +451,14 @@ static void put_payload(const char *lat, const char *lon, const char *course_spe
             put_string(course_speed);
         }
     }
-    memcpy(comment, c->comment, sizeof(c->comment));
-    comment[sizeof(c->comment)] = 0;
-    for (size_t i = 0; i < sizeof(c->comment); i++) {
-        if ((uint8_t)comment[i] == 0xFF) {
-            comment[i] = 0;
+    // The station message edited on the radio (aprs_path.c), else the configuration's comment
+    if (!aprs_path_station_message(comment, sizeof(comment))) {
+        memcpy(comment, c->comment, sizeof(c->comment));
+        comment[sizeof(c->comment)] = 0;
+        for (size_t i = 0; i < sizeof(c->comment); i++) {
+            if ((uint8_t)comment[i] == 0xFF) {
+                comment[i] = 0;
+            }
         }
     }
     if (has_qsy) {
@@ -1118,9 +1122,9 @@ static bool send_satellite_beacon(void)
 }
 
 // The APRS satellite menu's manual beacon (aprs_satellite.c): the channel's configuration and position, one alias
-// (ARISS/APRSAT, aprs_path.c) on the menu's ISS frequency (145.825 / 437.825 MHz). No config or no position (or
-// busy) => the error tone, as aprs_send_satellite().
-void aprs_send_satellite_manual(void)
+// (ARISS/APRSAT, aprs_path.c) on the menu's ISS frequency (145.825 / 437.825 MHz). Run from the input task (aprs_tick,
+// the manual_sat_asked flag the menu sets); false: no config / no position / the radio refused (the tick beeps).
+static bool send_satellite_manual_beacon(void)
 {
     location_t here;
     uint16_t bits;
@@ -1128,12 +1132,8 @@ void aprs_send_satellite_manual(void)
     const char *alias = aprs_path_preset_text(preset);
     uint32_t frequency = aprs_path_sat_freq();
 
-    // Input task context: send directly (aprs_tick() is the caller loop via the menu's select()). We queue through
-    // the same waiting machinery as send_satellite_beacon().
     if (aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting || !aprs.has_config || !position_now(&here)) {
-        sound_play(SOUND_ERROR);
-        notice(TEXT_NOTICE_NOT_SENT, UI_NOTICE_ERROR, NOTICE_RESULT_MS);
-        return;
+        return false;
     }
     // One hop through the alias, on the satellite frequency: no terrestrial path, whatever the channel's preset
     header_override = true;
@@ -1146,14 +1146,13 @@ void aprs_send_satellite_manual(void)
     header_digi_count = 0;
     aprs.request = bits ? radio_aprs_send(ax25.buffer, bits, (aprs.config.flags & 0x01) != 0, frequency) : 0;
     if (aprs.request == 0) {
-        sound_play(SOUND_ERROR);
-        notice(TEXT_NOTICE_NOT_SENT, UI_NOTICE_ERROR, NOTICE_RESULT_MS);
-        return;
+        return false;
     }
     aprs.waiting = true;
-    aprs.waiting_auto = false;
+    aprs.waiting_auto = false; // as a manual beacon: the result's tone / notice
     aprs.sending = here;
     notice(TEXT_NOTICE_SENDING, UI_NOTICE_TX, NOTICE_SENDING_MS);
+    return true;
 }
 
 static bool corner_pegging(double *speed_mps, uint32_t *time_diff)
@@ -1389,6 +1388,13 @@ void aprs_tick(void)
             notice(TEXT_NOTICE_NOT_SENT, UI_NOTICE_ERROR, NOTICE_RESULT_MS);
         }
     }
+    if (manual_sat_asked) {
+        manual_sat_asked = false;
+        if (!send_satellite_manual_beacon()) {
+            sound_play(SOUND_ERROR);
+            notice(TEXT_NOTICE_NOT_SENT, UI_NOTICE_ERROR, NOTICE_RESULT_MS);
+        }
+    }
     if (ptt_asked && !radio_is_transmitting()) {
         ptt_asked = false;
         if (aprs.s.mode == MODE_PTT) {
@@ -1448,9 +1454,14 @@ void aprs_send_satellite(const char *name)
     satellite_asked = true;
 }
 
+void aprs_send_satellite_manual(void)
+{
+    manual_sat_asked = true; // the input task builds and sends it (aprs_tick, send_satellite_manual_beacon())
+}
+
 bool aprs_is_sending(void)
 {
-    return aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting || satellite_asked;
+    return aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting || satellite_asked || manual_sat_asked;
 }
 
 void aprs_debug_status(uint32_t *flags, int32_t *lat_e7, int32_t *lon_e7)

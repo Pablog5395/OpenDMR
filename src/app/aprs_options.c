@@ -41,6 +41,8 @@
 #include "options.h"
 #include "number_entry.h"
 #include "aprs.h"
+#include "aprs_path.h"
+#include "aprs_message.h"
 #include "extra_options.h"
 
 // Fields: part1[0]: mode 31..29, low speed 28..24, fast rate 23..16, turn slope 15..8, turn time 7..0
@@ -185,6 +187,48 @@ static void location_change(int direction, uint8_t modifiers)
 static const ui_custom_t location = {
     .format = location_format,
     .change = location_change,
+};
+
+/* RX APRS: the receiver on an APRS channel on / off (our own flash block, extra_options.c). Off: no AFSK demodulation
+   on the channel (battery); the satellite screen and the cable still ask for it. On (default): a channel with an APRS
+   configuration receives (radio_rx.c aprs_rx_rule(), RADIO_APRS_RX_*) */
+static void aprs_rx_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_APRS_RX_OFF) ? TEXT_OFF : TEXT_ON));
+}
+
+static void aprs_rx_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_APRS_RX_OFF, direction < 0); // LEFT: off, RIGHT: on
+}
+
+static const ui_custom_t aprs_rx = {
+    .format = aprs_rx_format,
+    .change = aprs_rx_change,
+};
+
+/* Station message: the comment the beacon sends after the position (aprs_path.c block), edited on the radio
+   (aprs_message.c). "CPS" while it follows the configuration's comment. */
+static void station_message_format(char *buffer, size_t size)
+{
+    char message[APRS_STATION_MESSAGE_MAX + 1];
+
+    if (aprs_path_station_message(message, sizeof(message))) {
+        snprintf(buffer, size, "%s", message);
+    } else {
+        snprintf(buffer, size, "CPS");
+    }
+}
+
+static void station_message_select(void)
+{
+    ui_push(&aprs_message_screen, NULL);
+}
+
+static const ui_custom_t station_message = {
+    .format = station_message_format,
+    .select = station_message_select,
 };
 
 /* Initial interval, in minutes with one decimal */
@@ -438,8 +482,10 @@ static const ui_custom_t send_now = {
 };
 
 static const ui_item_t aprs_options_items[] = {
+    {TEXT_APRS_RX, ICONS_COUNT, UI_ITEM_CUSTOM, &aprs_rx, NULL},
     {TEXT_MODE, ICONS_COUNT, UI_ITEM_CUSTOM, &mode, NULL},
     {TEXT_LOCATION, ICONS_COUNT, UI_ITEM_CUSTOM, &location, NULL},
+    {TEXT_APRS_MESSAGE, ICONS_COUNT, UI_ITEM_CUSTOM, &station_message, NULL},
     {TEXT_APRS_SEND_VIA, ICONS_COUNT, UI_ITEM_CUSTOM, &via, NULL},
     {TEXT_YSF_GPS, ICONS_COUNT, UI_ITEM_CUSTOM, &ysf_gps, NULL},
     {TEXT_APRS_GATEWAY, ICONS_COUNT, UI_ITEM_CUSTOM, &gateway, NULL},
