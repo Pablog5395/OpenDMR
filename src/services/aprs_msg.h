@@ -70,7 +70,7 @@ typedef struct {
     char to[APRS_CALL_MAX];
     char text[APRS_MSG_TEXT_MAX + 1];
     char msgno[APRS_MSGNO_MAX + 1];
-    uint8_t tries;             // 1..APRS_MSG_TRIES
+    uint8_t tries;             // transmissions made, 0 .. APRS_MSG_TRIES
     uint32_t next_ms;          // when to send/retry
     bool acked;                // an ACK for our msgno came back
     bool want_ack;             // we requested an ACK (msgno != "")

@@ -175,8 +175,6 @@ static bool outbound_send(void)
         // We track stall via a static counter in aprs_msg_tick
         return false;
     }
-    // Sent OK, next retry scheduled
-    outbound.next_ms = systime_get_ms() + retry_delay_ms(outbound.tries);
     return true;
 }
 
@@ -312,12 +310,12 @@ bool aprs_msg_send(const char *addressee, const char *text, const char *msgno)
         gen_msgno(outbound.msgno); // seq 1..999 (RadioFoundry's %999+1): an ACK is always wanted
         outbound.want_ack = true;
     }
-    outbound.tries = 1;
+    outbound.tries = 0;
     outbound.acked = false;
     outbound.active = true;
+    outbound.next_ms = systime_get_ms(); // the input task sends it at its next tick (aprs_msg_tick)
     aprs_msg_last_out_status = APRS_MSG_STATUS_PENDING;
-    // Send immediately
-    return outbound_send();
+    return true;
 }
 
 void aprs_msg_tick(void)
@@ -349,17 +347,20 @@ void aprs_msg_tick(void)
         }
         // Check if it's time to send/retry
         if ((int32_t)(now - outbound.next_ms) >= 0) {
-            bool sent = outbound_send();
-            if (sent) {
+            if (outbound.tries >= APRS_MSG_TRIES) {
+                // The last frame went out and its ACK window is over: no ACK came
+                outbound.active = false;
+                aprs_msg_last_out_status = APRS_MSG_STATUS_FAILED;
+                busy_stall = 0;
+            } else if (outbound_send()) {
                 busy_stall = 0;
                 outbound.tries++;
-                if (outbound.tries > APRS_MSG_TRIES) {
-                    // Retries exhausted
-                    outbound.active = false;
-                    aprs_msg_last_out_status = APRS_MSG_STATUS_FAILED;
-                }
+                outbound.next_ms = now + retry_delay_ms(outbound.tries); // 30 s, 60 s, then the last window
+            } else if (!outbound.active) {
+                // outbound_send() failed on its own (a malformed info): it already set FAILED
+                busy_stall = 0;
             } else {
-                // Busy: defer 1 s, count stall
+                // Busy: outbound_send() deferred 1 s; count the stall
                 busy_stall++;
                 if (busy_stall >= 10) {
                     // Stall cap exceeded: fail
