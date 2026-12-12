@@ -26,6 +26,9 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+// Portions ported from RadioFoundry (https://github.com/gzalo/RadioFoundry), Copyright (c) The RadioFoundry
+// Authors, used under the MIT License (SPDX-License-Identifier: MIT). See the NOTICE file.
+
 // APRS messages received and sent (aprs_msg.h). Inbound ring with dedup (30 s same from+msgno, only if msgno
 // present), auto-ACK for messages addressed to us (no ack/rej, has msgno, not ours, not dup). Single outbound
 // slot with retries at 30/60/120 s (3 tries), seq msgno %999+1. Busy deferral: 1 s, stall cap 10 ticks.

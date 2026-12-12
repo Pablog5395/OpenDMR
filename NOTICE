@@ -1,11 +1,25 @@
-OpenDMR includes code ported from RadioFoundry:
+OpenDMR — third-party code and references
+=========================================
+
+See LICENSE for the firmware's own licence and README.md / README.en.md for the full licence table.
+
+1. RadioFoundry (MIT)
+---------------------
 
     https://github.com/gzalo/RadioFoundry
     Copyright (c) The RadioFoundry Authors
 
-The ported code builds the Motorola LRRP report and the unconfirmed DMR IP packet (the CRC-32, the preamble CSBKs,
-the data header and the Rate 1/2 blocks). It is in src/services/aprs_dmr.c, src/services/aprs_dmr.h and the
-transmit-data parts of src/dmr/hr_c7000.c.
+Code ported or adapted from RadioFoundry:
+
+  - src/services/aprs_dmr.c, src/services/aprs_dmr.h and the transmit-data parts of
+    src/dmr/hr_c7000.c: the Motorola LRRP report and the unconfirmed DMR IP packet (the
+    CRC-32, the preamble CSBKs, the data header and the Rate 1/2 blocks).
+  - src/services/ax25.c, src/services/ax25.h: AX.25 UI frame parsing and encoding.
+  - src/services/hdlc.c, src/services/hdlc.h: HDLC framing for AFSK packet handling.
+  - src/services/aprs_parse.c, src/services/aprs_parse.h: the APRS info parser and the
+    message / ack / status builders (RadioFoundry's aprs_parse.c and aprs_fmt.c).
+  - src/services/aprs_msg.c, src/services/aprs_msg.h: the APRS message service (inbound
+    ring, dedup, auto-ACK, outbound retries), from RadioFoundry's aprs_msg.c.
 
 RadioFoundry is distributed under the MIT License:
 
@@ -27,15 +41,32 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The following components are also ported from RadioFoundry under MIT license:
+2. Quansheng UV-K5 custom firmwares (references)
+-------------------------------------------------
 
-- ax25.h/c (AX.25 UI frame parsing and encoding)
-- hdlc.h/c (HDLC framing for AFSK packet handling)
+    https://github.com/egzumer/uv-k5-firmware-custom
+    https://github.com/fagci/uv-k5-firmware-custom
+    https://github.com/OneOfEleven/uv-k5-firmware-custom
+    Copyright (c) their authors. These firmwares are under the GNU GPL v3.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+The BK4819 / FD6818 register values and behaviour in src/drivers/trx_fd68xx.c (the "AM fix"
+table, the AF output, the tail), the tone levels (src/services/tones.c, src/services/radio_tx.c,
+src/services/radio_aprs.c) and the MDC1200 FFSK and encoder (src/services/mdc1200.c) were
+written from those firmwares' public register values and observed behaviour, as the comments
+at those places say. The register values and the protocol facts are not copyrightable, but the
+credit is theirs; their GPL-3.0 terms should be reviewed before any redistribution that includes
+code considered derivative of them.
+
+3. OpenGD77 / OpenDM32
+----------------------
+
+The files taken from OpenGD77 and OpenDM32 (see README.md / README.en.md and each file's
+header) keep their original authors and licence. OpenGD77 is a BSD-style licence whose clause
+4 forbids commercial use without permission too.
+
+4. NXDN
+-------
+
+src/nxdn/ (the test tools) and src/services/nxdn_*.c/h are our own, written from the public
+NXDN TS 1-A specification; no other implementation's code was used (see README.md /
+README.en.md). NXDN voice is AMBE+2, as the vocoder/ submodule.

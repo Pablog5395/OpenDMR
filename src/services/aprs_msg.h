@@ -26,6 +26,9 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+// Portions ported from RadioFoundry (https://github.com/gzalo/RadioFoundry), Copyright (c) The RadioFoundry
+// Authors, used under the MIT License (SPDX-License-Identifier: MIT). See the NOTICE file.
+
 // APRS messages received and sent (aprs_msg.c): an inbound ring (8), deduplicated, with auto-ACK, and a single
 // outbound slot with retries (30/60/120 s, 3 tries). The input task (aprs_heard_tick -> aprs_msg_on_packet) feeds
 // it, aprs_msg_tick() drains the ACK pending queue and drives retries. The UI iterates newest-first.

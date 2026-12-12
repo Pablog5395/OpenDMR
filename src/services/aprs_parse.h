@@ -27,6 +27,8 @@
  */
 
 // APRS packets (APRS 1.0.1) in a received AX.25 UI frame: who sent it, the position (uncompressed, compressed, Mic-E)
+// Portions ported from RadioFoundry (https://github.com/gzalo/RadioFoundry), Copyright (c) The RadioFoundry
+// Authors, used under the MIT License (SPDX-License-Identifier: MIT). See the NOTICE file.
 // and its text (the comment, a status, a message). No OS, no hardware; also built on the PC (tools/aprs/c).
 #ifndef APRS_PARSE_H
 #define APRS_PARSE_H

@@ -26,6 +26,9 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+// Portions ported from RadioFoundry (https://github.com/gzalo/RadioFoundry), Copyright (c) The RadioFoundry
+// Authors, used under the MIT License (SPDX-License-Identifier: MIT). See the NOTICE file.
+
 /*
  * OpenDMR, service: APRS packet parsing (aprs_parse.h). Formats from APRS 1.0.1: chapter 8 (uncompressed), 9
  * (compressed), 10 (Mic-E), 14 (messages), 16 (status).
