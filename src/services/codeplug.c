@@ -598,10 +598,9 @@ static void power_off_save(void)
 
 // RADIO_HARDWARE_FREQUENCY_BANDS (trx.c, not the datasheet ranges): VHF, 220 MHz, UHF, in 10 Hz; and below VHF the
 // aviation band, receive only (the FD6818 tunes there, the front end is not made for it: less sensitive). The
-// extended bands are the ones RadioFoundry checked on the DM-32 (16 - 65, 174 - 400, 480 - 740 MHz; the parts not
-// already covered here): receive only, off by default, and out of the front end's filters.
+// extended bands are the ones RadioFoundry checked on the DM-32 (180 - 200, 520 - 740 MHz; the parts not already
+// covered here): receive only, off by default, and out of the front end's filters.
 static const codeplug_band_t bands[] = {
-    {1600000, 6500000, false, true},    // 16 - 65 MHz: HF, 6 m, CB, 10 m
     {10800000, 13699750, false, false}, // aviation
     {13700000, 18000000, true, false},  // VHF
     {18000001, 19999999, false, true},  // 180 - 200 MHz
