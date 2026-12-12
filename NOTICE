@@ -70,3 +70,19 @@ header) keep their original authors and licence. OpenGD77 is a BSD-style licence
 src/nxdn/ (the test tools) and src/services/nxdn_*.c/h are our own, written from the public
 NXDN TS 1-A specification; no other implementation's code was used (see README.md /
 README.en.md). NXDN voice is AMBE+2, as the vocoder/ submodule.
+
+5. References — documentation or facts only (no code)
+-----------------------------------------------------
+
+- DM32-nxdn-p25 (lyra XE1POC, GPL-3.0-or-later): its documentation, docs/nxdn-modem.md and
+  docs/modem.md, was read for the NXDN software demodulator (nxdn/README.md). No code was used.
+- Open25-DM32 (tylerwatt12, GPL): its public documentation was read for the P25 chip behaviour
+  (docs/p25.md). No code was used.
+- OP25, MMDVM and imbe_vocoder (Yazev), GPL: only the facts in their documentation were read for
+  P25 (p25/docs/plan.md). No code.
+- MMDVMHost (g4klx), the MMDVM firmware, MMDVM_HS (juribeparada), MMDVM_CM (juribeparada) and
+  DSDcc (f4exb), GPL: for YSF only their public facts (values, tables, frame order) were read, no
+  code (ysf/README.md, ysf/facts.md). YSF follows Yaesu's public "Amateur Radio Digital Standards".
+
+The AX.25, APRS, NXDN, P25 and YSF air interfaces and the Yaesu / TIA / TAPR specifications are
+public standards; only their definitions and the facts in the references above were used.
