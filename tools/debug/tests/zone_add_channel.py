@@ -4,7 +4,7 @@ With a test codeplug of three channels in "Test zone" (codeplug_zone.py):
 
   * VFO --> New Chan on that zone saves channel 4 and appends it to the zone;
   * VFO --> New Chan in All Channels saves channel 5 without adding it to the zone;
-  * Quick Menu -> Add to zone on channel 5, then "Test zone", appends it there.
+  * Add to zone on channel 5's editing screen, then "Test zone", appends it there.
 
 The radio's zones and channels are put back after (codeplug_zone.py). Needs an English radio with Dual Watch off
 and no power-on PIN.
@@ -51,11 +51,13 @@ try:
           str(zone_channels(5)[:5]))
 
     go_to(radio, 'New channel 5')
-    radio.quick_menu('Add to zone')
+    radio.edit('Add zone')
+    radio.key('green')  # the tile opens the zone list
+    radio.wait(lambda s: s['screen'] != 'channel_grid')
     radio.row('Test zone')
     radio.key('green')
     channel_screen(radio)
-    check('Quick Menu -> Add to zone appends 5', zone_channels(5) == [1, 2, 3, 4, 5], str(zone_channels(5)))
+    check('Editing screen -> Add to zone appends 5', zone_channels(5) == [1, 2, 3, 4, 5], str(zone_channels(5)))
 finally:
     zone.restore()
     print('\n%d of %d passed' % (sum(1 for _, ok in results if ok), len(results)))

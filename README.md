@@ -174,7 +174,7 @@ py tools\release\make_release.py --publish    # 再建 GitHub Release（tag v<�
 | 从 [gzalo/RadioFoundry](https://github.com/gzalo/RadioFoundry) 移植的代码：`src/services/aprs_dmr.*`、`ax25.*`、`hdlc.*`、`aprs_parse.*`、`aprs_msg.*`，以及 `src/dmr/hr_c7000.c` 的发数据部分 | RadioFoundry 的 MIT 许可（全文见 NOTICE） |
 | 依据泉盛 UV-K5 第三方固件（[egzumer](https://github.com/egzumer/uv-k5-firmware-custom)、fagci、OneOfEleven）写出的 BK4819/FD6818 寄存器值和 MDC1200 支持：`src/drivers/trx_fd68xx.c`、`src/services/mdc1200.c`、`tones.c`、`radio_tx.c`、`radio_aprs.c` | 这些项目为 GPL-3.0；只用了公开的寄存器值和协议事实（见 NOTICE） |
 | 只作文档/事实参考（未用代码）：DM32-nxdn-p25（lyra XE1POC）、Open25-DM32（tylerwatt12）、OP25、MMDVM / MMDVMHost / MMDVM_HS / MMDVM_CM、DSDcc（均为 GPL） | NXDN、P25、YSF 只用了它们公开的文档和事实，没有用代码（见 NOTICE） |
-| 字体 `tools/fonts/ttf/` | Roboto Condensed、Noto Sans SC，都是 SIL Open Font License 1.1（许可文本在同一目录） |
+| 字体 `tools/fonts/ttf/` | Roboto Condensed、Noto Sans SC、Saira、Atkinson Hyperlegible，都是 SIL Open Font License 1.1（许可文本在同一目录） |
 
 所以整个固件目前**不能商用**：要商用，至少要重写 DMR 引擎和热点，并确认 AMBE+2 的专利。
 

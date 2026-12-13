@@ -47,6 +47,7 @@ void radio_start(void); // the radio task
 // The channel to receive and transmit on (copied); the same channel again changes nothing. NULL: none (muted)
 void radio_set_channel(const codeplug_channel_t *channel);
 bool radio_get_channel(codeplug_channel_t *channel); // the channel given; false: none
+void radio_retune(void); // the channel tuned again (a new frequency correction, freq_cal.h)
 uint32_t radio_rx_frequency(void);                   // 0: no channel
 bool radio_channel_is_dmr(void);
 int radio_band_of(uint32_t frequency); // the band of the settings' squelch defaults: 0 VHF, 1 220 MHz, 2 UHF
@@ -161,6 +162,8 @@ void radio_set_scanning(bool on); // scanning: no receive beeps, no beacons or b
 bool radio_is_scanning(void);
 // The scan is the dual watch's: P25 trunk following allowed in it (radio_p25_follow_allowed())
 void radio_set_dual_watch(bool on);
+// The dual watch stays on the path it is on (a signal there, the hang after it): the APRS receiver may start (#541)
+void radio_set_dual_watch_held(bool held);
 // Scanning a digital channel: the strongest reading since the last retune settled, and how many (0: none yet)
 uint8_t radio_scan_peak(uint16_t *samples);
 

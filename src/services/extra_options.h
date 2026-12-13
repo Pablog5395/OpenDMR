@@ -47,10 +47,14 @@
                                                     // S meter in two-colour segments); off: colour (widgets_classic())
 #define EXTRA_OPTION_STANDBY_LED         (1UL << 9) // the green LED flashes while idle (#415; off: dark)
 #define EXTRA_OPTION_YSF_GPS             (1UL << 10) // our position in YSF calls/beacons (DN; APRS must be on too)
+#define EXTRA_OPTION_APRS_DENOISE_OFF    (1UL << 11) // APRS channels' FM straight from the baseband, its noise as it is
+                                                    // (aprs_radio.c; off: through the CPU, the noise reduced)
+#define EXTRA_OPTION_AUTOLOCK_PTT_FREE   (1UL << 12) // the auto lock takes the keypad only (#442; off: the PTT too, as
+                                                    // the main firmware)
 // The APRS receiver switched off (radio_rx.c aprs_rx_update()): no AFSK demodulation on the channel, no battery spent
 // listening. Clear (default) it receives on a channel with an APRS configuration (aprs_rx_rule()); the satellite screen
 // and the cable still ask for it explicitly (RADIO_APRS_RX_*), so those keep working with it off
-#define EXTRA_OPTION_APRS_RX_OFF         (1UL << 11)
+#define EXTRA_OPTION_APRS_RX_OFF         (1UL << 13)
 
 #define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
 
@@ -67,7 +71,7 @@
 // options menu, the Dg cable command and tools/debug/radio.py change it (BrandMeister's common gateway is 5057).
 #define APRS_DMR_GATEWAY_DEFAULT 222999u // 0x036717
 
-// The block as stored (extra_options.c), for a copy taken and put back whole (the menus' Cancel, config_snapshot.c)
+// The block as stored (extra_options.c), for a copy changed and put back whole (menus.c: two bits, one flash write)
 typedef struct {
     uint32_t magic;
     uint32_t bits;
@@ -76,7 +80,7 @@ typedef struct {
     uint8_t sms_format;      // the DMR text messages' format (dmr_sms.h); another value (a block before it): Motorola
     uint8_t aprs_via;        // APRS_VIA_x; 0xFF (a block before it): taken once from bits 1..2 (extra_options_load())
     uint8_t sat_elevation;   // the satellite list's filter (#438): degrees + 1; 0 / above 90 (a block before it): 20
-    uint8_t spare;
+    uint8_t p25_hang;        // P25 trunking's voice channel hang (#498): its step + 1; 0 / 0xFF (a block before it): 0
 } extra_options_block_t;
 
 void extra_options_load(void); // after flash_init()
@@ -94,6 +98,12 @@ uint32_t extra_options_aprs_dmr_gateway(void);            // 24 bit DMR ID, defa
 void extra_options_set_aprs_dmr_gateway(uint32_t id);     // saved at once
 uint8_t extra_options_sat_elevation(void);                // degrees: the satellite list's # filter, passes above it
 void extra_options_set_sat_elevation(uint8_t degrees);    // saved at once; at most EXTRA_OPTIONS_SAT_ELEVATION_MAX
+// P25 trunk following: how long the radio stays on the voice channel after a call (a reply there followed), the
+// steps 0.4 (as before, the default), 1, 2, 3, 5, 10 s
+#define EXTRA_OPTIONS_P25_HANGS 6
+uint8_t extra_options_p25_hang(void);                     // its step, 0 .. EXTRA_OPTIONS_P25_HANGS - 1
+void extra_options_set_p25_hang(uint8_t step);            // saved at once
+uint32_t extra_options_p25_hang_ms(void);                 // the step's time
 void extra_options_keep_block(uint32_t sector_address, uint8_t *sector); // a CPS sector write keeps the block
 
 #endif

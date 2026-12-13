@@ -51,6 +51,7 @@
 #include "game_tetris.h"
 #include "satellite_screen.h"
 #include "calibration.h"
+#include "freq_cal_screen.h"
 #include "lock_screen.h"
 #include "last_heard_screen.h"
 #include "sms_screen.h"
@@ -408,6 +409,7 @@ static const ui_item_t options_items[] = {
     {TEXT_KEY_SETTINGS, ICONS_KEYPAD, UI_ITEM_SCREEN, &key_settings_screen, (void *)1},
     {TEXT_LANGUAGE_MENU, ICONS_LANGUAGE, UI_ITEM_CUSTOM, &language, NULL}, // "Language" in every language
     {TEXT_CALIBRATION, ICONS_WRENCH, UI_ITEM_SCREEN, &calibration_screen, NULL},
+    {TEXT_FREQ_CAL, ICONS_WRENCH, UI_ITEM_SCREEN, &freq_cal_screen, (void *)1},
     {TEXT_APRS_OPTIONS, ICONS_LOCATION, UI_ITEM_LIST, &aprs_options, NULL},
     {TEXT_APRS_SATELLITE, ICONS_LOCATION, UI_ITEM_LIST, &aprs_satellite_options, NULL},
 };
@@ -475,7 +477,7 @@ const ui_list_t main_menu = {
 };
 
 // The quick keys store the menus with the main firmware's numbers (menuSystem.h MENU_SCREENS), as the CPS knows them
-// The channel details are in the menus of the channel and VFO screens (quick_menu.c), not the main menu
+// The channel details are on the channel grid of the channel and VFO screens (channel_actions.c), not the main menu
 static const ui_item_t channel_details_item = {TEXT_CHANNEL_DETAILS, ICONS_CHANNEL, UI_ITEM_SCREEN,
                                                &channel_details_screen, NULL};
 
@@ -487,7 +489,7 @@ static const struct {
     {5, &main_menu_items[7]},  {6, &main_menu_items[6]},  {7, &options_items[0]},    {8, &options_items[1]},
     {9, &options_items[2]},    {10, &options_items[3]},   {11, &main_menu_items[9]}, {12, &main_menu_items[10]},
     {19, &options_items[6]},   {23, &channel_details_item}, {24, &main_menu_items[4]},
-    {25, &options_items[7]},   {26, &main_menu_items[3]}, // 20, the theme: not here (the design's colours)
+    {25, &options_items[8]},   {26, &main_menu_items[3]}, // 20, the theme: not here (the design's colours)
 };
 
 const ui_item_t *menus_quick_item(int menu)

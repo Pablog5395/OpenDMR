@@ -192,7 +192,7 @@ Each file's header decides; the full text is in [LICENSE](LICENSE):
 | Code ported from [gzalo/RadioFoundry](https://github.com/gzalo/RadioFoundry): `src/services/aprs_dmr.*`, `ax25.*`, `hdlc.*`, `aprs_parse.*`, `aprs_msg.*`, and the transmit-data parts of `src/dmr/hr_c7000.c` | RadioFoundry's MIT licence (full text in NOTICE) |
 | BK4819 / FD6818 register values and MDC1200 support written from the Quansheng UV-K5 custom firmwares ([egzumer](https://github.com/egzumer/uv-k5-firmware-custom), fagci, OneOfEleven): `src/drivers/trx_fd68xx.c`, `src/services/mdc1200.c`, `tones.c`, `radio_tx.c`, `radio_aprs.c` | Their GPL-3.0 for those projects; only public register values and protocol facts were used (see NOTICE) |
 | References read as documentation/facts only (no code): DM32-nxdn-p25 (lyra XE1POC), Open25-DM32 (tylerwatt12), OP25, MMDVM / MMDVMHost / MMDVM_HS / MMDVM_CM, DSDcc (all GPL) | Only their public documentation and facts were used for NXDN, P25 and YSF; no code (see NOTICE) |
-| Fonts `tools/fonts/ttf/` | Roboto Condensed and Noto Sans SC, both SIL Open Font License 1.1 (licence texts in the same folder) |
+| Fonts `tools/fonts/ttf/` | Roboto Condensed, Noto Sans SC, Saira and Atkinson Hyperlegible, all SIL Open Font License 1.1 (licence texts in the same folder) |
 
 So the firmware as a whole **can't be used commercially** for now: that would at least need a new DMR engine and
 hotspot, and the AMBE+2 patents checked.
