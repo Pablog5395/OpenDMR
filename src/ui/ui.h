@@ -94,6 +94,7 @@ typedef enum {
 #define UI_DATA_SMS        0x0100 // sms.c: a message came, or one sent got its result
 #define UI_DATA_CLI_SET   0x0400 // cli_ui.c: a "set" command waits for the home screen (cli_apply_set())
 #define UI_DATA_DUAL_WATCH 0x0200 // dual_watch.c: back after the scan that paused it (the home screens show it)
+#define UI_DATA_APRS_HEARD 0x0800 // aprs_heard.c: a station heard on an analog APRS channel to show (aprs_station_hook())
 
 // What a key event comes from, besides a key (0)
 #define UI_KEY_FROM_VOX 0x0001 // radio.c: the VOX's PTT press and release

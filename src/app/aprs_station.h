@@ -27,13 +27,17 @@
  */
 
 // An APRS station of the last heard list (LAST_HEARD_TS_APRS): where it is (a compass to it, the distance), when it
-// was heard, its position and locator, its text. Up / down: the list's other APRS stations. Pushed with the
-// station's callsign (const char *).
+// was heard, its position and locator, its text. Up / down: the list's other APRS stations.
 #ifndef APRS_STATION_H
 #define APRS_STATION_H
 
 #include "ui.h"
 
 extern const ui_screen_t aprs_station_screen;
+// The station's details screen from Last heard: stays until the back key
+void aprs_station_open(const char *callsign);
+// The UI event hook (main.c screen_hooks()): a station heard on an analog APRS channel opens its details screen over
+// the channel screen for APRS_HEARD_STATION_MS, then returns (a new station replaces it and starts the time over)
+bool aprs_station_hook(const ui_event_t *ev);
 
 #endif

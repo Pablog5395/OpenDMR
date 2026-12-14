@@ -71,6 +71,7 @@
 #include "channel_screen.h"
 #include "hotspot.h"
 #include "hotspot_screen.h"
+#include "aprs_station.h"
 #include "ysf_wiresx.h"
 #include "cps_screen.h"
 #include "security.h"
@@ -96,7 +97,12 @@ static bool screen_hooks(const ui_event_t *ev)
         (ui_top_screen() != &boot_screen)) {
         display_theme_apply(); // the auto theme: light by day, dark at night
     }
-    return (!security_secured() && hotspot_screen_hook(ev)) || cps_screen_hook(ev) || fm_radio_hook(ev);
+    bool screen = (!security_secured() && hotspot_screen_hook(ev)) || cps_screen_hook(ev) || fm_radio_hook(ev);
+
+    if (!screen && !security_secured() && !lock_screen_is_keypad_locked() && aprs_station_hook(ev)) {
+        screen = true;
+    }
+    return screen;
 }
 
 int main(void)

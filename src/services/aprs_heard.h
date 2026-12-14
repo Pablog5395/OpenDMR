@@ -27,20 +27,27 @@
  */
 
 // The APRS stations heard (#366): the frames the APRS receiver decoded (aprs_radio.c) parsed (aprs_parse.c) into the
-// last heard list (last_heard.h, LAST_HEARD_TS_APRS: in RAM, lost at power off); a banner and the status bar's count
-// for a station new or not heard for APRS_HEARD_QUIET_MS.
+// last heard list (last_heard.h, LAST_HEARD_TS_APRS: in RAM, lost at power off); the station's details screen (on an
+// analog APRS channel) or a banner (elsewhere), and the status bar's count, for a station new or not heard for
+// APRS_HEARD_QUIET_MS.
 #ifndef APRS_HEARD_H
 #define APRS_HEARD_H
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
-#define APRS_HEARD_QUIET_MS  (10u * 60u * 1000u) // heard again after this long: news again
-#define APRS_HEARD_BANNER_MS 10000               // missed ones are in the last heard list
+#define APRS_HEARD_QUIET_MS   (10u * 60u * 1000u) // heard again after this long: news again
+#define APRS_HEARD_BANNER_MS  10000               // the banner elsewhere; missed ones are in the last heard list
+#define APRS_HEARD_STATION_MS APRS_HEARD_BANNER_MS // an analog APRS channel shows the station's screen this long
 
 // The input task (input.c, with aprs_tick()): the frames decoded since the last call
 void aprs_heard_tick(void);
 // The stations new since the last heard screen was last opened (the status bar), and that screen opened (0 again)
 int aprs_heard_unread(void);
 void aprs_heard_seen(void);
+// The station behind UI_DATA_APRS_HEARD (the last one heard on an analog APRS channel), copied into callsign and the
+// request cleared; false: none pending
+bool aprs_heard_take_station(char *callsign, size_t size);
 
 #endif

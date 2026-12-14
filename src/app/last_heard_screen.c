@@ -186,7 +186,7 @@ static bool handle(const ui_event_t *ev)
         }
         if ((ev->key == UI_KEY_GREEN) && (ev->type == UI_EVENT_KEY_PRESS)) {
             if (last_heard_get(*selected, &entry) && (entry.timeslot == LAST_HEARD_TS_APRS)) {
-                ui_push_titled(&aprs_station_screen, entry.text, ICONS_APRS); // its details
+                aprs_station_open(entry.text); // its details
                 return false;
             }
             select_for_tx(*selected, sk2);

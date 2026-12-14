@@ -32,27 +32,66 @@
 
 #include <string.h>
 
+#include "FreeRTOS.h"
+#include "task.h"
 #include "aprs.h"
 #include "aprs_heard.h"
 #include "aprs_msg.h"
 #include "aprs_parse.h"
 #include "aprs_radio.h"
+#include "codeplug.h"
 #include "last_heard.h"
 #include "position.h"
+#include "radio.h"
 #include "ui.h"
 
 static uint32_t taken;         // aprs_radio_heard_n of the last frame taken
 static volatile int unread;    // stations new since the last heard screen was opened
+static char station_pending[LAST_HEARD_TEXT_SIZE]; // the last station to show (UI_DATA_APRS_HEARD)
+static bool station_asked;
+
+// The channel the radio is on is an analog APRS channel (not a satellite or cable receive): the station's details
+// screen replaces the banner there
+static bool analog_aprs_channel(void)
+{
+    static codeplug_aprs_config_t config;
+    codeplug_channel_t channel;
+
+    if (!radio_get_channel(&channel) || (channel.mode != CODEPLUG_MODE_FM) || (channel.aprs_config_index == 0) ||
+        !codeplug_get_aprs_config(channel.aprs_config_index, &config)) {
+        return false;
+    }
+    uint32_t frequency = aprs_config_frequency(&config);
+
+    return (frequency == 0) || (frequency == channel.rx_freq);
+}
+
+static void ask_station(const char *callsign)
+{
+    taskENTER_CRITICAL();
+    strncpy(station_pending, callsign, sizeof(station_pending) - 1);
+    station_pending[sizeof(station_pending) - 1] = 0;
+    station_asked = true;
+    taskEXIT_CRITICAL();
+}
 
 static void news(const aprs_packet_t *p, int32_t lat_e5, int32_t lon_e5)
 {
     char right[24] = "";
+    bool station = analog_aprs_channel();
     ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_LAST_HEARD}; // the status bar's count
 
     if (unread < 99) {
         unread++;
     }
+    if (station) {
+        ask_station(p->call);
+        ev.what |= UI_DATA_APRS_HEARD; // the station's details screen instead of the banner (aprs_station.c)
+    }
     ui_post(&ev);
+    if (station) {
+        return;
+    }
     if (p->has_position) {
         position_format(right, sizeof(right), lat_e5, lon_e5); // "12.3 km NE", or the coordinates
     }
@@ -107,4 +146,19 @@ int aprs_heard_unread(void)
 void aprs_heard_seen(void)
 {
     unread = 0;
+}
+
+bool aprs_heard_take_station(char *callsign, size_t size)
+{
+    bool found;
+
+    taskENTER_CRITICAL();
+    found = station_asked;
+    if (found && callsign && size) {
+        strncpy(callsign, station_pending, size - 1);
+        callsign[size - 1] = 0;
+    }
+    station_asked = false;
+    taskEXIT_CRITICAL();
+    return found;
 }
