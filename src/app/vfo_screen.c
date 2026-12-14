@@ -827,16 +827,16 @@ static bool handle_key(const ui_event_t *ev)
             step_frequency(((ev->key == UI_KEY_UP) ? 1 : -1), editing_tx); // the one chosen (SK2 + up / down)
             return true;
         case UI_KEY_GREEN:
-            // held: the VFO's grid; a press: the main menu (with SK2: the VFO's details)
+            // held: the main menu; a press: the VFO's grid (with SK2: the VFO's details)
             if ((ev->type == UI_EVENT_KEY_LONG) && green_down) {
                 green_down = false;
-                ui_push(&channel_grid_screen, NULL);
+                ui_push(&list_screen, (void *)&main_menu);
             } else if ((ev->type == UI_EVENT_KEY_RELEASE) && green_down) {
                 green_down = false;
                 if (ev->modifiers & UI_MODIFIER_SK2) {
                     ui_push(&channel_details_screen, NULL);
                 } else {
-                    ui_push(&list_screen, (void *)&main_menu);
+                    ui_push(&channel_grid_screen, NULL);
                 }
             }
             return false;

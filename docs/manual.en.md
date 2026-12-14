@@ -32,7 +32,7 @@ radio info screens is blurred.
 
 | Key | What it does |
 |---|---|
-| **Menu key** (left, under the screen) | Menu / OK. On the main screens a **short press opens the main menu**, **holding it edits** the channel or VFO (see [3](#editing-hold-the-menu-key)) |
+| **Menu key** (left, under the screen) | Menu / OK. On the main screens a **short press edits** the channel or VFO, **holding it opens the main menu** (see [3](#editing-the-menu-key)) |
 | **Back key** (right, under the screen) | Back / delete a digit. **Long press: home.** On the channel screen a short press goes to the VFO, on the VFO back to the channel |
 | ▲ ▼ | Channel (channel mode), frequency (VFO), move in lists |
 | ◀ ▶ | Change the value of the selected row in lists; on the main screens the talk group (DMR) or the squelch (FM) |
@@ -130,13 +130,13 @@ The radio starts in channel mode (in the VFO when it was left there).
 | Power | SK2 + ▶ ◀ |
 | Timeslot / bandwidth | * |
 | Go to the VFO | Back key |
-| Main menu | Menu key |
-| Edit this channel | Hold the menu key |
+| Main menu | Hold the menu key |
+| Edit this channel | Menu key |
 | Channel details | SK2 + menu key, or the "Details ›" tile of the editing screen |
 
-### Editing (hold the menu key)
+### Editing (the menu key)
 
-The main screens only show the channel; **hold the menu key** and the same channel (or VFO) can be changed: its name
+The main screens only show the channel; **the menu key** and the same channel (or VFO) can be changed: its name
 with an "Edit" tag on the right, a row for the receive frequency and one for the transmit frequency, then its
 settings as tiles, 3 a row, 4 rows on the screen and more under them. The ▲ ▼ marks under the tiles say there are
 more tiles above / below (blue: more; grey: the end). The VFO's editing screen is the same.
@@ -327,9 +327,9 @@ played, there is no callsign filter).
   with an MMDVM hotspot (it receives our transmissions at 0.0 % BER).
 - The CPS does not support D-STAR channels yet: use the VFO, or set a channel's mode to D-STAR in its details on the radio.
 
-### Editing the VFO (hold the menu key)
+### Editing the VFO (the menu key)
 
-As the channel's editing screen (see [3](#editing-hold-the-menu-key)); after the VFO's own tiles:
+As the channel's editing screen (see [3](#editing-the-menu-key)); after the VFO's own tiles:
 
 | Tile | What it does |
 |---|---|
@@ -419,7 +419,7 @@ While transmitting:
   transmits; **any other key** stops it.
 - After a Stop mode scan stopped on a signal its card stays: **▲** / **▼** or the knob scan again that way; any other
   key takes the card away (the channel or VFO screen as usual).
-- **Lockout** on the channel's or VFO's editing screen (hold the menu key; Off / Temp / Permanent, with the
+- **Lockout** on the channel's or VFO's editing screen (the menu key; Off / Temp / Permanent, with the
   knob) is the current channel or frequency: Temp locks it out until the radio is switched off (as a short **\***),
   Permanent for good (as a held **\***; also after a Stop mode scan ended on it), Off puts it back in the scans,
   however it was locked out. It works at once.
@@ -445,7 +445,7 @@ While transmitting:
 Two paths watched at once, each **any channel or VFO A / B** (both may be the same). The dual watch is the home
 screen with one more path watched: the **selected path** is the home screen's channel or VFO, and the keys work as there.
 
-- **Switch it on**: the Dual tile of the channel's or VFO's editing screen (hold the menu key): the knob to
+- **Switch it on**: the Dual tile of the channel's or VFO's editing screen (the menu key): the knob to
   On, then the back key. The channel / VFO in use becomes
   the selected path, on top; the other path is the other one of the last time (the first time VFO A, or VFO B when
   VFO A is in use).
@@ -472,9 +472,9 @@ screen with one more path watched: the **selected path** is the home screen's ch
 - **Transmit**: on the selected path; within 10 s after a signal on the other path, the PTT answers on that path (the
   red transmit tag is there then; it keeps its place, nothing jumps when it moves).
 - Bottom bar: Menu on the left; on the right where the back key goes (VFO or Channel), Close while SK2 is held.
-- **Switch it off**: **SK2 + back key**, or the Dual tile of the selected path's editing screen (hold the menu
-  key); starting a scan (SK1 + ▲ ▼) switches it off too. Off: back on the selected path's home screen. Menu key
-  (short): the main menu. Kept over power off.
+- **Switch it off**: **SK2 + back key**, or the Dual tile of the selected path's editing screen (the menu
+  key); starting a scan (SK1 + ▲ ▼) switches it off too. Off: back on the selected path's home screen. The menu key
+  (held): the main menu. Kept over power off.
 
 ---
 
@@ -511,7 +511,7 @@ SK2 + # on a main screen: choose one and press the menu key, it becomes the tran
 
 ## 10. The main menu
 
-**Press the menu key** on a main screen.
+**Hold the menu key** on a main screen.
 
 <img src="manual/en/main-menu.png" alt="Main menu"> <img src="manual/en/main-menu-2.png" alt="Main menu 2">
 
@@ -521,7 +521,7 @@ SK2 + # on a main screen: choose one and press the menu key, it becomes the tran
 
 Choose the zone; "All Channels" is every channel of the codeplug.
 
-A channel already in the codeplug can be added to a zone from the radio: on its editing screen (hold the menu key)
+A channel already in the codeplug can be added to a zone from the radio: on its editing screen (the menu key)
 the "Add zone ›" tile, then pick the zone. Saving a VFO with New chan adds the new channel to the zone in use.
 Channels are appended at the end.
 
