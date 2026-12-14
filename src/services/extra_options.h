@@ -55,6 +55,12 @@
 // listening. Clear (default) it receives on a channel with an APRS configuration (aprs_rx_rule()); the satellite screen
 // and the cable still ask for it explicitly (RADIO_APRS_RX_*), so those keep working with it off
 #define EXTRA_OPTION_APRS_RX_OFF         (1UL << 13)
+// Bits 14..15: the menu font size (extra_options_font_size()): Normal or Large. Lists of menus then show fewer,
+// taller rows (list_view.c list_view_rows_shown())
+#define EXTRA_OPTION_FONT_SIZE_MASK      (3UL << 14)
+#define EXTRA_OPTION_FONT_SIZE_NORMAL    0u
+#define EXTRA_OPTION_FONT_SIZE_LARGE     1u
+#define EXTRA_OPTIONS_FONT_SIZES         2
 
 #define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
 
@@ -104,6 +110,8 @@ void extra_options_set_sat_elevation(uint8_t degrees);    // saved at once; at m
 uint8_t extra_options_p25_hang(void);                     // its step, 0 .. EXTRA_OPTIONS_P25_HANGS - 1
 void extra_options_set_p25_hang(uint8_t step);            // saved at once
 uint32_t extra_options_p25_hang_ms(void);                 // the step's time
+uint8_t extra_options_font_size(void);                    // EXTRA_OPTION_FONT_SIZE_x: the menus' font size
+void extra_options_set_font_size(uint8_t size);           // saved at once; at most EXTRA_OPTION_FONT_SIZE_LARGE
 void extra_options_keep_block(uint32_t sector_address, uint8_t *sector); // a CPS sector write keeps the block
 
 #endif

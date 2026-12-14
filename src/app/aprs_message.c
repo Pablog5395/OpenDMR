@@ -113,11 +113,11 @@ static void draw(void)
     };
 
     bars_draw_title(text(TEXT_APRS_MESSAGE), NULL);
-    list_view_draw_row(0, &row);
-    for (int r = 1; r < LIST_VIEW_ROWS; r++) {
+    list_view_draw_row_shown(0, &row);
+    for (int r = 1; r < list_view_rows_shown(); r++) {
         list_view_row_t empty = {.icon = ICONS_COUNT, .name = ""};
 
-        list_view_draw_row(r, &empty);
+        list_view_draw_row_shown(r, &empty);
     }
     bars_draw_keys(text(TEXT_UI_OK), text((message[0] != 0) ? TEXT_UI_DELETE : TEXT_UI_BACK));
 }
