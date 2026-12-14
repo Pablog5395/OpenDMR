@@ -39,6 +39,7 @@ extern const theme_t theme_clear_sky;
 extern const theme_t theme_graphite;
 extern const theme_t theme_night_amber;
 extern const theme_t theme_high_contrast;
+extern const theme_t theme_peperina;
 
 extern const theme_t *const THEMES[];
 extern const uint8_t THEMES_COUNT;
