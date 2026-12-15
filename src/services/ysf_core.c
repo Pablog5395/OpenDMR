@@ -494,6 +494,25 @@ ysf_rx_event_t ysf_rx_dibit(ysf_rx *r, uint8_t dibit)
     return YSF_RX_NONE;
 }
 
+bool ysf_frame_info(const uint8_t dib[YSF_FRAME_DIBITS], ysf_fich_t *f, uint8_t dch[2][20], bool dch_ok[2])
+{
+    uint8_t metric = 0;
+
+    dch_ok[0] = false;
+    dch_ok[1] = false;
+    if (!fich_get(dib, f, &metric)) {
+        return false;
+    }
+    if ((f->fi == YSF_FI_HC) || (f->fi == YSF_FI_TC) || (f->dt == YSF_DT_DFR)) {
+        dch_ok[0] = dch_get(dib, 20, 0, dch[0]);
+        dch_ok[1] = dch_get(dib, 20, 1, dch[1]);
+    } else if ((f->dt == YSF_DT_VD2) || (f->dt == YSF_DT_VD1)) {
+        int n = (f->dt == YSF_DT_VD2) ? 10 : 20;
+        dch_ok[0] = dch_get(dib, n, 0, dch[0]);
+    }
+    return true;
+}
+
 /* ---- transmit ---- */
 
 void ysf_tx_preamble(uint8_t *out, int n)

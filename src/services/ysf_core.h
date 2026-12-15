@@ -110,5 +110,8 @@ void ysf_vd2_dch_data(int fn, const char *dst, const char *src, const char *radi
                       const uint8_t *dt2, uint8_t out[10]);
 // 10 bytes of a callsign field as text: trailing spaces cut, NUL terminated (out 11 bytes)
 void ysf_callsign(const uint8_t in[10], char out[11]);
+// Decode a complete air frame's dibits (480) for its FICH and data channel(s), for the hotspot's callsign
+// display (not the receiver: does not touch an ysf_rx). false: FICH did not decode.
+bool ysf_frame_info(const uint8_t dib[YSF_FRAME_DIBITS], ysf_fich_t *f, uint8_t dch[2][20], bool dch_ok[2]);
 
 #endif

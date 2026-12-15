@@ -117,6 +117,13 @@ static struct { // what the last heard list has of this call (nxdn_radio.c: the 
     char dst[11];
 } listed;
 
+// Received YSF air frame (modem -> host tap): dibits in r->dib[0..YSF_FRAME_DIBITS-1].
+static ysf_rx_frame_cb_t ysf_rx_frame_cb = NULL;
+void ysf_radio_set_rx_frame_callback(ysf_rx_frame_cb_t cb)
+{
+    ysf_rx_frame_cb = cb;
+}
+
 static void call_publish(void)
 {
     if (!call.active) {
@@ -265,6 +272,10 @@ static void on_end(void)
     ysf_radio_stats.rep_err = rx.rep_err;
     ysf_radio_stats.rep_bits = rx.rep_bits;
     log_frame();
+    // modem -> host tap (hotspot YSF mode)
+    if (ysf_rx_frame_cb) {
+        ysf_rx_frame_cb(rx.dib, YSF_FRAME_DIBITS);
+    }
     // Wires-X Data FR frames: pass raw command data to the WIRES-X service
     if (f->dt == YSF_DT_DFR && rx.dch_ok[0]) {
         ysf_wiresx_rx_data(rx.dch[0], 20,
@@ -476,8 +487,112 @@ static uint8_t dtmf_len;
 
 // The one-shot transmission pending, if any: DTMF, GPS or a Wires-X command. One value, claimed in a critical
 // section, so two tasks asking at once cannot both pass the check and leave one of them pending forever.
-enum { DATA_NONE, DATA_DTMF, DATA_GPS, DATA_WX };
+enum { DATA_NONE, DATA_DTMF, DATA_GPS, DATA_WX, DATA_MODEM };
 static volatile uint8_t data_pending = DATA_NONE;
+
+// Modem mode (hotspot): air frames from the host (120 bytes each), queued by the hotspot task and sent
+// by modem_data() in the afrx task. 32 frames = 3.2 s of stream.
+#define MODEM_TX_FRAMES 32
+static uint8_t modem_tx_buf[MODEM_TX_FRAMES][120] OVERLAY_BSS;
+static volatile uint8_t modem_tx_head; // next write
+static volatile uint8_t modem_tx_tail; // next read
+static char modem_tx_src[11]; // callsigns of the frames sent (for the hotspot screen)
+static char modem_tx_dst[11];
+
+void ysf_radio_modem_call(char src[11], char dst[11])
+{
+    taskENTER_CRITICAL();
+    memcpy(src, modem_tx_src, 11);
+    memcpy(dst, modem_tx_dst, 11);
+    taskEXIT_CRITICAL();
+}
+
+// The callsigns carried by a modem-mode air frame's DCH (V/D mode 2 spread over FN0/FN1, a header or
+// V/D mode 1 in CSD1 = dest + source).
+static void modem_frame_info(const uint8_t *dib)
+{
+    ysf_fich_t f;
+    uint8_t dch[2][20];
+    bool ok[2];
+
+    if (!ysf_frame_info(dib, &f, dch, ok)) {
+        return;
+    }
+    if ((f.fi == YSF_FI_HC) || (f.fi == YSF_FI_TC) || (f.dt == YSF_DT_DFR)) {
+        if (ok[0]) {
+            char d[11], s[11];
+            ysf_callsign(dch[0], d);
+            ysf_callsign(dch[0] + YSF_CALL_LEN, s);
+            if (d[0]) memcpy(modem_tx_dst, d, 11);
+            if (s[0]) memcpy(modem_tx_src, s, 11);
+        }
+    } else if (f.dt == YSF_DT_VD2) {
+        if (ok[0] && (f.fn == 0)) {
+            char d[11];
+            ysf_callsign(dch[0], d);
+            if (d[0]) memcpy(modem_tx_dst, d, 11);
+        } else if (ok[0] && (f.fn == 1)) {
+            char s[11];
+            ysf_callsign(dch[0], s);
+            if (s[0]) memcpy(modem_tx_src, s, 11);
+        }
+    } else if ((f.dt == YSF_DT_VD1) && ok[0] && (f.fn == 0)) {
+        char d[11], s[11];
+        ysf_callsign(dch[0], d);
+        ysf_callsign(dch[0] + YSF_CALL_LEN, s);
+        if (d[0]) memcpy(modem_tx_dst, d, 11);
+        if (s[0]) memcpy(modem_tx_src, s, 11);
+    }
+}
+
+bool ysf_radio_modem_put(const uint8_t air[120])
+{
+    bool ok = false;
+    bool trigger = false;
+
+    taskENTER_CRITICAL();
+    uint8_t next = (uint8_t)((modem_tx_head + 1) % MODEM_TX_FRAMES);
+    if ((next != modem_tx_tail) && afrx_running(&ops)) {
+        memcpy(modem_tx_buf[modem_tx_head], air, 120);
+        modem_tx_head = next;
+        if (data_pending == DATA_NONE) {
+            data_pending = DATA_MODEM;
+            trigger = true;
+        }
+        ok = true;
+    }
+    taskEXIT_CRITICAL();
+    if (trigger) {
+        afrx_data(); // wake the afrx task: data() runs modem_data()
+    }
+    return ok;
+}
+
+uint8_t ysf_radio_modem_space(void)
+{
+    if (!afrx_running(&ops)) {
+        return 0;
+    }
+    uint8_t used;
+    taskENTER_CRITICAL();
+    used = (uint8_t)((modem_tx_head + MODEM_TX_FRAMES - modem_tx_tail) % MODEM_TX_FRAMES);
+    taskEXIT_CRITICAL();
+    return (uint8_t)((MODEM_TX_FRAMES - 1) - used);
+}
+
+static bool modem_tx_take(uint8_t air[120])
+{
+    bool got = false;
+
+    taskENTER_CRITICAL();
+    if (modem_tx_tail != modem_tx_head) {
+        memcpy(air, modem_tx_buf[modem_tx_tail], 120);
+        modem_tx_tail = (uint8_t)((modem_tx_tail + 1) % MODEM_TX_FRAMES);
+        got = true;
+    }
+    taskEXIT_CRITICAL();
+    return got;
+}
 
 // A YSF position beacon: one short DN transmission (no voice) with the DT1/DT2 fields. The
 // position is encoded when asked for, so it is the one the operator saw. (The voice transmit's
@@ -838,6 +953,75 @@ static void gps_data(void)
     data_pending = DATA_NONE;
 }
 
+// Modem mode (hotspot): send the host's queued air frames as one transmission. The preamble goes in
+// first; the transmitter keys when the first frame is in (dtmf_put_frame() keys when the FIFO fills, the
+// fallback below when it does not: a short HC/CC/TC call) and unkeys after 300 ms without a frame
+// (upstream YSFTX's stop timer). A PTT pressed cuts it short, like gps_data().
+static void modem_data(void)
+{
+    uint8_t air[120];
+    uint8_t dibits[YSF_FRAME_DIBITS];
+
+    if (afrx_ptt_held()) { // the operator's PTT came first: not sent
+        data_pending = DATA_NONE;
+        return;
+    }
+    afrx_fifo_prepare(ysf_tx_dev);
+    dtmf_keyed = false;
+    dtmf_abort = false;
+
+    uint32_t lead = (ysf_tx_lead > TX_LEAD_MAX) ? TX_LEAD_MAX : ysf_tx_lead;
+    while ((lead > 0) && !dtmf_abort) {
+        uint32_t k = (lead > YSF_FRAME_DIBITS) ? YSF_FRAME_DIBITS : lead;
+
+        if (afrx_ptt_held()) {
+            dtmf_abort = true;
+            break;
+        }
+        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        ysf_tx_preamble(tx_dibits, (int)k);
+        p25_phy_tx_put(tx_dibits, (int)k);
+        lead -= k;
+    }
+
+    bool started = dtmf_keyed;
+    int idle = 0; // 10 ms slices without a frame: 30 = 300 ms, the session ends
+    while (!dtmf_abort) {
+        if (afrx_ptt_held()) { // the operator talks: stop at once
+            dtmf_abort = true;
+            break;
+        }
+        if (modem_tx_take(air)) {
+            idle = 0;
+            for (int i = 0; i < 120; i++) { // 120 bytes -> 480 dibits, MSB first
+                dibits[4 * i] = (uint8_t)((air[i] >> 6) & 3);
+                dibits[4 * i + 1] = (uint8_t)((air[i] >> 4) & 3);
+                dibits[4 * i + 2] = (uint8_t)((air[i] >> 2) & 3);
+                dibits[4 * i + 3] = (uint8_t)(air[i] & 3);
+            }
+            modem_frame_info(dibits); // its callsigns, for the hotspot screen
+            dtmf_put_frame(dibits);
+            if (!started && !dtmf_abort) {
+                started = afrx_fifo_key(ysf_tx_low_power != 0);
+                if (started) {
+                    dtmf_keyed = true;
+                } else {
+                    dtmf_abort = true;
+                }
+            }
+            ysf_tx_stats[1]++;
+        } else if (++idle >= 30) {
+            break;
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+    afrx_fifo_finish(started);
+    data_pending = DATA_NONE;
+}
+
 // The afrx data callback: one of the one-shot transmissions.
 static void data(void)
 {
@@ -847,6 +1031,8 @@ static void data(void)
         wx_cmd_send();
     } else if (data_pending == DATA_DTMF) {
         dtmf_data();
+    } else if (data_pending == DATA_MODEM) {
+        modem_data();
     }
 }
 
@@ -994,6 +1180,8 @@ void ysf_radio_stop(void)
     afrx_stop();
     taskENTER_CRITICAL();
     data_pending = DATA_NONE; // asked, not sent: dropped
+    modem_tx_head = modem_tx_tail = 0; // modem frames not sent: dropped
+    modem_tx_src[0] = modem_tx_dst[0] = '\0';
     taskEXIT_CRITICAL();
     gps_ok = false;
     call.active = false;

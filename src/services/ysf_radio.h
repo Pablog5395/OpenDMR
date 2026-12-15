@@ -90,4 +90,17 @@ typedef struct {
 } ysf_radio_stats_t;
 extern volatile ysf_radio_stats_t ysf_radio_stats;
 
+// Received YSF air frame: called from ysf_radio.c on each decoded frame (modem -> host tap).
+// dibits: YSF_FRAME_DIBITS (480) dibits = 120 air frame bytes (sync 5 + FICH 25 + payload 90).
+typedef void (*ysf_rx_frame_cb_t)(const uint8_t *dibits, int n_dibits);
+void ysf_radio_set_rx_frame_callback(ysf_rx_frame_cb_t cb);
+// Modem mode (host -> TX): queue one 120-byte air frame (sync+FICH+payload) for transmission.
+// The afrx task keys with preamble, sends the queued frames, unkeys after 300 ms idle.
+// false: queue full (frame dropped) or the YSF receiver is not running.
+bool ysf_radio_modem_put(const uint8_t air[120]);
+// Free slots in the modem TX queue (frames); 0 when the YSF receiver is not running.
+uint8_t ysf_radio_modem_space(void);
+// Callsigns of the last air frames sent in modem mode (from their DCH); "" if none yet.
+void ysf_radio_modem_call(char src[11], char dst[11]);
+
 #endif
