@@ -290,7 +290,7 @@
         "TEXT_UI_QR_PAGE": "Page",
         "TEXT_UI_QR_ANDROID": "Android map",
         "TEXT_UI_QR_IPHONE": "iPhone map",
-        "TEXT_UI_QR_APRSFI": "aprs.fi",
+        "TEXT_UI_QR_DATA": "APRS data",
         "TEXT_AUTO_LOCK": "Auto lock",
         "TEXT_AUTO_LOCK_PTT": "Auto lock PTT",
         "TEXT_TRACKBALL": "Trackball",

@@ -132,7 +132,8 @@ void aprs_heard_tick(void)
         int32_t lat_e5 = p.lat_e6 / 10;
         int32_t lon_e5 = p.lon_e6 / 10;
 
-        if (last_heard_add_aprs(p.call, p.has_position, lat_e5, lon_e5, p.text) >= APRS_HEARD_QUIET_MS) {
+        if (last_heard_add_aprs(p.call, p.has_position, lat_e5, lon_e5, p.has_altitude, p.altitude_m, p.text) >=
+            APRS_HEARD_QUIET_MS) {
             news(&p, lat_e5, lon_e5);
         }
     }

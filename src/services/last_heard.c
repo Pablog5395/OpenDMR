@@ -152,7 +152,7 @@ void last_heard_add_callsign(uint8_t mode, const char *callsign, const char *cal
 }
 
 uint32_t last_heard_add_aprs(const char *callsign, bool has_location, int32_t latitude_e5, int32_t longitude_e5,
-                             const char *text)
+                             bool has_altitude, int32_t altitude_m, const char *text)
 {
     uint32_t now = systime_get_ms();
     uint32_t since = UINT32_MAX;
@@ -173,6 +173,10 @@ uint32_t last_heard_add_aprs(const char *callsign, bool has_location, int32_t la
         e->has_location = true;
         e->latitude_e5 = latitude_e5;
         e->longitude_e5 = longitude_e5;
+    }
+    if (has_altitude) {
+        e->has_altitude = true;
+        e->altitude_m = altitude_m;
     }
     if (text && text[0]) {
         copy_text(e->talker_alias, text);

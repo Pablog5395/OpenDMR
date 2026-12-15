@@ -288,7 +288,7 @@
         "TEXT_UI_QR_PAGE": "Página",
         "TEXT_UI_QR_ANDROID": "Mapa Android",
         "TEXT_UI_QR_IPHONE": "Mapa iPhone",
-        "TEXT_UI_QR_APRSFI": "aprs.fi",
+        "TEXT_UI_QR_DATA": "Datos APRS",
         "TEXT_AUTO_LOCK": "Bloq. auto",
         "TEXT_TRACKBALL": "Trackball",
         "TEXT_DMR_FORCE_DMO": "Forzar DMO",

@@ -27,8 +27,8 @@
  */
 
 // The QR codes of a heard APRS station (qr_screen.c): its position in a phone's map app (Android's geo:, or Apple
-// Maps), and its page on aprs.fi. Opened with the menu key from the station's details screen (aprs_station.c); left /
-// right (or up / down) turn the pages. A station without a position has only its aprs.fi page.
+// Maps), and its raw data as JSON for an app of one's own. Opened with the menu key from the station's details screen
+// (aprs_station.c); left / right (or up / down) turn the pages. A station without a position has its data page only.
 #ifndef QR_SCREEN_H
 #define QR_SCREEN_H
 

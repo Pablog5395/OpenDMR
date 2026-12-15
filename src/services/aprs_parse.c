@@ -34,6 +34,7 @@
  * (compressed), 10 (Mic-E), 14 (messages), 16 (status).
  */
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -231,7 +232,59 @@ static uint32_t base91(const uint8_t *p)
     return v;
 }
 
-// The comment after a position: a data extension (course/speed, PHG, RNG, DFS: 7 characters) dropped
+// An altitude in feet (APRS /A= and Mic-E) into metres, rounded; absurd values ignored
+static void altitude_feet(aprs_packet_t *out, int32_t feet)
+{
+    if ((feet < -100000) || (feet > 1000000)) {
+        return;
+    }
+    int64_t millimetres = (int64_t)feet * 3048;
+
+    out->has_altitude = true;
+    out->altitude_m = (int32_t)((millimetres + ((feet >= 0) ? 5000 : -5000)) / 10000);
+}
+
+// An altitude already in metres (the compressed position's), rounded; non-finite values ignored
+static void altitude_metres(aprs_packet_t *out, double metres)
+{
+    if (!(metres >= -30000.0) || !(metres <= 300000.0)) {
+        return;
+    }
+    out->has_altitude = true;
+    out->altitude_m = (int32_t)(metres + ((metres >= 0) ? 0.5 : -0.5));
+}
+
+#define ALTITUDE_EXT_LEN 9 // "/A=001234" or "/A=-01234"
+
+// An altitude extension ("/A=001234" feet) anywhere in p (n octets): its start, -1 none; *feet set
+static int comment_altitude_at(const uint8_t *p, int n, int32_t *feet)
+{
+    for (int i = 0; (i + ALTITUDE_EXT_LEN) <= n; i++) {
+        if ((p[i] != '/') || (p[i + 1] != 'A') || (p[i + 2] != '=')) {
+            continue;
+        }
+        bool negative = (p[i + 3] == '-');
+        int digits = negative ? 5 : 6;
+        int j = i + 3 + (negative ? 1 : 0);
+        int32_t value = 0;
+        int k = 0;
+
+        for (; k < digits; k++) {
+            if (!is_digit(p[j + k])) {
+                break;
+            }
+            value = (value * 10) + (p[j + k] - '0');
+        }
+        if (k == digits) {
+            *feet = negative ? -value : value;
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The APRS comment after a position: a data extension (course/speed, PHG, RNG, DFS: 7 characters) dropped, an
+// altitude extension ("/A=001234" feet) read and dropped from the text too
 static void comment(aprs_packet_t *out, const uint8_t *p, int n)
 {
     if ((n >= 7) && is_digit(p[0]) && is_digit(p[1]) && is_digit(p[2]) && (p[3] == '/') && is_digit(p[4]) &&
@@ -246,7 +299,29 @@ static void comment(aprs_packet_t *out, const uint8_t *p, int n)
         p++;
         n--;
     }
+    int32_t feet;
+
+    if (!out->has_altitude && (comment_altitude_at(p, n, &feet) >= 0)) {
+        altitude_feet(out, feet);
+    }
     text_copy(out->text, p, n);
+    int cut = comment_altitude_at((const uint8_t *)out->text, (int)strlen(out->text), &feet);
+
+    if (cut >= 0) {
+        int len = (int)strlen(out->text);
+
+        memmove(&out->text[cut], &out->text[cut + ALTITUDE_EXT_LEN],
+                (size_t)(len - cut - ALTITUDE_EXT_LEN + 1));
+        char *t = out->text;
+        len = (int)strlen(t);
+        while ((len > 0) && (t[0] == ' ')) {
+            memmove(t, t + 1, (size_t)len);
+            len--;
+        }
+        while ((len > 0) && (t[len - 1] == ' ')) {
+            t[--len] = 0;
+        }
+    }
 }
 
 // A position (uncompressed or compressed) at p, then its comment
@@ -290,6 +365,16 @@ static bool position(aprs_packet_t *out, const uint8_t *p, int n)
         out->symbol[0] = (char)p[0];
         out->symbol[1] = (char)p[9];
         out->has_position = true;
+        if ((p[10] >= 33) && (p[10] <= 123) && (p[11] >= 33) && (p[11] <= 123) && (p[12] >= 33) &&
+            (p[12] <= 123)) { // course/speed, range or altitude (T); altitude when T's bits 4-3 are 10
+            int c1 = p[10] - 33;
+            int s1 = p[11] - 33;
+            int type = p[12] - 33;
+
+            if ((type & 0x18) == 0x10) {
+                altitude_metres(out, pow(1.002, (double)((c1 * 91) + s1)) * 0.3048);
+            }
+        }
         comment(out, p + 13, n - 13);
         return true;
     }
@@ -359,7 +444,20 @@ static bool mic_e(aprs_packet_t *out, const uint8_t *dest, const uint8_t *p, int
         t++;
         k--;
     }
-    if ((k >= 4) && (t[3] == '}')) {
+    if ((k >= 4) && (t[3] == '}')) { // altitude in feet (base 91 of 3 bytes, minus 10000)
+        uint32_t value = 0;
+        bool read = true;
+
+        for (int i = 0; i < 3; i++) {
+            if ((t[i] < 33) || (t[i] > 123)) {
+                read = false;
+                break;
+            }
+            value = (value * 91) + (uint32_t)(t[i] - 33);
+        }
+        if (read) {
+            altitude_feet(out, (int32_t)value - 10000);
+        }
         t += 4;
         k -= 4;
     }

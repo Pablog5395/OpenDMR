@@ -63,6 +63,13 @@ def e6(x):
     return int(round(x * 1e6))
 
 
+def b91(v, digits):
+    out = ''
+    for i in range(digits - 1, -1, -1):
+        out += chr(33 + ((v // (91 ** i)) % 91))
+    return out.encode('latin1')
+
+
 def cases():
     out = []
     # uncompressed, no time; course/speed extension dropped
@@ -73,13 +80,27 @@ def cases():
                 ('VK2ABC', -33858333, 151204167, '\\#', 'Sydney digi')))
     # compressed (APRS 1.0.1 chapter 9 example: 49 30' N, 72 45' W)
     out.append((frame('N0CALL', 'APRS', b'!/5L!!<*e7>7P[compressed'), ('N0CALL', 49500000, -72750001, '/>', 'compressed')))
+    # compressed with an altitude: c1*91+s1 = 5000 -> (1.002 ** 5000) * 0.3048 m (type byte bits 4-3 = 10)
+    comp_alt = b'/' + b91(34283340, 4) + b91(34283340, 4) + b'>'
+    comp_alt += b91(54, 1) + b91(86, 1) + b91(0x10, 1) + b'hi'
+    alt_m = round((1.002 ** 5000) * 0.3048)
+    out.append((frame('N0CALL', 'APRS', b'!' + comp_alt), ('N0CALL', 0, 0, '/>', 'hi', alt_m)))
     # Mic-E north / west, Kenwood marks; south / east, Yaesu suffix; under 10 degrees
-    for lat, lon, rest, text in ((43.8295, -79.5542, b'>OpenDMR mobile=', 'OpenDMR mobile'),
-                                 (-33.8583, 151.2042, b'`"4T}Hello_%', 'Hello'),
-                                 (1.2833, 103.85, b']SG=', 'SG'),
-                                 (51.5, -0.1167, b'>London', 'London')):
+    for lat, lon, rest, text, altitude in (
+        (43.8295, -79.5542, b'>OpenDMR mobile=', 'OpenDMR mobile', None),
+        (-33.8583, 151.2042, b'`"4T}Hello_%', 'Hello', 19),
+        (1.2833, 103.85, b']SG=', 'SG', None),
+        (51.5, -0.1167, b'>London', 'London', None),
+    ):
         dest, info = mic_e(lat, lon, rest)
-        out.append((frame('BH3XYZ-7', dest, info), ('BH3XYZ-7', e6(lat), e6(lon), '/>', text)))
+        out.append((frame('BH3XYZ-7', dest, info), ('BH3XYZ-7', e6(lat), e6(lon), '/>', text, altitude)))
+    # uncompressed /A= altitude: start, negative, after text; dropped from the comment
+    out.append((frame('BG8AM-9', 'APRS', b'!4349.77N/07933.25W>/A=001234 OpenDMR test'),
+                ('BG8AM-9', 43829500, -79554167, '/>', 'OpenDMR test', 376)))
+    out.append((frame('BG8AM-9', 'APRS', b'!4349.77N/07933.25W>/A=-00500 Below sea'),
+                ('BG8AM-9', 43829500, -79554167, '/>', 'Below sea', -152)))
+    out.append((frame('BG8AM-9', 'APRS', b'!4349.77N/07933.25W>OpenDMR /A=010000'),
+                ('BG8AM-9', 43829500, -79554167, '/>', 'OpenDMR', 3048)))
     # status, with and without time; UTF-8 text cut on a character
     out.append((frame('BG8AM', 'APRS', b'>On air 438.500'), ('BG8AM', 0, 0, '..', 'On air 438.500')))
     out.append((frame('BG8AM', 'APRS', b'>092345zNet tonight'), ('BG8AM', 0, 0, '..', 'Net tonight')))
@@ -105,7 +126,7 @@ def main():
     env = dict(os.environ, PATH=os.path.dirname(a.gcc) + os.pathsep + os.environ['PATH'])
     subprocess.check_call([a.gcc, '-O2', '-Wall', '-Wextra', '-I', src, '-o', exe,
                            os.path.join(HERE, 'c', 'aprs_parse_pc.c'), os.path.join(src, 'aprs_parse.c'),
-                           os.path.join(src, 'ax25.c')], env=env) # ax25_from_tnc2/addr_format (third-party)
+                           os.path.join(src, 'ax25.c'), '-lm'], env=env) # ax25_from_tnc2/addr_format (third-party)
     cs = cases()
     r = subprocess.run([exe], input=''.join(f.hex() + '\n' for f, _ in cs).encode(), capture_output=True, check=True)
     ok = 0
@@ -114,8 +135,14 @@ def main():
             good = line == '-'
         else:
             parts = line.split('|', 4)
-            good = (len(parts) == 5 and parts[0] == want[0] and abs(int(parts[1]) - want[1]) <= 200 and
-                    abs(int(parts[2]) - want[2]) <= 200 and parts[3] == want[3] and parts[4] == want[4])
+            good = (len(parts) == 5)
+            if good:
+                body, _, alt = parts[4].rpartition('|')
+                parts[4] = body
+                want_alt = want[5] if len(want) > 5 else None
+                good = (parts[0] == want[0] and abs(int(parts[1]) - want[1]) <= 200 and
+                        abs(int(parts[2]) - want[2]) <= 200 and parts[3] == want[3] and parts[4] == want[4] and
+                        (alt == '-' if want_alt is None else (alt != '-' and abs(int(alt) - want_alt) <= 1)))
         ok += good
         print('%s  %s' % ('ok    ' if good else 'FAILED', line), '' if good else '(want %s)' % (want,))
     print('%d / %d' % (ok, len(cs)))

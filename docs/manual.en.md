@@ -856,11 +856,14 @@ ago, its comment). ▲ ▼ shows another station. The **menu key** shows the sta
   region downloaded needs no connection);
 - **iPhone map**: the same point in Apple Maps (the `maps.apple.com` link); downloaded regions work offline on iOS 17
   and later;
-- **aprs.fi**: the station's page on aprs.fi (needs a connection).
+- **APRS data**: JSON for an app of one's own, e.g.
+  `{"call":"LU1ABC-9","lat":-34.60370,"lon":-58.38160,"alt":376,"cmt":"Comment"}`: `call` the callsign, `lat` / `lon`
+  decimal degrees (only when the station sent a position), `alt` altitude in metres (only when APRS carried one), `cmt`
+  the comment or status (only when not empty). A station without a position has this page only, e.g.
+  `{"call":"LU2XYZ","cmt":"..."}`.
 
 ◀ ▶ (or ▲ ▼, or the knob) turn the pages; the code is drawn as large as it fits with the standard's 4 module quiet
-zone around it. A station that never sent a position has its aprs.fi page only. The back key leaves. The screen stays
-until then, and a new beacon does not cover the code.
+zone around it. The back key leaves. The screen stays until then, and a new beacon does not cover the code.
 
 ---
 

@@ -65,6 +65,8 @@ typedef struct {
     bool has_position;
     int32_t lat_e6;  // micro degrees, north +
     int32_t lon_e6;  // east +
+    bool has_altitude; // an altitude was in the position (comment /A=, Mic-E, compressed)
+    int32_t altitude_m; // metres, rounded from the APRS feet (above mean sea level)
     char symbol[2];  // the symbol table and code ('/', '>': a car)
     char text[APRS_TEXT_MAX];
     aprs_type_t type;               // the kind of packet

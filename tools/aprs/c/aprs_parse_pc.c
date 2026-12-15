@@ -1,5 +1,6 @@
 /* The firmware's APRS parser (src/services/aprs_parse.c) on the PC: one frame as hex per line on stdin, one result
-   line each: "call|lat_e6|lon_e6|symbol|text" or "-" (not kept). Run by tools/aprs/aprs_parse_check.py. */
+   line each: "call|lat_e6|lon_e6|symbol|text|alt_m" ("-" without altitude) or "-" (not kept).
+   Run by tools/aprs/aprs_parse_check.py. */
 #include <stdio.h>
 #include <string.h>
 
@@ -20,8 +21,13 @@ int main(void)
         aprs_packet_t a;
 
         if (aprs_parse(frame, n, &a)) {
-            printf("%s|%d|%d|%c%c|%s\n", a.call, a.has_position ? (int)a.lat_e6 : 0, a.has_position ? (int)a.lon_e6 : 0,
+            printf("%s|%d|%d|%c%c|%s|", a.call, a.has_position ? (int)a.lat_e6 : 0, a.has_position ? (int)a.lon_e6 : 0,
                    a.symbol[0] ? a.symbol[0] : '.', a.symbol[1] ? a.symbol[1] : '.', a.text);
+            if (a.has_altitude) {
+                printf("%d\n", (int)a.altitude_m);
+            } else {
+                printf("-\n");
+            }
         } else {
             printf("-\n");
         }

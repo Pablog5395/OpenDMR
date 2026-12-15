@@ -29,9 +29,10 @@
 /*
  * OpenDMR, screen: a heard APRS station's QR codes (qr_screen.h). Pages, left to right: its position for Android's map
  * apps (the geo: URI, which OsmAnd or Organic Maps open with their offline maps), the same for Apple Maps (its
- * https: link, also on iPhone), and the station's page on aprs.fi. A station without a position: its aprs.fi page only.
- * The code is white on black in the area between the bars, as large as the pages' 4 module quiet zone allows, and
- * encoded once per page (services/qr.c). The pages: left / right (or up / down, or the knob). Back: the right key.
+ * https: link, also on iPhone), and its raw data as JSON (call, lat, lon, alt in metres, cmt), for an app of one's
+ * own. A station without a position: its raw data page only. The code is white on black in the area between the bars,
+ * as large as the pages' 4 module quiet zone allows, and encoded once per page (services/qr.c). The pages: left / right
+ * (or up / down, or the knob). Back: the right key.
  */
 
 #include <stdio.h>
@@ -51,12 +52,12 @@
 #define QR_QUIET      4     // the standard's quiet zone, in modules
 #define QR_AREA_TOP   WIDGET_MAIN_TOP
 #define QR_AREA_BOTTOM WIDGET_HINT_BAR_TOP // no mode bar here: down to the hint bar
-#define PAYLOAD_SIZE  96    // the longest link is the aprs.fi one (a callsign: 57 bytes)
+#define QR_TEXT_MAX   106   // version 6, error correction M: the most bytes qr_encode() takes
 
 typedef enum {
     QR_PAGE_ANDROID = 0, // geo: latitude,longitude?z=16
     QR_PAGE_IPHONE,      // https://maps.apple.com/?q=latitude,longitude
-    QR_PAGE_APRSFI,      // https://aprs.fi/#!call=a%2Fcallsign
+    QR_PAGE_DATA,        // {"call":"...","lat":...,"lon":...,"alt":...,"cmt":"..."}
     QR_PAGE_COUNT
 } qr_page_t;
 
@@ -99,30 +100,120 @@ static void format_coordinate(char *out, size_t size, int32_t e5)
     snprintf(out, size, "%s%ld.%05lu", (e5 < 0) ? "-" : "", (long)(value / 100000), (unsigned long)(value % 100000));
 }
 
+// The comment as JSON string contents into out (already used bytes): '"' and '\' escaped, control bytes as \u00XX,
+// whole UTF-8 characters while the closing quote and brace still fit in QR_TEXT_MAX; the new length
+static size_t append_json_text(char *out, size_t used, const char *text)
+{
+    const uint8_t *p = (const uint8_t *)text;
+    const size_t limit = QR_TEXT_MAX - 2; // the closing quote and brace
+
+    while (*p) {
+        size_t n = 1;
+
+        if ((*p & 0x80) != 0) { // a UTF-8 sequence (or a stray byte: the text stops there)
+            if ((*p & 0xE0) == 0xC0) {
+                n = 2;
+            } else if ((*p & 0xF0) == 0xE0) {
+                n = 3;
+            } else if ((*p & 0xF8) == 0xF0) {
+                n = 4;
+            } else {
+                break;
+            }
+            bool valid = true;
+
+            for (size_t i = 1; i < n; i++) {
+                if ((p[i] & 0xC0) != 0x80) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (!valid) {
+                break;
+            }
+        }
+        char escape[6];
+        size_t length = 0;
+
+        if ((*p == '"') || (*p == '\\')) {
+            escape[0] = '\\';
+            escape[1] = (char)*p;
+            length = 2;
+        } else if (*p < 0x20) {
+            static const char hex[] = "0123456789abcdef";
+
+            escape[0] = '\\';
+            escape[1] = 'u';
+            escape[2] = '0';
+            escape[3] = '0';
+            escape[4] = hex[*p >> 4];
+            escape[5] = hex[*p & 0x0F];
+            length = 6;
+        }
+        if (length == 0) {
+            if ((used + n) > limit) {
+                break;
+            }
+            memcpy(out + used, p, n);
+            used += n;
+        } else {
+            if ((used + length) > limit) {
+                break;
+            }
+            memcpy(out + used, escape, length);
+            used += length;
+        }
+        p += n;
+    }
+    return used;
+}
+
 // The page's text: what the phone gets when it scans the code
 static void build_payload(char *out, size_t size)
 {
     char latitude[16];
     char longitude[16];
 
-    format_coordinate(latitude, sizeof(latitude), station.latitude_e5);
-    format_coordinate(longitude, sizeof(longitude), station.longitude_e5);
     switch (page) {
     case QR_PAGE_ANDROID:
-        snprintf(out, size, "geo:%s,%s?z=16", latitude, longitude);
-        break;
     case QR_PAGE_IPHONE:
-        snprintf(out, size, "https://maps.apple.com/?q=%s,%s", latitude, longitude);
+        format_coordinate(latitude, sizeof(latitude), station.latitude_e5);
+        format_coordinate(longitude, sizeof(longitude), station.longitude_e5);
+        if (page == QR_PAGE_ANDROID) {
+            snprintf(out, size, "geo:%s,%s?z=16", latitude, longitude);
+        } else {
+            snprintf(out, size, "https://maps.apple.com/?q=%s,%s", latitude, longitude);
+        }
         break;
-    default:
-        snprintf(out, size, "https://aprs.fi/#!call=a%%2F%s", station_call);
+    default: { // JSON: a small, versionless object for one's own app (lat/lon/alt only when heard)
+        int used = snprintf(out, size, "{\"call\":\"%s\"", station_call);
+
+        if (used < 0) {
+            used = 0;
+        }
+        if (station.has_location) {
+            format_coordinate(latitude, sizeof(latitude), station.latitude_e5);
+            format_coordinate(longitude, sizeof(longitude), station.longitude_e5);
+            used += snprintf(out + used, size - (size_t)used, ",\"lat\":%s,\"lon\":%s", latitude, longitude);
+        }
+        if (station.has_altitude) {
+            used += snprintf(out + used, size - (size_t)used, ",\"alt\":%ld", (long)station.altitude_m);
+        }
+        if (station.talker_alias[0] && ((size_t)used + 10 <= QR_TEXT_MAX)) { // ,"cmt":"" at the least
+            used += snprintf(out + used, size - (size_t)used, ",\"cmt\":\"");
+            used = (int)append_json_text(out, (size_t)used, station.talker_alias);
+            out[used++] = '"';
+        }
+        out[used++] = '}';
+        out[used] = 0;
         break;
+    }
     }
 }
 
 static void encode_page(void)
 {
-    char payload[PAYLOAD_SIZE];
+    char payload[QR_TEXT_MAX + 1];
 
     build_payload(payload, sizeof(payload));
     encoded = qr_encode(payload, &code);
@@ -136,7 +227,7 @@ static text_id_t page_title(void)
     case QR_PAGE_IPHONE:
         return TEXT_UI_QR_IPHONE;
     default:
-        return TEXT_UI_QR_APRSFI;
+        return TEXT_UI_QR_DATA;
     }
 }
 
@@ -148,7 +239,7 @@ static void enter(void *arg)
         copy_callsign(station_call, sizeof(station_call), opening->callsign);
         has_station = find_station();
         pages = (has_station && station.has_location) ? QR_PAGE_COUNT : 1;
-        page = (pages > 1) ? QR_PAGE_ANDROID : QR_PAGE_APRSFI;
+        page = (pages > 1) ? QR_PAGE_ANDROID : QR_PAGE_DATA;
     }
     encode_page();
 }

@@ -55,8 +55,10 @@ typedef struct {
     uint32_t time_ms;                        // systime when heard last
     int32_t latitude_e5;                     // the position of its last GPS Info LC, 1/100000 degree, + north
     int32_t longitude_e5;                    // ... + east
+    int32_t altitude_m;                      // APRS altitude, metres (+ up; only when has_altitude)
     uint8_t timeslot;                        // 0: TS1, 1: TS2, else a LAST_HEARD_TS_x: the mode
     bool has_location;                       // the position above was heard (position.h)
+    bool has_altitude;                       // the altitude above was heard (APRS position)
     char text[LAST_HEARD_TEXT_SIZE];         // "callsign name ..." from the contacts or the DMR IDs; "": not known
     char talker_alias[LAST_HEARD_TEXT_SIZE]; // "": none
     char called[LAST_HEARD_CALLED_SIZE];     // a callsign mode's destination ("": not known)
@@ -68,10 +70,10 @@ void last_heard_add(uint32_t id, uint32_t tg_or_pc, uint8_t timeslot, const char
 // A caller of a callsign mode (mode LAST_HEARD_TS_M17, _YSF, _DSTAR): found by its callsign and mode; called NULL or
 // "" keeps the one known
 void last_heard_add_callsign(uint8_t mode, const char *callsign, const char *called);
-// An APRS station (aprs_heard.c): found by its callsign; its position when it sent one (the last kept otherwise), its
-// text ("" keeps the last). Returns how long ago it was heard before (ms), UINT32_MAX when it is new
+// An APRS station (aprs_heard.c): found by its callsign; its position and altitude when it sent them (the last kept
+// otherwise), its text ("" keeps the last). Returns how long ago it was heard before (ms), UINT32_MAX when it is new
 uint32_t last_heard_add_aprs(const char *callsign, bool has_location, int32_t latitude_e5, int32_t longitude_e5,
-                             const char *text);
+                             bool has_altitude, int32_t altitude_m, const char *text);
 void last_heard_set_talker_alias(uint32_t id, const char *alias);
 // false: the caller isn't in the list (nothing set)
 bool last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude_e5);
