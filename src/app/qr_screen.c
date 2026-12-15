@@ -1,0 +1,234 @@
+/*
+ * Copyright (C) 2026 Junqiang Shi, VA3BPF / BG8AM
+ *
+ * Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+ * following conditions are met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+ *    disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+ *    following disclaimer in the documentation and/or other materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
+ *    products derived from this software without specific prior written permission.
+ *
+ * 4. Use of this source code or binary releases for commercial purposes is strictly forbidden without the written
+ *    permission of the copyright holder. This includes, without limitation, incorporation in a commercial product or
+ *    incorporation into a product or project which allows commercial use.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDER AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+ * INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+
+/*
+ * OpenDMR, screen: a heard APRS station's QR codes (qr_screen.h). Pages, left to right: its position for Android's map
+ * apps (the geo: URI, which OsmAnd or Organic Maps open with their offline maps), the same for Apple Maps (its
+ * https: link, also on iPhone), and the station's page on aprs.fi. A station without a position: its aprs.fi page only.
+ * The code is white on black in the area between the bars, as large as the pages' 4 module quiet zone allows, and
+ * encoded once per page (services/qr.c). The pages: left / right (or up / down, or the knob). Back: the right key.
+ */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "framebuffer.h"
+#include "fonts.h"
+#include "last_heard.h"
+#include "list_screen.h"
+#include "paint.h"
+#include "qr.h"
+#include "qr_screen.h"
+#include "text.h"
+#include "util.h"
+#include "widgets.h"
+
+#define QR_QUIET      4     // the standard's quiet zone, in modules
+#define QR_AREA_TOP   WIDGET_MAIN_TOP
+#define QR_AREA_BOTTOM WIDGET_HINT_BAR_TOP // no mode bar here: down to the hint bar
+#define PAYLOAD_SIZE  96    // the longest link is the aprs.fi one (a callsign: 57 bytes)
+
+typedef enum {
+    QR_PAGE_ANDROID = 0, // geo: latitude,longitude?z=16
+    QR_PAGE_IPHONE,      // https://maps.apple.com/?q=latitude,longitude
+    QR_PAGE_APRSFI,      // https://aprs.fi/#!call=a%2Fcallsign
+    QR_PAGE_COUNT
+} qr_page_t;
+
+typedef struct {
+    char callsign[LAST_HEARD_TEXT_SIZE];
+} qr_open_t;
+
+static char station_call[LAST_HEARD_TEXT_SIZE]; // the station shown
+static last_heard_entry_t station;              // its entry, as it was when the screen opened
+static bool has_station;                        // the entry was found (else only its callsign is known)
+static int page;                                // QR_PAGE_x
+static int pages;                               // QR_PAGE_COUNT with a position, else 1
+static qr_code_t code;                          // the page's code
+static bool encoded;                            // it fit (it always should: the payloads are short)
+
+static void copy_callsign(char *to, size_t size, const char *from)
+{
+    strncpy(to, from, size - 1);
+    to[size - 1] = 0;
+}
+
+static bool find_station(void)
+{
+    static last_heard_entry_t e;
+
+    for (int i = 0; last_heard_get(i, &e); i++) {
+        if ((e.timeslot == LAST_HEARD_TS_APRS) && (strcmp(e.text, station_call) == 0)) {
+            station = e;
+            return true;
+        }
+    }
+    return false;
+}
+
+// A position in 1/100000 degree as the links write it: "-34.60370"
+static void format_coordinate(char *out, size_t size, int32_t e5)
+{
+    int32_t value = (e5 < 0) ? -e5 : e5;
+
+    snprintf(out, size, "%s%ld.%05lu", (e5 < 0) ? "-" : "", (long)(value / 100000), (unsigned long)(value % 100000));
+}
+
+// The page's text: what the phone gets when it scans the code
+static void build_payload(char *out, size_t size)
+{
+    char latitude[16];
+    char longitude[16];
+
+    format_coordinate(latitude, sizeof(latitude), station.latitude_e5);
+    format_coordinate(longitude, sizeof(longitude), station.longitude_e5);
+    switch (page) {
+    case QR_PAGE_ANDROID:
+        snprintf(out, size, "geo:%s,%s?z=16", latitude, longitude);
+        break;
+    case QR_PAGE_IPHONE:
+        snprintf(out, size, "https://maps.apple.com/?q=%s,%s", latitude, longitude);
+        break;
+    default:
+        snprintf(out, size, "https://aprs.fi/#!call=a%%2F%s", station_call);
+        break;
+    }
+}
+
+static void encode_page(void)
+{
+    char payload[PAYLOAD_SIZE];
+
+    build_payload(payload, sizeof(payload));
+    encoded = qr_encode(payload, &code);
+}
+
+static text_id_t page_title(void)
+{
+    switch (page) {
+    case QR_PAGE_ANDROID:
+        return TEXT_UI_QR_ANDROID;
+    case QR_PAGE_IPHONE:
+        return TEXT_UI_QR_IPHONE;
+    default:
+        return TEXT_UI_QR_APRSFI;
+    }
+}
+
+static void enter(void *arg)
+{
+    if (arg) {
+        const qr_open_t *opening = arg;
+
+        copy_callsign(station_call, sizeof(station_call), opening->callsign);
+        has_station = find_station();
+        pages = (has_station && station.has_location) ? QR_PAGE_COUNT : 1;
+        page = (pages > 1) ? QR_PAGE_ANDROID : QR_PAGE_APRSFI;
+    }
+    encode_page();
+}
+
+// Another page: the code worked out again (and only then); false: no other page to go to
+static bool show_page(int next)
+{
+    if (pages < 2) {
+        return false;
+    }
+    next = ((next % pages) + pages) % pages;
+    if (next == page) {
+        return false;
+    }
+    page = next;
+    encode_page();
+    return true;
+}
+
+static bool handle(const ui_event_t *ev)
+{
+    if (ev->type == UI_EVENT_KEY_PRESS) {
+        if ((ev->key == UI_KEY_LEFT) || (ev->key == UI_KEY_UP)) {
+            return show_page(page - 1);
+        }
+        if ((ev->key == UI_KEY_RIGHT) || (ev->key == UI_KEY_DOWN)) {
+            return show_page(page + 1);
+        }
+    }
+    if ((ev->type == UI_EVENT_ROTARY) && ev->steps) {
+        return show_page((ev->steps > 0) ? (page + 1) : (page - 1));
+    }
+    list_handle_back(ev);
+    return false;
+}
+
+static void draw(void)
+{
+    const uint16_t black = paint_rgb(0x000000);
+    char position[24];
+    bars_hint_t page_hint = {BARS_KEY_ARROWS, text(TEXT_UI_QR_PAGE)};
+    bars_hint_t back_hint = {BARS_KEY_BACK, text(TEXT_UI_BACK)};
+
+    if (pages > 1) {
+        snprintf(position, sizeof(position), "%d/%d", page + 1, pages);
+    }
+    bars_draw_title(text(page_title()), (pages > 1) ? position : NULL);
+
+    // The area white, the code black on it: its quiet zone is the white around it
+    paint_fill(0, QR_AREA_TOP, FB_WIDTH, QR_AREA_BOTTOM - QR_AREA_TOP, paint_rgb(0xFFFFFF), FB_ALPHA_OPAQUE);
+    if (encoded) {
+        int32_t total = code.size + (2 * QR_QUIET);
+        int32_t scale = MIN(FB_WIDTH / total, (QR_AREA_BOTTOM - QR_AREA_TOP) / total);
+        int32_t left = (FB_WIDTH - (code.size * scale)) / 2;
+        int32_t top = QR_AREA_TOP + (((QR_AREA_BOTTOM - QR_AREA_TOP) - (code.size * scale)) / 2);
+
+        for (int32_t y = 0; y < code.size; y++) {
+            for (int32_t x = 0; x < code.size; x++) {
+                if (code.module[y][x]) {
+                    paint_fill(left + (x * scale), top + (y * scale), scale, scale, black, FB_ALPHA_OPAQUE);
+                }
+            }
+        }
+    } else {
+        font_draw_text(FB_WIDTH / 2, (QR_AREA_TOP + QR_AREA_BOTTOM - font_roboto17.line_height) / 2,
+                       text(TEXT_N_A), &font_roboto17, FONT_ALIGN_CENTER, black);
+    }
+    bars_draw_hints(NULL, (pages > 1) ? &page_hint : NULL, &back_hint);
+}
+
+void qr_screen_open(const char *callsign)
+{
+    static qr_open_t opening; // copied in enter(), during ui_push_titled()
+
+    copy_callsign(opening.callsign, sizeof(opening.callsign), callsign);
+    ui_push_titled(&qr_screen, &opening, ICONS_APRS);
+}
+
+const ui_screen_t qr_screen = {
+    .enter = enter,
+    .handle = handle,
+    .draw = draw,
+};

@@ -847,6 +847,21 @@ with a weak one the readings spread. The correction is kept when the CPS writes 
 - Send via and the gateway are kept in the radio, not in the CPS's settings. Sending over DMR is still experimental: a
   gateway decoding the report hasn't been confirmed yet.
 
+### APRS stations heard
+
+On an APRS channel, a station heard opens its details screen on its own (its position, how far and which way, how long
+ago, its comment). ▲ ▼ shows another station. The **menu key** shows the station's **QR codes**, for a phone to scan:
+
+- **Android map**: the position as a `geo:` link, which the phone's map app opens (OsmAnd or Organic Maps with the
+  region downloaded needs no connection);
+- **iPhone map**: the same point in Apple Maps (the `maps.apple.com` link); downloaded regions work offline on iOS 17
+  and later;
+- **aprs.fi**: the station's page on aprs.fi (needs a connection).
+
+◀ ▶ (or ▲ ▼, or the knob) turn the pages; the code is drawn as large as it fits with the standard's 4 module quiet
+zone around it. A station that never sent a position has its aprs.fi page only. The back key leaves. The screen stays
+until then, and a new beacon does not cover the code.
+
 ---
 
 ## 12. Lock, quick keys, key settings

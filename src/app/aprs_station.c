@@ -41,6 +41,7 @@
 #include "last_heard_format.h"
 #include "list_screen.h"
 #include "position.h"
+#include "qr_screen.h"
 #include "systime.h"
 #include "text.h"
 #include "widgets.h"
@@ -167,6 +168,9 @@ bool aprs_station_hook(const ui_event_t *ev)
         ui_redraw();
         return true;
     }
+    if (ui_top_screen() == &qr_screen) {
+        return true; // its banner would cover the code being scanned (the station is in the list all the same)
+    }
     if (ui_top_screen() != &channel_screen) {
         banner_station(callsign);
         return false;
@@ -211,6 +215,11 @@ static bool handle(const ui_event_t *ev)
         return (ev->what & (UI_DATA_LAST_HEARD | UI_DATA_GPS | UI_DATA_APRS_HEARD)) != 0; // a new packet, our position
     }
     if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
+        if ((ev->key == UI_KEY_GREEN) && (ev->type == UI_EVENT_KEY_PRESS) && !ev->modifiers) {
+            auto_open = false; // the QR stays until the back key (the automatic screen's time no longer applies)
+            qr_screen_open(current);
+            return false;
+        }
         if (((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN)) && find(&place, &total)) {
             int next = place + ((ev->key == UI_KEY_UP) ? -1 : 1);
 
@@ -234,7 +243,7 @@ static void draw(void)
     uint32_t metres;
     uint16_t bearing;
 
-    bars_draw_keys(NULL, text(TEXT_UI_BACK));
+    bars_draw_keys(text(TEXT_UI_QR), text(TEXT_UI_BACK));
     if (!find(&place, &total)) { // gone from the list (cleared, or pushed out)
         bars_draw_title(current, NULL);
         list_view_draw_text(text(TEXT_LIST_EMPTY), NULL, THEME_COLOUR_TEXT_DIM);
