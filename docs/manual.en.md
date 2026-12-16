@@ -536,7 +536,7 @@ keeps its place. Reordering channels still needs the CPS.
 
 <img src="manual/en/rssi.png" alt="RSSI">
 
-dBm (large), S meter, frequency and mode. * shows the raw signal and noise readings too.
+dBm (large), S meter and frequency. * shows the raw signal and noise readings too.
 
 ### FM radio (SK1)
 
