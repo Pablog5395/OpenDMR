@@ -734,7 +734,8 @@ void sound_dmr_air_cancel(void)
     taskEXIT_CRITICAL();
 }
 
+// until the beep is out of the FIFO: a transmission after it would cut its end (voice_play.c)
 bool sound_is_playing(void)
 {
-    return playing || (next != NULL);
+    return playing || (next != NULL) || voice_play_beep_busy();
 }
