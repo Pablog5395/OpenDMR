@@ -78,6 +78,7 @@
 #include "tx_screen.h"
 #include "tx_target.h"
 #include "dual_watch.h"
+#include "aprs_path.h"
 #include "p25_radio.h"
 #include "nxdn_id.h"
 
@@ -87,6 +88,7 @@
 
 #define DW_TICK_MS        10
 #define DW_DWELL_FM_MS    135   // as the VFO dual watch of OpenGD77
+#define DW_DWELL_APRS_MS  1000  // the APRS listening frequency: a whole AFSK frame (the APRS options' "RX freq")
 #define DW_DWELL_DMR_MS   150   // the HR_C7000 needs a few timeslots to see a DMR signal
 #define DW_DWELL_P25_MS   300   // a P25 control channel: its grants (TSDUs every 37.5 ms) once in sync
 #define DW_SETTLE_MS      30    // after a change of frequency, before looking for a signal
@@ -197,6 +199,15 @@ static int16_t path_ref(int i)
 static bool paths_same(void)
 {
     return path_ref(0) == path_ref(1);
+}
+
+// The path on the APRS listening frequency set in APRS options (aprs_path.c): it stays longer, as its APRS receiver
+// needs a whole frame
+static bool aprs_listening_path(int i)
+{
+    uint32_t frequency = aprs_path_rx_freq();
+
+    return (frequency != 0) && (paths[i].channel.mode == CODEPLUG_MODE_FM) && (paths[i].channel.rx_freq == frequency);
 }
 
 static int selected(void)
@@ -379,6 +390,9 @@ static bool check_over(uint32_t elapsed)
 
 static uint32_t dwell_ms(void)
 {
+    if (aprs_listening_path(current)) {
+        return DW_DWELL_APRS_MS;
+    }
     return p25() ? DW_DWELL_P25_MS : (dmr() ? DW_DWELL_DMR_MS : DW_DWELL_FM_MS);
 }
 
@@ -430,7 +444,8 @@ static bool watch(uint32_t now)
             }
             break;
     }
-    radio_set_dual_watch_held((state == STATE_RECEIVING) || (state == STATE_HANG)); // the APRS receiver there
+    radio_set_dual_watch_held((state == STATE_CHECKING) || (state == STATE_RECEIVING) || (state == STATE_HANG) ||
+                              aprs_listening_path(current)); // the APRS receiver there
     if ((state != was) || ((state == STATE_RECEIVING) && ((now - redraw_ms) >= DW_REDRAW_RX_MS))) {
         redraw_ms = now;
         return true;

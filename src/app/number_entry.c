@@ -59,6 +59,7 @@
 #include "number_entry.h"
 #include "nxdn_id.h"
 #include "extra_options.h"
+#include "aprs_path.h"
 #include "ysf_wiresx_screen.h"
 
 #define DIGITS     CODEPLUG_CONTACT_ID_DIGITS
@@ -85,6 +86,7 @@ enum {
     ENTRY_GATEWAY,           // the APRS-over-DMR gateway, its own too
     ENTRY_DGID,              // YSF: the DG-ID, its own too
     ENTRY_DTMF_ROOM,        // YSF: a DTMF room command, its own too
+    ENTRY_APRS_FREQ,         // APRS: the listening frequency, its own too (8 digits with a dot after 3)
 };
 
 #define DGID_DIGITS       2
@@ -127,10 +129,22 @@ static void enter(void *arg)
     memset(&entry, 0, sizeof(entry));
     entry.nxdn = (arg == NUMBER_ENTRY_NXDN_ID);
     entry.gateway = (arg == NUMBER_ENTRY_APRS_GATEWAY);
-    entry.own_only = (arg == NUMBER_ENTRY_OWN_ID) || entry.nxdn || entry.gateway;
+    entry.own_only = (arg == NUMBER_ENTRY_OWN_ID) || entry.nxdn || entry.gateway ||
+                     (arg == NUMBER_ENTRY_APRS_RX_FREQ);
     entry.type = entry.gateway ? ENTRY_GATEWAY
                               : (entry.own_only ? ENTRY_OWN_ID : ((arg == NUMBER_ENTRY_DTMF) ? ENTRY_DTMF : ENTRY_TG));
-    if (arg == NUMBER_ENTRY_DGID) {
+    if (arg == NUMBER_ENTRY_APRS_RX_FREQ) {
+        uint32_t frequency = aprs_path_rx_freq();
+
+        entry.type = ENTRY_APRS_FREQ;
+        entry.own_only = true; // # doesn't change it
+        if (frequency != 0) {
+            set_digits(frequency); // 8 digits (MHz with 5 decimals)
+        } else {
+            entry.length = 0;
+            entry.digits[0] = '\0';
+        }
+    } else if (arg == NUMBER_ENTRY_DGID) {
         entry.type = ENTRY_DGID;
         entry.own_only = true; // # doesn't change it
         entry.fresh = true;
@@ -232,6 +246,16 @@ static void take(void)
         ui_pop();
         return;
     }
+    if (entry.type == ENTRY_APRS_FREQ) {
+        if ((entry.length == 0) || ((value != 0) && !codeplug_frequency_is_valid(value))) {
+            ui_key_beep(SOUND_ERROR);
+            return;
+        }
+        ui_key_beep(SOUND_ACK);
+        aprs_path_set_rx_freq(value); // 0: none
+        ui_pop();
+        return;
+    }
     if ((value < CODEPLUG_CONTACT_ID_MIN) || (value > CODEPLUG_CONTACT_ID_MAX)) {
         ui_key_beep(SOUND_ERROR);
         return;
@@ -264,6 +288,18 @@ static void step(int direction)
 
         set_digits((uint32_t)((value < 0) ? 0 : ((value > CODEPLUG_YSF_DGID_MAX) ? CODEPLUG_YSF_DGID_MAX : value)));
         entry.fresh = false;
+    } else if (entry.type == ENTRY_APRS_FREQ) {
+        if (entry.length > 0) { // step 100 kHz
+            uint32_t value = (uint32_t)strtoul(entry.digits, NULL, 10);
+            int64_t next = (int64_t)value + ((int64_t)direction * 10000);
+
+            if (next < 0) {
+                next = 0;
+            }
+            if ((next == 0) || codeplug_frequency_is_valid((uint32_t)next)) {
+                set_digits((uint32_t)next);
+            }
+        }
     } else if (entry.length > 0) {
         uint32_t value = (uint32_t)strtoul(entry.digits, NULL, 10);
 
@@ -442,7 +478,8 @@ static bool handle(const ui_event_t *ev)
         }
         return true;
     }
-    if (press && (digit >= 0) && (entry.length < DIGITS) && ((entry.length > 0) || (digit > 0))) {
+    if (press && (digit >= 0) && (entry.length < DIGITS) &&
+        ((entry.length > 0) || (digit > 0) || (entry.type == ENTRY_APRS_FREQ))) {
         entry.digits[entry.length++] = (char)('0' + digit);
         entry.digits[entry.length] = '\0';
         return true;
@@ -550,14 +587,34 @@ static void draw(void)
         return;
     }
     text_id_t label = entry.nxdn ? TEXT_NXDN_ID
-                                 : ((entry.type == ENTRY_GATEWAY) ? TEXT_APRS_GATEWAY : labels[entry.type]);
+                                 : ((entry.type == ENTRY_GATEWAY)
+                                        ? TEXT_APRS_GATEWAY
+                                        : ((entry.type == ENTRY_APRS_FREQ) ? TEXT_APRS_RX_FREQ : labels[entry.type]));
 
     draw_field(text(label), (entry.own_only ? NULL : text(TEXT_UI_HASH_TYPE)));
+    shown.dot_after = (entry.type == ENTRY_APRS_FREQ) ? 3 : 0;
     memcpy(shown.digits, entry.digits, DIGITS);
     shown.count = (uint8_t)entry.length;
     digit_entry_draw(&shown, WIDGET_SAFE, DIGITS_Y);
 
-    if ((entry.type == ENTRY_OWN_ID) || (entry.type == ENTRY_GATEWAY)) {
+    if ((entry.type == ENTRY_OWN_ID) || (entry.type == ENTRY_GATEWAY) || (entry.type == ENTRY_APRS_FREQ)) {
+        if (entry.type == ENTRY_APRS_FREQ) {
+            uint32_t frequency = aprs_path_rx_freq();
+
+            if (frequency != 0) {
+                snprintf(buffer, sizeof(buffer), "%s: %lu.%05lu MHz", text(TEXT_UI_NOW),
+                         (unsigned long)(frequency / 100000UL), (unsigned long)(frequency % 100000UL));
+            } else {
+                snprintf(buffer, sizeof(buffer), "%s: %s", text(TEXT_UI_NOW), text(TEXT_NONE));
+            }
+        } else {
+            snprintf(buffer, sizeof(buffer), "%s: %lu", text(TEXT_UI_NOW),
+                     (unsigned long)(entry.gateway ? extra_options_aprs_dmr_gateway()
+                                                   : (entry.nxdn ? nxdn_id_get() : codeplug_get_dmr_id())));
+        }
+        draw_text(WIDGET_SAFE, HINT_Y, buffer, &font_roboto17, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_LABEL);
+        draw_note(text(TEXT_UI_OK_SAVE_ID));
+    } else if (entry.type != ENTRY_ALL) {
         snprintf(buffer, sizeof(buffer), "%s: %lu", text(TEXT_UI_NOW),
                  (unsigned long)(entry.gateway ? extra_options_aprs_dmr_gateway()
                                                : (entry.nxdn ? nxdn_id_get() : codeplug_get_dmr_id())));

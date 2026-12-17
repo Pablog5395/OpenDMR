@@ -76,6 +76,11 @@ void aprs_path_set_sat_uhf(bool uhf); // saved at once
 uint8_t aprs_path_sat_via_preset(void); // APRS_PATH_ARISS / APRS_PATH_APRSAT
 void aprs_path_set_sat_via(uint8_t preset); // ARISS / APRSAT only; saved at once
 
+// The APRS listening frequency (10 Hz units): 0: none. An FM channel or VFO on this frequency receives APRS even
+// without a configuration in the codeplug (radio_rx.c aprs_rx_rule()); in dual watch this path is listened to longer.
+uint32_t aprs_path_rx_freq(void);
+void aprs_path_set_rx_freq(uint32_t frequency); // 0: none; saved at once
+
 // The station message: the comment after the position in a beacon ("Station message"), edited on the radio instead of
 // the CPS configuration. The same flash block, kept across CPS writes. Empty: follows the configuration's comment.
 #define APRS_STATION_MESSAGE_MAX 24

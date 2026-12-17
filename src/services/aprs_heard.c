@@ -35,6 +35,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "aprs.h"
+#include "aprs_path.h"
 #include "aprs_heard.h"
 #include "aprs_msg.h"
 #include "aprs_parse.h"
@@ -56,12 +57,20 @@ static bool analog_aprs_channel(void)
 {
     static codeplug_aprs_config_t config;
     codeplug_channel_t channel;
+    uint32_t frequency;
 
-    if (!radio_get_channel(&channel) || (channel.mode != CODEPLUG_MODE_FM) || (channel.aprs_config_index == 0) ||
-        !codeplug_get_aprs_config(channel.aprs_config_index, &config)) {
+    if (!radio_get_channel(&channel) || (channel.mode != CODEPLUG_MODE_FM)) {
         return false;
     }
-    uint32_t frequency = aprs_config_frequency(&config);
+    // The APRS listening frequency in APRS options: the station's details replace the banner here too
+    frequency = aprs_path_rx_freq();
+    if ((frequency != 0) && (frequency == channel.rx_freq)) {
+        return true;
+    }
+    if ((channel.aprs_config_index == 0) || !codeplug_get_aprs_config(channel.aprs_config_index, &config)) {
+        return false;
+    }
+    frequency = aprs_config_frequency(&config);
 
     return (frequency == 0) || (frequency == channel.rx_freq);
 }

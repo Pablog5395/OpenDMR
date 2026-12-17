@@ -556,6 +556,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_APRS_SAT_ALIAS] = "Alias",
     [TEXT_APRS_SAT_SEND] = "Send sat beacon",
     [TEXT_APRS_RX] = "RX APRS",
+    [TEXT_APRS_RX_FREQ] = "RX freq",
     [TEXT_APRS_MESSAGE] = "Message",
     [TEXT_SOUND_STYLE] = "Sound style",
     [TEXT_CLASSIC] = "Classic",

@@ -143,6 +143,7 @@
         "TEXT_APRS_SAT_ALIAS": "Alias",
         "TEXT_APRS_SAT_SEND": "Beacon satélite",
         "TEXT_APRS_RX": "RX APRS",
+        "TEXT_APRS_RX_FREQ": "Frec RX",
         "TEXT_APRS_MESSAGE": "Mensaje",
         "TEXT_NO_KEYS": "Sin teclas",
         "TEXT_GITCOMMIT": "Commit Git",

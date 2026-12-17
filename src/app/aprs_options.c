@@ -208,6 +208,31 @@ static const ui_custom_t aprs_rx = {
     .change = aprs_rx_change,
 };
 
+/* RX freq: the APRS listening frequency (aprs_path.c block). An FM channel or VFO on it receives APRS without an APRS
+   configuration; in dual watch that path stays longer (dual_watch.c). "None" when not set; the number entry sets it
+   (0 clears it). */
+static void rx_freq_format(char *buffer, size_t size)
+{
+    uint32_t frequency = aprs_path_rx_freq();
+
+    if (frequency == 0) {
+        snprintf(buffer, size, "%s", text(TEXT_NONE));
+    } else {
+        snprintf(buffer, size, "%lu.%05lu MHz", (unsigned long)(frequency / 100000UL),
+                 (unsigned long)(frequency % 100000UL));
+    }
+}
+
+static void rx_freq_select(void)
+{
+    ui_push(&number_entry_screen, NUMBER_ENTRY_APRS_RX_FREQ);
+}
+
+static const ui_custom_t rx_freq = {
+    .format = rx_freq_format,
+    .select = rx_freq_select,
+};
+
 /* Station message: the comment the beacon sends after the position (aprs_path.c block), edited on the radio
    (aprs_message.c). "CPS" while it follows the configuration's comment. */
 static void station_message_format(char *buffer, size_t size)
@@ -483,6 +508,7 @@ static const ui_custom_t send_now = {
 
 static const ui_item_t aprs_options_items[] = {
     {TEXT_APRS_RX, ICONS_COUNT, UI_ITEM_CUSTOM, &aprs_rx, NULL},
+    {TEXT_APRS_RX_FREQ, ICONS_COUNT, UI_ITEM_CUSTOM, &rx_freq, NULL},
     {TEXT_MODE, ICONS_COUNT, UI_ITEM_CUSTOM, &mode, NULL},
     {TEXT_LOCATION, ICONS_COUNT, UI_ITEM_CUSTOM, &location, NULL},
     {TEXT_APRS_MESSAGE, ICONS_COUNT, UI_ITEM_CUSTOM, &station_message, NULL},

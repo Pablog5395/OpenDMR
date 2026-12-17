@@ -56,6 +56,7 @@
 #include "nxdn_radio.h"
 #include "aprs_radio.h"
 #include "aprs.h"
+#include "aprs_path.h"
 #include "m17_radio.h"
 #include "ysf_radio.h"
 #include "dstar_radio.h"
@@ -245,8 +246,18 @@ void radio_aprs_receive(uint8_t who, bool on)
 static bool aprs_rx_rule(const codeplug_channel_t *c)
 {
     static codeplug_aprs_config_t config; // not on the radio task's stack
+    uint32_t listening;
 
-    if ((c->mode != CODEPLUG_MODE_FM) || (c->aprs_config_index == 0)) {
+    if (c->mode != CODEPLUG_MODE_FM) {
+        return false;
+    }
+    // The APRS listening frequency set in APRS options (aprs_path.c): an FM channel or VFO on it receives APRS
+    // even without an APRS configuration in the codeplug
+    listening = aprs_path_rx_freq();
+    if ((listening != 0) && (listening == c->rx_freq)) {
+        return true;
+    }
+    if (c->aprs_config_index == 0) {
         return false;
     }
     if (c->aprs_config_index != aprs_rx_config) {
@@ -313,6 +324,9 @@ void vApplicationIdleHook(void)
 // request (the satellite screen, the cable): those still decode
 void aprs_rx_update(void)
 {
+    // The rule is read again each tick: the listening frequency in APRS options can change without a channel change
+    aprs_rx_channel = rs.has_channel && is_fm() && aprs_rx_rule(&rs.channel);
+
     // Not in a scan, but in the dual watch when it stays on the path (the 135 ms between paths too short for it)
     bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held);
     bool want = is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&

@@ -77,6 +77,7 @@ void aprs_path_load(void)
         block.reserved = 0;
         block.sat_uhf = 1; // the ISS packet system is on UHF while serviced (ARISS status, Dec 2026)
         block.sat_via = APRS_PATH_ARISS;
+        memset(block.spare, 0, sizeof(block.spare)); // no APRS listening frequency yet
     }
     loaded = true;
 }
@@ -211,6 +212,46 @@ void aprs_path_set_sat_via(uint8_t preset)
         block.sat_via = value;
         save();
     }
+}
+
+uint32_t aprs_path_rx_freq(void)
+{
+    uint32_t frequency;
+
+    ensure_loaded();
+    frequency = (uint32_t)block.spare[0] | ((uint32_t)block.spare[1] << 8) |
+                ((uint32_t)block.spare[2] << 16) | ((uint32_t)block.spare[3] << 24);
+    // A block before this used the spare bytes as erased flash (0xFFFFFFFF): no frequency
+    return ((frequency == 0) || (frequency == 0xFFFFFFFFu) || !codeplug_frequency_is_valid(frequency)) ? 0 : frequency;
+}
+
+void aprs_path_set_rx_freq(uint32_t frequency)
+{
+    uint8_t stored[4];
+    uint32_t current;
+
+    if ((frequency != 0) && !codeplug_frequency_is_valid(frequency)) {
+        return;
+    }
+    ensure_loaded();
+    current = (uint32_t)block.spare[0] | ((uint32_t)block.spare[1] << 8) |
+              ((uint32_t)block.spare[2] << 16) | ((uint32_t)block.spare[3] << 24);
+    if ((current == 0xFFFFFFFFu) || !codeplug_frequency_is_valid(current)) {
+        current = 0;
+    }
+    if (current == frequency) {
+        return;
+    }
+    if (frequency == 0) {
+        memset(block.spare, 0, sizeof(block.spare)); // 0: none
+    } else {
+        stored[0] = (uint8_t)frequency;
+        stored[1] = (uint8_t)(frequency >> 8);
+        stored[2] = (uint8_t)(frequency >> 16);
+        stored[3] = (uint8_t)(frequency >> 24);
+        memcpy(block.spare, stored, sizeof(stored));
+    }
+    save();
 }
 
 bool aprs_path_station_message(char *out, size_t size)
