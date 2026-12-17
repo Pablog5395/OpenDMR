@@ -305,7 +305,7 @@ bool aprs_send_info(const char *info)
     uint32_t frequency = 0;
     codeplug_channel_t channel;
 
-    if ((info == NULL) || (info[0] == 0) || aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting) {
+    if ((info == NULL) || (info[0] == 0) || !aprs_is_active() || aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting) {
         return false;
     }
     if (radio_is_scanning() || radio_is_transmitting() || hotspot_active() || digital_call_active()) {
@@ -1091,7 +1091,7 @@ static bool send_satellite_beacon(void)
     bool ok = false;
     int index = 0;
 
-    if (aprs.waiting || aprs.dmr_waiting) {
+    if (!aprs_is_active() || aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting) {
         return false;
     }
     index = aprs_config_find(satellite_asked_name, &channel_config);
@@ -1138,7 +1138,8 @@ static bool send_satellite_manual_beacon(void)
     const char *alias = aprs_path_preset_text(preset);
     uint32_t frequency = aprs_path_sat_freq();
 
-    if (aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting || !aprs.has_config || !position_now(&here)) {
+    if (!aprs_is_active() || aprs.waiting || aprs.dmr_waiting || aprs.ysf_waiting || !aprs.has_config ||
+        !position_now(&here)) {
         return false;
     }
     // One hop through the alias, on the satellite frequency: no terrestrial path, whatever the channel's preset

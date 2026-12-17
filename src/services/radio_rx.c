@@ -333,7 +333,7 @@ void aprs_rx_update(void)
     // Not in a scan, but in the dual watch when it stays on the path (the 135 ms between paths too short for it), or
     // on the APRS listening frequency in the background
     bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held) || radio_aprs_bg_active();
-    bool want = is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
+    bool want = aprs_is_active() && is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
                 (aprs_rx_asked || (aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF)));
 
     if (rs.aprs_running && aprs_radio_denoise_changed()) { // the option changed: again with it
@@ -425,7 +425,7 @@ void aprs_bg_abort_requests(void)
         return;
     }
     if (rs.ptt_down || rs.is_transmitting || aprs_bg_blocked() || rs.broadcast_needs_amp ||
-        hotspot_active() || aprs_pending() || data_pending() || !rs.has_requested ||
+        hotspot_active() || aprs_pending() || data_pending() || !rs.has_requested || !aprs_is_active() ||
         extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF)) {
         aprs_bg_active = false;
         aprs_bg_waiting = false;
@@ -447,7 +447,8 @@ void aprs_bg_update(void)
         tune_channel(&aprs_bg_saved, true);
         return;
     }
-    wanted = (frequency != 0) && rs.has_requested && rs.has_channel && !aprs_bg_same_fm(&rs.requested, frequency) &&
+    wanted = (frequency != 0) && aprs_is_active() && rs.has_requested && rs.has_channel &&
+             !aprs_bg_same_fm(&rs.requested, frequency) &&
              !extra_option(EXTRA_OPTION_APRS_RX_OFF) && !extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF) &&
              !aprs_bg_blocked() && !rs.is_transmitting &&
              !rs.ptt_down && !rs.monitor && !rs.broadcast_needs_amp && !hotspot_active() && !aprs_tuned_away() &&
