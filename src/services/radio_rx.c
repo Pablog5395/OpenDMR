@@ -329,8 +329,9 @@ void aprs_rx_update(void)
     // The rule is read again each tick: the listening frequency in APRS options can change without a channel change
     aprs_rx_channel = rs.has_channel && is_fm() && aprs_rx_rule(&rs.channel);
 
-    // Not in a scan, but in the dual watch when it stays on the path (the 135 ms between paths too short for it)
-    bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held);
+    // Not in a scan, but in the dual watch when it stays on the path (the 135 ms between paths too short for it), or
+    // on the APRS listening frequency in the background
+    bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held) || radio_aprs_bg_active();
     bool want = is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
                 (aprs_rx_asked || (aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF)));
 
@@ -393,6 +394,17 @@ static uint32_t aprs_bg_ms;  // when the phase started
 static uint32_t aprs_bg_freq;
 static codeplug_channel_t aprs_bg_saved; // the user's channel while tuned away
 
+bool radio_aprs_bg_active(void)
+{
+    return aprs_bg_active;
+}
+
+// A plain scan (not the dual watch) or the dual watch receiving / checking a call: no background APRS window
+static bool aprs_bg_blocked(void)
+{
+    return (rs.is_scanning && !rs.dual_watch) || (rs.dual_watch && rs.dual_watch_held);
+}
+
 static bool aprs_bg_same_fm(const codeplug_channel_t *c, uint32_t frequency)
 {
     return (c->mode == CODEPLUG_MODE_FM) && (c->rx_freq == frequency);
@@ -409,7 +421,7 @@ void aprs_bg_abort_requests(void)
         aprs_bg_waiting = false;
         return;
     }
-    if (rs.ptt_down || rs.is_transmitting || rs.is_scanning || rs.dual_watch || rs.broadcast_needs_amp ||
+    if (rs.ptt_down || rs.is_transmitting || aprs_bg_blocked() || rs.broadcast_needs_amp ||
         hotspot_active() || aprs_pending() || data_pending() || !rs.has_requested ||
         extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF)) {
         aprs_bg_active = false;
@@ -434,7 +446,7 @@ void aprs_bg_update(void)
     }
     wanted = (frequency != 0) && rs.has_requested && rs.has_channel && !aprs_bg_same_fm(&rs.requested, frequency) &&
              !extra_option(EXTRA_OPTION_APRS_RX_OFF) && !extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF) &&
-             !rs.dual_watch && !rs.is_scanning && !rs.is_transmitting &&
+             !aprs_bg_blocked() && !rs.is_transmitting &&
              !rs.ptt_down && !rs.monitor && !rs.broadcast_needs_amp && !hotspot_active() && !aprs_tuned_away() &&
              !aprs_pending() && !data_pending() && !rs.p25_follow_pending;
     if (aprs_bg_active) {
