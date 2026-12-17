@@ -235,7 +235,8 @@ static void RAM_CODE audio_amp(bool on)
 static volatile uint8_t aprs_rx_asked; // RADIO_APRS_RX_* bits
 static bool aprs_rx_channel;           // the channel's APRS configuration beacons on it
 static uint8_t aprs_rx_config;         // the configuration last read, its beacon frequency (a satellite's Doppler
-static uint32_t aprs_rx_config_freq;   // retunes every few seconds: the codeplug not read each time)
+static uint32_t aprs_rx_config_freq;   // retunes every few seconds: the codeplug not read each time
+static bool aprs_bg_active;            // tuned to the APRS listening frequency in the background (muted)
 
 void radio_aprs_receive(uint8_t who, bool on)
 {
@@ -346,7 +347,9 @@ void aprs_rx_update(void)
         aprs_rx_stop();
         return;
     }
-    rs.aprs_running = aprs_radio_start(!rs.broadcast_needs_amp && !audio_sw_broadcast);
+    // The background APRS window decodes silently: no speaker playback (the channel's sound stays off; the APRS
+    // receiver records the baseband without playing it)
+    rs.aprs_running = aprs_radio_start(!aprs_bg_active && !rs.broadcast_needs_amp && !audio_sw_broadcast);
     if (rs.aprs_running) {
         bool amp = rs.audio_needs_amp; // the squelch open: its sound stops while the switch moves
 
@@ -388,7 +391,6 @@ void aprs_rx_stop(void)
 #define APRS_BG_LISTEN_MS  1000
 #define APRS_BG_CHANNEL_MS 150
 
-static bool aprs_bg_active; // tuned to the APRS listening frequency
 static bool aprs_bg_waiting; // back on the channel, the short dwell before the next window
 static uint32_t aprs_bg_ms;  // when the phase started
 static uint32_t aprs_bg_freq;
@@ -1085,6 +1087,15 @@ void squelch_check(void)
     uint8_t signal;
     uint8_t noise;
     bool fm = is_fm();
+
+    // Background APRS listening (simple mode with a DMR channel, or a dual watch window): decode without opening the
+    // speaker or the amplifier, so a beacon makes no packet sound on the channel's audio
+    if (aprs_bg_active) {
+        if (rs.has_carrier || rs.speaker_open) {
+            squelch_close();
+        }
+        return;
+    }
     // AM by the noise as FM: its gain follows the signal (trx_am_gain_step()), the RSSI stays near one reading
     bool by_noise = fm || (rs.channel.mode == CODEPLUG_MODE_AM);
     uint8_t am_cut = trx_am_gain_step(); // dB the AM gain took off (0 outside AM)
