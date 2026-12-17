@@ -386,12 +386,13 @@ void aprs_rx_stop(void)
 }
 
 /* Background APRS listening (aprs_path.c RX freq): on a channel that is not FM at the listening frequency, the radio
-   tunes to it for a frame every so often and returns to the user's channel. One receiver: the channel gets a short
-   dwell (150 ms) between APRS windows (1 s); a call heard on the channel (DMR audio, a carrier, the squelch) holds
-   it there until it ends, then the APRS window resumes. Any request (a channel change, PTT, scan, dual watch, APRS
-   beacon / data burst) gives the channel back at once. */
+   tunes to it for a frame every so often and returns to the user's channel. One receiver: the channel gets a dwell
+   (1.5 s) between APRS windows (1 s), long enough for a digital call to sync and start playing; a call heard on the
+   channel (digital voice/audio, DMR busy, a carrier, the squelch) holds it there until it ends and for a 3 s hang,
+   then the APRS window resumes. Any request (a channel change, PTT, scan, dual watch, APRS beacon / data burst) gives
+   the channel back at once. */
 #define APRS_BG_LISTEN_MS  1000
-#define APRS_BG_CHANNEL_MS 150
+#define APRS_BG_CHANNEL_MS 1500 // on the channel between APRS windows: long enough for a digital call to sync/start
 #define APRS_BG_HANG_MS    3000 // after a call / transmission on the channel: stay on it before the next APRS window
 
 static bool aprs_bg_waiting; // back on the channel, the short dwell before the next window
