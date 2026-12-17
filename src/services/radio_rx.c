@@ -391,8 +391,10 @@ void aprs_rx_stop(void)
    beacon / data burst) gives the channel back at once. */
 #define APRS_BG_LISTEN_MS  1000
 #define APRS_BG_CHANNEL_MS 150
+#define APRS_BG_HANG_MS    3000 // after a call / transmission on the channel: stay on it before the next APRS window
 
 static bool aprs_bg_waiting; // back on the channel, the short dwell before the next window
+static bool aprs_bg_hold;    // a call, carrier or transmission on the channel holds the APRS window (hang)
 static uint32_t aprs_bg_ms;  // when the phase started
 static uint32_t aprs_bg_freq;
 static codeplug_channel_t aprs_bg_saved; // the user's channel while tuned away
@@ -468,6 +470,14 @@ void aprs_bg_update(void)
         }
         return;
     }
+    // A call / transmission on the channel holds it: after it ends keep listening there for the hang time before
+    // the next APRS window
+    if ((frequency != 0) && aprs_is_active() &&
+        (rs.ptt_down || rs.is_transmitting || rs.audio_needs_amp || rs.has_carrier || rs.speaker_open ||
+         (rs.dmr_running && dmr_channel_busy()))) {
+        aprs_bg_hold = true;
+        aprs_bg_ms = now;
+    }
     if (!wanted) {
         aprs_bg_waiting = false;
         return;
@@ -477,9 +487,12 @@ void aprs_bg_update(void)
         aprs_bg_ms = now;
         return;
     }
-    if (rs.audio_needs_amp || rs.has_carrier || rs.speaker_open || (rs.dmr_running && dmr_channel_busy())) {
-        aprs_bg_ms = now; // a call heard on the channel: stay there until it ends
-        return;
+    if (aprs_bg_hold) {
+        if ((uint32_t)(now - aprs_bg_ms) < APRS_BG_HANG_MS) {
+            return;
+        }
+        aprs_bg_hold = false;
+        aprs_bg_ms = now;
     }
     if ((uint32_t)(now - aprs_bg_ms) < APRS_BG_CHANNEL_MS) {
         return;
