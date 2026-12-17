@@ -77,5 +77,7 @@ bool voice_play_beep_ready(void);
 bool voice_play_beep_put(const int16_t x[16]);
 void voice_play_beep_end(void);
 bool voice_play_beep_busy(void); // a beep on, or not yet out of the FIFO
+// A voice call on (a call begun / its queue or what is left playing): all the receivers that play through here
+bool voice_play_call_active(void);
 
 #endif

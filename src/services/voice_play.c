@@ -479,6 +479,11 @@ bool voice_play_idle(void)
     return state == OFF;
 }
 
+bool voice_play_call_active(void)
+{
+    return enabled && (call_on || wanted || voice_out);
+}
+
 /* ---- the beeps (sound.c) ---- */
 
 void voice_play_beep_begin(void)

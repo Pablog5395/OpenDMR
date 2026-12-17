@@ -59,6 +59,7 @@
 #include "aprs_path.h"
 #include "systime.h"
 #include "hotspot.h"
+#include "voice_play.h"
 #include "m17_radio.h"
 #include "ysf_radio.h"
 #include "dstar_radio.h"
@@ -473,8 +474,8 @@ void aprs_bg_update(void)
     // A call / transmission on the channel holds it: after it ends keep listening there for the hang time before
     // the next APRS window
     if ((frequency != 0) && aprs_is_active() &&
-        (rs.ptt_down || rs.is_transmitting || rs.audio_needs_amp || rs.has_carrier || rs.speaker_open ||
-         (rs.dmr_running && dmr_channel_busy()))) {
+        (rs.ptt_down || rs.is_transmitting || rs.audio_needs_amp || voice_play_call_active() || rs.has_carrier ||
+         rs.speaker_open || (rs.dmr_running && dmr_channel_busy()))) {
         aprs_bg_hold = true;
         aprs_bg_ms = now;
     }
