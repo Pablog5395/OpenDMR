@@ -210,6 +210,31 @@ static bool aprs_listening_path(int i)
     return (frequency != 0) && (paths[i].channel.mode == CODEPLUG_MODE_FM) && (paths[i].channel.rx_freq == frequency);
 }
 
+// An APRS listening frequency set in APRS options replaces the analog path when the other path is not FM (a DMR
+// channel, for example): the dual watch listens at that frequency without needing a channel or VFO tuned to it.
+// No tones, default squelch (a 0% channel squelch would keep the dual watch receiving noise forever), "APRS" on the
+// card. With both paths analog (or both digital) the paths stay as they are.
+static void apply_aprs_listening(void)
+{
+    uint32_t frequency = aprs_path_rx_freq();
+    bool fm0 = paths[0].channel.mode == CODEPLUG_MODE_FM;
+    bool fm1 = paths[1].channel.mode == CODEPLUG_MODE_FM;
+    path_t *p;
+
+    if ((frequency == 0) || (fm0 == fm1)) {
+        return;
+    }
+    p = fm0 ? &paths[0] : &paths[1];
+    p->channel.mode = CODEPLUG_MODE_FM;
+    p->channel.rx_freq = frequency;
+    p->channel.tx_freq = frequency;
+    p->channel.rx_tone = CODEPLUG_CSS_NONE;
+    p->channel.tx_tone = CODEPLUG_CSS_NONE;
+    p->channel.flag4 = (uint8_t)(p->channel.flag4 & ~(0x40 | 0x02)); // no VOX, 12.5 kHz
+    p->channel.sql = 0; // the radio's default squelch
+    snprintf(p->name, sizeof(p->name), "%s", text(TEXT_APRS));
+}
+
 static int selected(void)
 {
     return (settings.bitfield_options & BIT_DW_TX_2) ? 1 : 0;
@@ -327,6 +352,7 @@ static void load_paths(void)
         kept[sel].ref = path_ref(sel);
         kept[sel].sql = paths[sel].channel.sql;
     }
+    apply_aprs_listening();
 }
 
 // A path's target for the radio: DMR its TX ID, P25 its NAC and talk group (trunk following's too), NXDN its RAN and
