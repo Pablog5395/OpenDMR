@@ -384,10 +384,11 @@ void aprs_rx_stop(void)
     }
 }
 
-/* Background APRS listening (aprs_path.c RX freq): on a channel that is not FM at the listening frequency, without
-   dual watch, the radio tunes to it for a frame every so often and returns to the user's channel. One receiver: the
-   channel gets a short dwell (150 ms) between APRS windows (1 s); a DMR call or a carrier holds on the channel. Any
-   request (a channel change, PTT, scan, dual watch, APRS beacon / data burst) gives the channel back at once. */
+/* Background APRS listening (aprs_path.c RX freq): on a channel that is not FM at the listening frequency, the radio
+   tunes to it for a frame every so often and returns to the user's channel. One receiver: the channel gets a short
+   dwell (150 ms) between APRS windows (1 s); a busy DMR channel does not starve the APRS window (the user can turn RX
+   auto off to keep it). Any request (a channel change, PTT, scan, dual watch, APRS beacon / data burst) gives the
+   channel back at once. */
 #define APRS_BG_LISTEN_MS  1000
 #define APRS_BG_CHANNEL_MS 150
 
@@ -473,10 +474,6 @@ void aprs_bg_update(void)
     if (!aprs_bg_waiting) {
         aprs_bg_waiting = true;
         aprs_bg_ms = now;
-        return;
-    }
-    if (rs.audio_needs_amp || rs.has_carrier || rs.speaker_open || (rs.dmr_running && dmr_channel_busy())) {
-        aprs_bg_ms = now; // a call or carrier on the channel: wait until it is gone
         return;
     }
     if ((uint32_t)(now - aprs_bg_ms) < APRS_BG_CHANNEL_MS) {
