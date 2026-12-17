@@ -221,7 +221,7 @@ static void apply_aprs_listening(void)
     bool fm1 = paths[1].channel.mode == CODEPLUG_MODE_FM;
     path_t *p;
 
-    if ((frequency == 0) || (fm0 == fm1)) {
+    if ((frequency == 0) || extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF) || (fm0 == fm1)) {
         return;
     }
     p = fm0 ? &paths[0] : &paths[1];

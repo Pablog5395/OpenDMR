@@ -410,7 +410,8 @@ void aprs_bg_abort_requests(void)
         return;
     }
     if (rs.ptt_down || rs.is_transmitting || rs.is_scanning || rs.dual_watch || rs.broadcast_needs_amp ||
-        hotspot_active() || aprs_pending() || data_pending() || !rs.has_requested) {
+        hotspot_active() || aprs_pending() || data_pending() || !rs.has_requested ||
+        extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF)) {
         aprs_bg_active = false;
         aprs_bg_waiting = false;
         tune_channel(&aprs_bg_saved, true);
@@ -432,7 +433,8 @@ void aprs_bg_update(void)
         return;
     }
     wanted = (frequency != 0) && rs.has_requested && rs.has_channel && !aprs_bg_same_fm(&rs.requested, frequency) &&
-             !extra_option(EXTRA_OPTION_APRS_RX_OFF) && !rs.dual_watch && !rs.is_scanning && !rs.is_transmitting &&
+             !extra_option(EXTRA_OPTION_APRS_RX_OFF) && !extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF) &&
+             !rs.dual_watch && !rs.is_scanning && !rs.is_transmitting &&
              !rs.ptt_down && !rs.monitor && !rs.broadcast_needs_amp && !hotspot_active() && !aprs_tuned_away() &&
              !aprs_pending() && !data_pending() && !rs.p25_follow_pending;
     if (aprs_bg_active) {

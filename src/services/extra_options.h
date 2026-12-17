@@ -61,6 +61,10 @@
 #define EXTRA_OPTION_FONT_SIZE_NORMAL    0u
 #define EXTRA_OPTION_FONT_SIZE_LARGE     1u
 #define EXTRA_OPTIONS_FONT_SIZES         2
+// The APRS listening frequency (aprs_path.c RX freq) listened to automatically: in the background on a channel that
+// is not FM at it, and on the analog path of the dual watch (off: only a channel / VFO already on that frequency, or
+// a channel with an APRS configuration, receives APRS)
+#define EXTRA_OPTION_APRS_RX_AUTO_OFF    (1UL << 16)
 
 #define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
 

@@ -233,6 +233,24 @@ static const ui_custom_t rx_freq = {
     .select = rx_freq_select,
 };
 
+/* RX auto: listen to the RX freq automatically (background while on another channel, and the dual watch's analog
+   path). Off: only a channel / VFO on that frequency receives APRS. */
+static void rx_auto_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF) ? TEXT_OFF : TEXT_ON));
+}
+
+static void rx_auto_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_APRS_RX_AUTO_OFF, direction < 0); // LEFT: off, RIGHT: on
+}
+
+static const ui_custom_t rx_auto = {
+    .format = rx_auto_format,
+    .change = rx_auto_change,
+};
+
 /* Station message: the comment the beacon sends after the position (aprs_path.c block), edited on the radio
    (aprs_message.c). "CPS" while it follows the configuration's comment. */
 static void station_message_format(char *buffer, size_t size)
@@ -509,6 +527,7 @@ static const ui_custom_t send_now = {
 static const ui_item_t aprs_options_items[] = {
     {TEXT_APRS_RX, ICONS_COUNT, UI_ITEM_CUSTOM, &aprs_rx, NULL},
     {TEXT_APRS_RX_FREQ, ICONS_COUNT, UI_ITEM_CUSTOM, &rx_freq, NULL},
+    {TEXT_APRS_RX_AUTO, ICONS_COUNT, UI_ITEM_CUSTOM, &rx_auto, NULL},
     {TEXT_MODE, ICONS_COUNT, UI_ITEM_CUSTOM, &mode, NULL},
     {TEXT_LOCATION, ICONS_COUNT, UI_ITEM_CUSTOM, &location, NULL},
     {TEXT_APRS_MESSAGE, ICONS_COUNT, UI_ITEM_CUSTOM, &station_message, NULL},
