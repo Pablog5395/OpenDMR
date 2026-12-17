@@ -80,6 +80,8 @@ bool last_heard_set_location(uint32_t id, int32_t latitude_e5, int32_t longitude
 // The same for a callsign mode (M17, YSF, D-STAR): found by its callsign and mode; false: not in the list
 bool last_heard_set_callsign_location(uint8_t mode, const char *callsign, int32_t latitude_e5, int32_t longitude_e5);
 void last_heard_clear(void);
+// Removes one entry of the list (position 0: most recent); false: no such entry
+bool last_heard_delete(int position);
 
 int last_heard_count(void);
 uint8_t last_heard_mode(const last_heard_entry_t *entry);     // CODEPLUG_MODE_x of the call

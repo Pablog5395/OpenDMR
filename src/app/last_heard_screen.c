@@ -48,6 +48,7 @@
 #include "last_heard_screen.h"
 #include "sound.h"
 #include "aprs_station.h"
+#include "message_box.h"
 
 #define REFRESH_MS      60000 // the times are in minutes
 #define CALLER_SIZE     48
@@ -65,6 +66,9 @@ static struct {
     uint32_t id;
     char callsign[LAST_HEARD_TEXT_SIZE];
 } chosen;
+static bool sk2_held; // the left soft key says Delete on an APRS station while SK2 is held
+static int delete_index;
+static message_box_t delete_question;
 
 /* Las filas que se dibujan, copiadas una vez por cuadro: el framework dibuja
    el mismo cuadro en varias pasadas (ui.c) y la lista puede cambiar mientras
@@ -120,9 +124,31 @@ static void pick(int32_t *selected)
     memcpy(chosen.callsign, entry.text, sizeof(chosen.callsign));
 }
 
+// Deleting the selected APRS station (SK2 + the left key): asked first, as a message
+static void deleted(bool yes)
+{
+    if (yes) {
+        last_heard_delete(delete_index);
+        chosen.set = false;
+    }
+}
+
+static void ask_delete(int position)
+{
+    delete_index = position;
+    delete_question = (message_box_t){
+        .title = text(TEXT_LAST_HEARD),
+        .line1 = text(TEXT_LAST_HEARD_DELETE_QM),
+        .buttons = MESSAGE_BOX_YES_NO,
+        .answered = deleted,
+    };
+    ui_push(&message_box_screen, (void *)&delete_question);
+}
+
 static void enter(void *arg)
 {
     (void)arg;
+    sk2_held = false;
     own_id = codeplug_get_dmr_id();
     aprs_heard_seen(); // the new APRS stations looked at: the status bar's count goes
     pick(ui_state());
@@ -155,6 +181,10 @@ static bool handle(const ui_event_t *ev)
     int count = last_heard_count();
     bool sk2 = (ev->modifiers & UI_MODIFIER_SK2) != 0;
 
+    if ((ev->key == UI_KEY_SK2) && ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_RELEASE))) {
+        sk2_held = (ev->type == UI_EVENT_KEY_PRESS);
+        return true; // the soft key's text changes on an APRS station
+    }
     if (ev->type == UI_EVENT_TIMER) {
         ui_timer_start(REFRESH_MS);
         return true;
@@ -186,6 +216,10 @@ static bool handle(const ui_event_t *ev)
         }
         if ((ev->key == UI_KEY_GREEN) && (ev->type == UI_EVENT_KEY_PRESS)) {
             if (last_heard_get(*selected, &entry) && (entry.timeslot == LAST_HEARD_TS_APRS)) {
+                if (sk2) { // SK2 + the left key: delete this station (asked first)
+                    ask_delete((int)*selected);
+                    return false;
+                }
                 aprs_station_open(entry.text); // its details
                 return false;
             }
@@ -256,11 +290,13 @@ static void draw(void)
     int32_t selected = *ui_state();
     uint32_t now = ui_frame_ms();
     char position[24];
+    static last_heard_entry_t selected_entry;
+    bool aprs_selected = last_heard_get(selected, &selected_entry) && (selected_entry.timeslot == LAST_HEARD_TS_APRS);
 
     view_rows();
     snprintf(position, sizeof(position), "%d/%d", (int)(selected + 1), rows_total);
     bars_draw_title(text(TEXT_LAST_HEARD), ((rows_total > 0) ? position : NULL));
-    bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_BACK));
+    bars_draw_keys(text((sk2_held && aprs_selected) ? TEXT_UI_DELETE : TEXT_UI_OK), text(TEXT_UI_BACK));
 
     if (rows_total == 0) {
         list_view_row_t row = {.icon = ICONS_COUNT, .name = text(TEXT_LIST_EMPTY), .dimmed = true};

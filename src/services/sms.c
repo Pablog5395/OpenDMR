@@ -62,6 +62,7 @@
 #include "dmr_ids.h"
 #include "aprs_msg.h"
 #include "aprs_parse.h"
+#include "aprs_path.h"
 
 #define RX_QUEUE    2
 #define ACK_WAIT_MS 10000 // a TMS acknowledgement waited for this long after the message is out
@@ -428,7 +429,8 @@ bool sms_send(uint32_t dst, bool group, const char *m17_dst, const char *text)
         m.group = (to[0] == 0);
         strncpy(m.peer, to, sizeof(m.peer) - 1);
         out.want_ack = false;
-    } else if ((channel.mode == CODEPLUG_MODE_FM) && (channel.aprs_config_index != 0)) { // APRS over AFSK
+    } else if ((channel.mode == CODEPLUG_MODE_FM) && ((channel.aprs_config_index != 0) || (aprs_path_rx_freq() != 0))) {
+        // APRS over AFSK: the channel's APRS configuration or the APRS listening frequency in options
         const char *to = m17_dst ? m17_dst : "";
 
         if ((to[0] == 0) || (strlen(to) > APRS_ADDRESSEE_LEN) || (strlen(text) > APRS_MSG_TEXT_MAX) ||

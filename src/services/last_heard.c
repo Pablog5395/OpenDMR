@@ -246,6 +246,33 @@ void last_heard_clear(void)
     changed();
 }
 
+// The order holds 0 .. count - 1 as entry numbers (to_top()): removing one moves the last entry into its slot
+bool last_heard_delete(int position)
+{
+    if ((position < 0) || (position >= count)) {
+        return false;
+    }
+    taskENTER_CRITICAL();
+    uint8_t slot = order[position];
+    uint8_t last = (uint8_t)(count - 1);
+
+    memmove(&order[position], &order[position + 1], (size_t)(count - position - 1));
+    count--;
+    if (slot != last) {
+        for (int i = 0; i < count; i++) {
+            if (order[i] == last) {
+                order[i] = slot;
+                break;
+            }
+        }
+        entries[slot] = entries[last];
+        memset(&entries[last], 0, sizeof(entries[0]));
+    }
+    taskEXIT_CRITICAL();
+    changed();
+    return true;
+}
+
 int last_heard_count(void)
 {
     return count;

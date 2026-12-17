@@ -57,6 +57,7 @@
 #include "sms.h"
 #include "dmr_sms.h"
 #include "aprs_parse.h"
+#include "aprs_path.h"
 #include "text_entry.h"
 #include "message_box.h"
 #include "tx_target.h"
@@ -109,6 +110,12 @@ static void peer_of(int box, const sms_t *m, char *out, int size)
     if (!out[0]) {
         snprintf(out, (size_t)size, "%lu", (unsigned long)id);
     }
+}
+
+// An FM channel can send APRS messages with its configuration, or with the APRS listening frequency in options
+static bool aprs_ready(const codeplug_channel_t *c)
+{
+    return (c->mode == CODEPLUG_MODE_FM) && ((c->aprs_config_index != 0) || (aprs_path_rx_freq() != 0));
 }
 
 // how long ago: "now", "5m", "3h", "2d" (no clock: "")
@@ -403,7 +410,7 @@ static bool read_handle(const ui_event_t *ev)
             bool have = radio_get_channel(&channel);
             bool same_mode;
             if (msg.mode == SMS_MODE_APRS) {
-                same_mode = have && (channel.mode == CODEPLUG_MODE_FM) && (channel.aprs_config_index != 0);
+                same_mode = have && aprs_ready(&channel);
             } else {
                 same_mode = have &&
                             (channel.mode == ((msg.mode == SMS_MODE_M17) ? CODEPLUG_MODE_M17 : CODEPLUG_MODE_DMR));
@@ -504,6 +511,7 @@ static char to_text[24];
 static int focus; // 0 the To row, 1 the text
 static bool compose_dmr;
 static const ui_pick_list_t presets_pick;
+static bool presets_aprs; // the quick texts opened from an APRS message: the built-in queries first
 
 // a message's destination from the To row
 static void to_from_entry(void)
@@ -526,7 +534,7 @@ static void compose_enter(void *arg)
     }
     if (have && (channel.mode == CODEPLUG_MODE_M17)) {
         mode = SMS_MODE_M17;
-    } else if (have && (channel.mode == CODEPLUG_MODE_FM) && (channel.aprs_config_index != 0)) {
+    } else if (have && aprs_ready(&channel)) {
         mode = SMS_MODE_APRS; // APRS text over AFSK, on this APRS (FM) channel
     } else {
         mode = SMS_MODE_DMR;
@@ -612,6 +620,7 @@ static bool compose_handle(const ui_event_t *ev)
     }
     if (press && (ev->key == UI_KEY_HASH)) {
         if (focus) {
+            presets_aprs = (compose.mode == SMS_MODE_APRS);
             ui_push(&pick_list_screen, (void *)&presets_pick);
         } else if (compose_dmr) {
             compose.group = !compose.group; // a talk group or a radio
@@ -725,13 +734,35 @@ static const ui_screen_t compose_screen = {
 
 /* ---- the quick texts ---- */
 
+// Built-in APRS queries (APRS 1.0.1/1.2 ch. 15): inserted as the message text to the station asked. The weather
+// query (general) is ?WX?; ?APRS? asks any station for its position and status; ?APRSP its position; ?APRSS its
+// status; ?PING? a reply to check the path.
+static const struct {
+    const char *text;
+    text_id_t label;
+} aprs_queries[] = {
+    {"?APRSP", TEXT_APRS_QUERY_POS},
+    {"?APRSS", TEXT_APRS_QUERY_STATUS},
+    {"?APRS?", TEXT_APRS_QUERY_ALL},
+    {"?WX?", TEXT_APRS_QUERY_WX},
+    {"?PING?", TEXT_APRS_QUERY_PING},
+};
+#define APRS_QUERIES ((int)(sizeof(aprs_queries) / sizeof(aprs_queries[0])))
+
 static int presets_count(void)
 {
-    return sms_presets();
+    return sms_presets() + (presets_aprs ? APRS_QUERIES : 0);
 }
 
 static void presets_name(int index, char *buffer, size_t size)
 {
+    if (presets_aprs && (index < APRS_QUERIES)) {
+        snprintf(buffer, size, "%s", text(aprs_queries[index].label));
+        return;
+    }
+    if (presets_aprs) {
+        index -= APRS_QUERIES;
+    }
     if (!sms_preset(index, buffer, (int)size)) {
         buffer[0] = 0;
     }
@@ -741,8 +772,15 @@ static char picked[SMS_PRESET_SIZE];
 
 static void presets_picked(int index)
 {
-    if (!sms_preset(index, picked, sizeof(picked))) {
-        return;
+    if (presets_aprs && (index < APRS_QUERIES)) {
+        snprintf(picked, sizeof(picked), "%s", aprs_queries[index].text);
+    } else {
+        if (presets_aprs) {
+            index -= APRS_QUERIES;
+        }
+        if (!sms_preset(index, picked, sizeof(picked))) {
+            return;
+        }
     }
     ui_pop(); // the quick texts
     if (ui_top_screen() == &compose_screen) {
@@ -795,6 +833,7 @@ static void write_open(void)
 
 static void presets_open(void)
 {
+    presets_aprs = false;
     ui_push(&pick_list_screen, (void *)&presets_pick);
 }
 
