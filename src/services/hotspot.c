@@ -66,7 +66,7 @@
 #include "ysf_radio.h"
 
 #define HOTSPOT_TASK_PRIORITY 4 // as the radio task: below the HR_C7000 task that takes the frames
-#define HOTSPOT_VERSION       "OpenGD77_HS v0.1.18 (Radio:DM-32, Mode:%s)"
+#define HOTSPOT_VERSION       "OpenGD77_HS v0.1.18 (Radio:DM-32, Mode:%s)%s"
 #define RX_FRAMES             8   // MMDVM frames from the cable, waiting
 #define FRAME_MAX             256
 #define FRAME_GAP_MS          100 // a frame that stopped short: dropped
@@ -133,6 +133,7 @@ enum {
     MMDVM_DMR_START = 0x1DU,
     MMDVM_DMR_ABORT = 0x1EU,
     MMDVM_YSF_DATA = 0x20U,
+    MMDVM_YSF_LOST = 0x21U, // the call ended, as MMDVMHost expects (#570)
     MMDVM_P25_HDR = 0x30U,
     MMDVM_P25_LDU = 0x31U,
     MMDVM_NXDN_DATA = 0x40U,
@@ -227,26 +228,30 @@ static volatile MMDVM_STATE hotspotModemState; // defined below (tentative)
 static volatile bool ysfConfigured = false; // YSF enabled in SET_CONFIG modes mask
 static volatile bool ysfRxFirstFrame = true;
 
-static void hotspotYsfRxFrame(const uint8_t *dibits, int n_dibits)
+static void hotspotYsfRxFrame(const uint8_t *dibits, int n_dibits, bool ended)
 {
     if (!ysfConfigured) {
         return;
     }
-    // 480 dibits -> 120 bytes MSB first (4 dibits/byte). n_dibits must be 480.
-    if (n_dibits != 480) {
-        return;
+    // 480 dibits -> 120 bytes MSB first (4 dibits/byte). The terminator frame still carries data.
+    if (dibits && (n_dibits == 480)) {
+        uint8_t buf[124];
+        buf[0] = MMDVM_FRAME_START;
+        buf[1] = 124; // 3 (start/len/cmd) + 1 (streamId) + 120 air bytes
+        buf[2] = MMDVM_YSF_DATA;
+        buf[3] = ysfRxFirstFrame ? 0x01 : 0x00;
+        ysfRxFirstFrame = false;
+        for (int i = 0; i < 120; i++) {
+            buf[4 + i] = (uint8_t)((dibits[4 * i] << 6) | (dibits[4 * i + 1] << 4) |
+                                    (dibits[4 * i + 2] << 2) | (dibits[4 * i + 3]));
+        }
+        enqueueUSBData(buf, 124);
     }
-    uint8_t buf[124];
-    buf[0] = MMDVM_FRAME_START;
-    buf[1] = 124; // 3 (start/len/cmd) + 1 (streamId) + 120 air bytes
-    buf[2] = MMDVM_YSF_DATA;
-    buf[3] = ysfRxFirstFrame ? 0x01 : 0x00;
-    ysfRxFirstFrame = false;
-    for (int i = 0; i < 120; i++) {
-        buf[4 + i] = (uint8_t)((dibits[4 * i] << 6) | (dibits[4 * i + 1] << 4) |
-                                (dibits[4 * i + 2] << 2) | (dibits[4 * i + 3]));
+    if (ended) { // the call ended (terminator or lost sync): tell MMDVMHost (#570)
+        uint8_t lost[3] = {MMDVM_FRAME_START, 3, MMDVM_YSF_LOST};
+        enqueueUSBData(lost, sizeof(lost));
+        ysfRxFirstFrame = true;
     }
-    enqueueUSBData(buf, 124);
 }
 
 static void post(void)
@@ -1269,6 +1274,7 @@ static void uiHotspotUpdateScreen(uint8_t rxCommandState)
     hotspotCurrentRxCommandState = rxCommandState;
 
     status.ysf = ysfConfigured;
+    status.ysf_dgid = 0xFF;
     if (!hotspotMmdvmHostIsConnected) {
         status.show = HOTSPOT_SHOW_WAITING;
     } else if (hotspotCwKeying) {
@@ -1290,6 +1296,7 @@ static void uiHotspotUpdateScreen(uint8_t rxCommandState)
         } else {
             status.show = HOTSPOT_SHOW_IDLE;
         }
+        status.ysf_dgid = txing ? ysf_radio_modem_dgid() : (rxing ? yc.dgid : 0xFF);
         if (cs[0]) {
             rememberCallsign(cs);
         } else {
@@ -1342,22 +1349,25 @@ static void hotspotPollYsfScreen(void)
     }
     char cs[24] = "";
     hotspot_show_t show = HOTSPOT_SHOW_IDLE;
+    uint8_t dgid = 0xFF;
 
     if (ysf_radio_transmitting()) {
         char dst[11];
         ysf_radio_modem_call(cs, dst);
+        dgid = ysf_radio_modem_dgid();
         show = HOTSPOT_SHOW_TX;
     } else {
         ysf_call_t yc;
         if (ysf_radio_call(&yc)) {
             snprintf(cs, sizeof(cs), "%.10s", yc.src);
+            dgid = yc.dgid;
             show = HOTSPOT_SHOW_RX;
         }
     }
     if (!cs[0]) {
         snprintf(cs, sizeof(cs), "%.23s", hotspotLastCallsign);
     }
-    if ((show != status.show) || strcmp(cs, status.callsign)) {
+    if ((show != status.show) || strcmp(cs, status.callsign) || (dgid != status.ysf_dgid)) {
         uiHotspotUpdateScreen(HOTSPOT_RX_IDLE);
     }
 }
@@ -1509,8 +1519,8 @@ static void getVersion(void)
     buf[2] = MMDVM_GET_VERSION;
     buf[3] = PROTOCOL_VERSION;
 
-    snprintf(buffer, sizeof(buffer), HOTSPOT_VERSION,
-             (settings.hotspot_type == HOTSPOT_TYPE_BLUEDV) ? "BlueDV" : "MMDVM");
+    const bool bluedv = settings.hotspot_type == HOTSPOT_TYPE_BLUEDV;
+    snprintf(buffer, sizeof(buffer), HOTSPOT_VERSION, bluedv ? "BlueDV" : "MMDVM", bluedv ? "" : " YSF");
     for (uint8_t i = 0; buffer[i] != 0x00; i++, count++) {
         buf[count] = (uint8_t)buffer[i];
     }
@@ -1739,11 +1749,18 @@ static void handleHotspotRequest(const uint8_t *currentFrame)
             break;
 
         case MMDVM_YSF_DATA:
-            // 124 bytes: start, len, cmd, streamId, 120 air bytes -- to the YSF transmitter (Phase 3)
-            if (ysfConfigured && (frameLength >= 124)) {
-                ysf_radio_modem_put(currentFrame + 4);
+            // 124 bytes: start, len, cmd, streamId, 120 air bytes -- to the YSF transmitter (Phase 3).
+            // A full queue or a mode that can't send is a NAK, not a silent drop (#570).
+            if (!ysfConfigured || (frameLength < 124)) {
+                err = 4;
+            } else if (!ysf_radio_modem_put(currentFrame + 4)) {
+                err = 5;
             }
-            sendACK(currentFrame[2]);
+            if (err == 0) {
+                sendACK(currentFrame[2]);
+            } else {
+                sendNAK(currentFrame[2], err);
+            }
             break;
 
         case MMDVM_POCSAG_DATA:
@@ -2337,7 +2354,7 @@ static void hotspotStateMachine(void)
 
 static uint8_t setFreq(const uint8_t *data, uint8_t length)
 {
-    if (length < 9) {
+    if ((length < 9) || (ysfConfigured && ysf_radio_transmitting())) { // don't retune mid-transmission (#570)
         return 4;
     }
 
@@ -2505,7 +2522,9 @@ bool hotspot_active(void)
 
 void hotspot_get_status(hotspot_status_t *out)
 {
+    taskENTER_CRITICAL();
     *out = status;
+    taskEXIT_CRITICAL();
 }
 
 static void hotspot_task(void *arg)

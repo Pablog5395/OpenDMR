@@ -71,6 +71,7 @@ typedef struct {
     bool private_call;
     char callsign[24];     // the caller's callsign (DMR via the contacts / ID list, YSF from the frame); kept when idle
     bool ysf;              // the hotspot runs in YSF mode
+    uint8_t ysf_dgid;      // YSF call's DG-ID (0xFF: none); from the FICH like upstream's ysf_caller_t (#570)
     char ip[22];           // from MMDVMHost's CAST display driver
 } hotspot_status_t;
 

@@ -182,7 +182,11 @@ static void draw(void)
                 snprintf(buffer, sizeof(buffer), "ID %lu", (unsigned long)s.source);
                 draw_call(buffer, tx);
             }
-            if (s.destination != 0) { // the TG or PC on a chip under it
+            if (s.ysf && (s.ysf_dgid != 0xFF)) { // the YSF call's DG-ID from its FICH (#570)
+                snprintf(buffer, sizeof(buffer), "DG-ID %u", (unsigned)s.ysf_dgid);
+                (void)chip_draw_icon(WIDGET_SAFE, CALL_Y + CALL_H + CHIPS_GAP, ICONS_TALKGROUP, buffer,
+                                     &font_roboto17, (tx ? THEME_COLOUR_TX : THEME_COLOUR_RX), true);
+            } else if (s.destination != 0) { // the TG or PC on a chip under it
                 snprintf(buffer, sizeof(buffer), "%s %lu", text(s.private_call ? TEXT_PC : TEXT_TG),
                          (unsigned long)s.destination);
                 (void)chip_draw_icon(WIDGET_SAFE, CALL_Y + CALL_H + CHIPS_GAP,

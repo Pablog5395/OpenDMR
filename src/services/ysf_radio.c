@@ -119,9 +119,15 @@ static struct { // what the last heard list has of this call (nxdn_radio.c: the 
 
 // Received YSF air frame (modem -> host tap): dibits in r->dib[0..YSF_FRAME_DIBITS-1].
 static ysf_rx_frame_cb_t ysf_rx_frame_cb = NULL;
+static bool ysf_rx_frame_active; // a frame was forwarded: the next "ended" is a real call end (#570)
 void ysf_radio_set_rx_frame_callback(ysf_rx_frame_cb_t cb)
 {
+    taskENTER_CRITICAL();
     ysf_rx_frame_cb = cb;
+    if (!cb) {
+        ysf_rx_frame_active = false;
+    }
+    taskEXIT_CRITICAL();
 }
 
 static void call_publish(void)
@@ -272,9 +278,10 @@ static void on_end(void)
     ysf_radio_stats.rep_err = rx.rep_err;
     ysf_radio_stats.rep_bits = rx.rep_bits;
     log_frame();
-    // modem -> host tap (hotspot YSF mode)
+    // modem -> host tap (hotspot YSF mode). A terminator frame ends the call; the host is told so (#570).
     if (ysf_rx_frame_cb) {
-        ysf_rx_frame_cb(rx.dib, YSF_FRAME_DIBITS);
+        ysf_rx_frame_cb(rx.dib, YSF_FRAME_DIBITS, f->fi == YSF_FI_TC);
+        ysf_rx_frame_active = (f->fi != YSF_FI_TC);
     }
     // Wires-X Data FR frames: pass raw command data to the WIRES-X service
     if (f->dt == YSF_DT_DFR && rx.dch_ok[0]) {
@@ -325,6 +332,10 @@ static void on_dibit(void *ctx, int d)
 {
     (void)ctx;
     if (d == P25_DEMOD_LOST) {
+        if (ysf_rx_frame_cb && ysf_rx_frame_active) { // the host's call ends here too (#570)
+            ysf_rx_frame_cb(NULL, 0, true);
+            ysf_rx_frame_active = false;
+        }
         ysf_rx_reset(&rx);
         return;
     }
@@ -339,6 +350,10 @@ static void on_dibit(void *ctx, int d)
         on_end();
         break;
     case YSF_RX_LOST:
+        if (ysf_rx_frame_cb && ysf_rx_frame_active) { // the host's call ends here too (#570)
+            ysf_rx_frame_cb(NULL, 0, true);
+            ysf_rx_frame_active = false;
+        }
         ysf_radio_stats.lost++;
         break;
     default:
@@ -498,6 +513,7 @@ static volatile uint8_t modem_tx_head; // next write
 static volatile uint8_t modem_tx_tail; // next read
 static char modem_tx_src[11]; // callsigns of the frames sent (for the hotspot screen)
 static char modem_tx_dst[11];
+static uint8_t modem_tx_dgid = 0xFF; // DG-ID of its last header/control frame (#570)
 
 void ysf_radio_modem_call(char src[11], char dst[11])
 {
@@ -505,6 +521,14 @@ void ysf_radio_modem_call(char src[11], char dst[11])
     memcpy(src, modem_tx_src, 11);
     memcpy(dst, modem_tx_dst, 11);
     taskEXIT_CRITICAL();
+}
+
+uint8_t ysf_radio_modem_dgid(void)
+{
+    taskENTER_CRITICAL();
+    uint8_t dgid = modem_tx_dgid;
+    taskEXIT_CRITICAL();
+    return dgid;
 }
 
 // The callsigns carried by a modem-mode air frame's DCH (V/D mode 2 spread over FN0/FN1, a header or
@@ -517,6 +541,12 @@ static void modem_frame_info(const uint8_t *dib)
 
     if (!ysf_frame_info(dib, &f, dch, ok)) {
         return;
+    }
+    // A header or control frame's FICH carries the DG-ID (#570; the same fields upstream publishes).
+    if ((f.fi == YSF_FI_HC) || (f.fi == YSF_FI_CC)) {
+        taskENTER_CRITICAL();
+        modem_tx_dgid = f.sc;
+        taskEXIT_CRITICAL();
     }
     if ((f.fi == YSF_FI_HC) || (f.fi == YSF_FI_TC) || (f.dt == YSF_DT_DFR)) {
         if (ok[0]) {
@@ -1114,7 +1144,9 @@ void ysf_radio_set_gps(bool on)
 
 void ysf_radio_transmit(bool on)
 {
-    afrx_ptt(on);
+    if (afrx_running(&ops)) { // no PTT when the YSF receiver isn't running (#570)
+        afrx_ptt(on);
+    }
 }
 
 bool ysf_radio_transmitting(void)
@@ -1179,9 +1211,11 @@ void ysf_radio_stop(void)
     }
     afrx_stop();
     taskENTER_CRITICAL();
+    ysf_rx_frame_active = false;
     data_pending = DATA_NONE; // asked, not sent: dropped
     modem_tx_head = modem_tx_tail = 0; // modem frames not sent: dropped
     modem_tx_src[0] = modem_tx_dst[0] = '\0';
+    modem_tx_dgid = 0xFF;
     taskEXIT_CRITICAL();
     gps_ok = false;
     call.active = false;
