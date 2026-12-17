@@ -326,6 +326,9 @@ bool aprs_send_info(const char *info)
     if (aprs.s.mode != MODE_PTT) {
         frequency = aprs_config_frequency(&aprs.config);
     }
+    if (frequency == 0) {
+        frequency = aprs_path_rx_freq(); // the APRS listening frequency in options
+    }
     if ((frequency == 0) && radio_get_channel(&channel)) {
         frequency = channel.rx_freq;
     }
@@ -355,6 +358,9 @@ static uint32_t tx_frequency_for_path(void)
 
     if (aprs.s.mode != MODE_PTT) {
         frequency = aprs_config_frequency(&aprs.config);
+    }
+    if (frequency == 0) {
+        frequency = aprs_path_rx_freq();
     }
     if ((frequency == 0) && radio_get_channel(&channel)) {
         frequency = channel.rx_freq;

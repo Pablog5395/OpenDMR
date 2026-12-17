@@ -57,6 +57,8 @@
 #include "aprs_radio.h"
 #include "aprs.h"
 #include "aprs_path.h"
+#include "systime.h"
+#include "hotspot.h"
 #include "m17_radio.h"
 #include "ysf_radio.h"
 #include "dstar_radio.h"
@@ -376,6 +378,109 @@ void aprs_rx_stop(void)
             vTaskDelay(pdMS_TO_TICKS(APRS_PATH_SETTLE_MS)); // on again by the squelch, unless the caller closes it
         }
     }
+}
+
+/* Background APRS listening (aprs_path.c RX freq): on a channel that is not FM at the listening frequency, without
+   dual watch, the radio tunes to it for a frame every so often and returns to the user's channel. One receiver: the
+   channel gets a short dwell (150 ms) between APRS windows (1 s); a DMR call or a carrier holds on the channel. Any
+   request (a channel change, PTT, scan, dual watch, APRS beacon / data burst) gives the channel back at once. */
+#define APRS_BG_LISTEN_MS  1000
+#define APRS_BG_CHANNEL_MS 150
+
+static bool aprs_bg_active; // tuned to the APRS listening frequency
+static bool aprs_bg_waiting; // back on the channel, the short dwell before the next window
+static uint32_t aprs_bg_ms;  // when the phase started
+static uint32_t aprs_bg_freq;
+static codeplug_channel_t aprs_bg_saved; // the user's channel while tuned away
+
+static bool aprs_bg_same_fm(const codeplug_channel_t *c, uint32_t frequency)
+{
+    return (c->mode == CODEPLUG_MODE_FM) && (c->rx_freq == frequency);
+}
+
+// Before the machine's pass: a request that must not find the radio on the APRS frequency
+void aprs_bg_abort_requests(void)
+{
+    if (!aprs_bg_active) {
+        return;
+    }
+    if (rs.has_new_channel) { // the machine applies the new channel itself (tune_channel)
+        aprs_bg_active = false;
+        aprs_bg_waiting = false;
+        return;
+    }
+    if (rs.ptt_down || rs.is_transmitting || rs.is_scanning || rs.dual_watch || rs.broadcast_needs_amp ||
+        hotspot_active() || aprs_pending() || data_pending() || !rs.has_requested) {
+        aprs_bg_active = false;
+        aprs_bg_waiting = false;
+        tune_channel(&aprs_bg_saved, true);
+    }
+}
+
+// Each receive tick: start / end the APRS windows
+void aprs_bg_update(void)
+{
+    static codeplug_channel_t listen; // not on the radio task's stack
+    uint32_t now = systime_get_ms();
+    uint32_t frequency = aprs_path_rx_freq();
+    bool wanted;
+
+    if (aprs_bg_active && (frequency != aprs_bg_freq)) { // the option changed: back to the channel
+        aprs_bg_active = false;
+        aprs_bg_waiting = false;
+        tune_channel(&aprs_bg_saved, true);
+        return;
+    }
+    wanted = (frequency != 0) && rs.has_requested && rs.has_channel && !aprs_bg_same_fm(&rs.requested, frequency) &&
+             !extra_option(EXTRA_OPTION_APRS_RX_OFF) && !rs.dual_watch && !rs.is_scanning && !rs.is_transmitting &&
+             !rs.ptt_down && !rs.monitor && !rs.broadcast_needs_amp && !hotspot_active() && !aprs_tuned_away() &&
+             !aprs_pending() && !data_pending() && !rs.p25_follow_pending;
+    if (aprs_bg_active) {
+        if (!wanted) {
+            aprs_bg_active = false;
+            aprs_bg_waiting = false;
+            tune_channel(&aprs_bg_saved, true);
+            return;
+        }
+        if ((uint32_t)(now - aprs_bg_ms) >= APRS_BG_LISTEN_MS) {
+            aprs_bg_active = false;
+            aprs_bg_waiting = true;
+            aprs_bg_ms = now;
+            tune_channel(&aprs_bg_saved, true);
+        }
+        return;
+    }
+    if (!wanted) {
+        aprs_bg_waiting = false;
+        return;
+    }
+    if (!aprs_bg_waiting) {
+        aprs_bg_waiting = true;
+        aprs_bg_ms = now;
+        return;
+    }
+    if (rs.audio_needs_amp || rs.has_carrier || rs.speaker_open || (rs.dmr_running && dmr_channel_busy())) {
+        aprs_bg_ms = now; // a call or carrier on the channel: wait until it is gone
+        return;
+    }
+    if ((uint32_t)(now - aprs_bg_ms) < APRS_BG_CHANNEL_MS) {
+        return;
+    }
+    memcpy(&aprs_bg_saved, &rs.channel, sizeof(aprs_bg_saved));
+    memcpy(&listen, &rs.channel, sizeof(listen));
+    listen.mode = CODEPLUG_MODE_FM;
+    listen.rx_freq = frequency;
+    listen.tx_freq = frequency;
+    listen.rx_tone = CODEPLUG_CSS_NONE;
+    listen.tx_tone = CODEPLUG_CSS_NONE;
+    listen.flag4 = (uint8_t)(listen.flag4 & ~(FLAG4_VOX | FLAG4_WIDE));
+    listen.sql = 0; // the radio's default squelch
+    aprs_bg_active = true;
+    aprs_bg_waiting = false;
+    aprs_bg_freq = frequency;
+    aprs_bg_ms = now;
+    squelch_close();
+    tune_channel(&listen, true);
 }
 
 /* Receive */
