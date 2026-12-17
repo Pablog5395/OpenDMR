@@ -61,6 +61,7 @@
 #include "extra_options.h"
 #include "aprs_path.h"
 #include "freq_cal.h"
+#include "tx_target.h"
 #include "language.h"
 #include "font_cjk.h"
 #include "debug_log.h"
@@ -422,6 +423,7 @@ static uint32_t handle_write(void)
                 extra_options_keep_block(address, sector_buffer);
                 aprs_path_keep_block(address, sector_buffer); // the channel APRS paths can't be erased by the CPS
                 freq_cal_keep_block(address, sector_buffer); // this radio's crystal, not the codeplug's
+                tx_target_keep_block(address, sector_buffer); // the last channel TG picked
                 ok = flash_write_sector_raw(FLASH_WINDOW_BASE + address, sector_buffer);
                 if (ok && (((address >= DMR_IDS_AREA_1) && (address < DMR_IDS_AREA_1_END)) ||
                            ((address >= DMR_IDS_AREA_2) && (address < DMR_IDS_AREA_2_END)))) {

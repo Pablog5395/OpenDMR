@@ -45,6 +45,8 @@
 #include "ysf_radio.h"
 #include "dstar_radio.h"
 #include "nxdn_id.h"
+#include "channel_screen.h"
+#include "flash.h"
 
 #define TS_MASK           0x03
 #define TS_CONTACT_SHIFT  6    // tsSetContactHasBeenOverriden(): a bit for each source after the 3 x 2 bits
@@ -55,9 +57,81 @@ tx_target_source_t tx_target_source(void)
     return vfo_screen_is_home() ? (tx_target_source_t)vfo_screen_current() : TX_TARGET_CHANNEL;
 }
 
-// The TG / PC entered or picked: a codeplug channel's for now (RAM, tx_target_channel_forget()), the VFOs' in the
-// settings (kept over power off, as before: both VFOs share it)
+// The TG / PC entered or picked: a codeplug channel's in RAM (tx_target_channel_forget()), stored in our flash block
+// with its channel and zone so the last one survives a power off; the VFOs' in the settings (as before: both share it)
 static uint32_t channel_override_tg;
+
+#define TARGET_ADDRESS 0x6600
+#define TARGET_MAGIC   0x31544754u // "TGT1"
+
+typedef struct {
+    uint32_t magic;
+    uint32_t override_tg;
+    uint16_t channel;
+    uint16_t zone;
+    uint32_t reserved;
+} target_block_t;
+
+static target_block_t target_block;
+static bool target_block_loaded;
+
+static void target_block_load(void)
+{
+    if (target_block_loaded) {
+        return;
+    }
+    target_block_loaded = true;
+    if (flash_read(TARGET_ADDRESS, (uint8_t *)&target_block, sizeof(target_block)) &&
+        (target_block.magic == TARGET_MAGIC)) {
+        return;
+    }
+    memset(&target_block, 0, sizeof(target_block));
+    target_block.magic = TARGET_MAGIC;
+}
+
+static void target_block_store(uint32_t id)
+{
+    if (tx_target_source() != TX_TARGET_CHANNEL) {
+        return;
+    }
+    target_block_load();
+    uint16_t channel = (uint16_t)channel_screen_channel;
+    uint16_t zone = (uint16_t)settings.current_zone;
+    id = (id & CODEPLUG_CONTACT_ID_MAX) | (id & 0xFF000000u);
+    if ((target_block.override_tg == id) && (target_block.channel == channel) && (target_block.zone == zone)) {
+        return;
+    }
+    target_block.override_tg = id;
+    target_block.channel = channel;
+    target_block.zone = zone;
+    target_block.magic = TARGET_MAGIC;
+    (void)flash_write(TARGET_ADDRESS, (const uint8_t *)&target_block, sizeof(target_block));
+}
+
+void tx_target_restore(void)
+{
+    target_block_load();
+    uint32_t id = target_block.override_tg;
+    uint32_t top = id >> 24;
+
+    if ((id != 0) && (target_block.channel == (uint16_t)channel_screen_channel) &&
+        (target_block.zone == (uint16_t)settings.current_zone) &&
+        ((top == 0) || (top == TX_TARGET_PC_FLAG)) && ((id & CODEPLUG_CONTACT_ID_MAX) != 0)) {
+        channel_override_tg = id;
+    }
+}
+
+void tx_target_keep_block(uint32_t sector_address, uint8_t *sector)
+{
+    if ((TARGET_ADDRESS >= sector_address) &&
+        ((TARGET_ADDRESS + sizeof(target_block)) <= (sector_address + FLASH_SECTOR_SIZE))) {
+        target_block_t stored;
+
+        if (flash_read(TARGET_ADDRESS, (uint8_t *)&stored, sizeof(stored))) {
+            memcpy(&sector[TARGET_ADDRESS - sector_address], &stored, sizeof(stored));
+        }
+    }
+}
 
 static uint32_t *override_tg(void)
 {
@@ -216,6 +290,7 @@ void tx_target_apply(codeplug_channel_t *channel, tx_target_t *target)
 void tx_target_set(uint32_t id, bool private_call)
 {
     *override_tg() = (id & CODEPLUG_CONTACT_ID_MAX) | (private_call ? ((uint32_t)TX_TARGET_PC_FLAG << 24) : 0);
+    target_block_store(*override_tg());
     settings_changed();
 }
 
@@ -278,6 +353,9 @@ int tx_target_step_group(const codeplug_channel_t *channel, int step)
         }
     }
     *override_tg() = 0;
+    if (tx_target_source() == TX_TARGET_CHANNEL) {
+        target_block_store(0);
+    }
     set_contact_overridden(false); // updateTrxID()
     settings_changed();
     return stepped;
@@ -292,6 +370,7 @@ void tx_target_channel_forget(void)
     int16_t *index = &settings.current_index_in_trx_group_list[(TX_TARGET_CHANNEL + 1) % 3];
 
     channel_override_tg = 0;
+    target_block_store(0);
     if (((settings.ts_manual_override & channel_bits) != 0) || (*index != TX_TARGET_GROUP_NONE)) {
         settings.ts_manual_override = (uint16_t)(settings.ts_manual_override & ~channel_bits);
         *index = TX_TARGET_GROUP_NONE;

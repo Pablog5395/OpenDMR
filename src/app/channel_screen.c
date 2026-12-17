@@ -110,6 +110,7 @@ static int zone_number = 0;
 static bool zone_changed = false; // a channel was added to the zone from a menu: read it again on entry
 static int position = 0;
 static bool green_down = false; // the left / right key went down on this screen: a release from a list isn't ours
+static bool target_restored; // the saved channel TG restored after boot (tx_target_restore())
 static bool red_down = false;
 static bool reversed = false;      // RX and TX frequencies swapped (reverse repeater)
 static int direct_channel = 0;     // a channel number being typed
@@ -348,8 +349,14 @@ static void load(void)
         strcpy(channel.name, "--");
     }
     if (number != temp.number) {
-        channel_screen_forget_changes();
-        temp.number = number;
+        if ((number != 0) && !target_restored) {
+            target_restored = true;
+            tx_target_restore(); // the last TG picked on this channel before power off
+            temp.number = number;
+        } else {
+            channel_screen_forget_changes();
+            temp.number = number;
+        }
         return;
     }
     if (temp.what & TEMP_SQL) {
