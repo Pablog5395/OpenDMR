@@ -31,8 +31,9 @@
  * satellites (GPS in the accent colour, BeiDou in the warning colour, filled when received), their signal, the
  * position, the satellites, the height, the UTC and local times, and the Maidenhead locator of the fix in the top left
  * corner. The left key turns the GPS on / off (settings.gps, as the general options), the right key goes back,
- * LEFT / RIGHT switch the position between decimal degrees and degrees, minutes, seconds (not saved: decimal each
- * time the screen opens). Redrawn once a second (the seconds of the times).
+ * LEFT / RIGHT (or the knob) switch the position between decimal degrees and degrees, minutes, seconds, and once
+ * there is a fix to the QR pages of our position (not saved: decimal each time the screen opens). Redrawn once a
+ * second (the seconds of the times).
  */
 
 #include <stdio.h>
@@ -47,6 +48,7 @@
 #include "position.h"
 #include "list_screen.h"
 #include "gps_screen.h"
+#include "qr_screen.h"
 
 #define SKY_CX       120
 #define SKY_CY       100
@@ -124,6 +126,35 @@ static bool gps_is_on(void)
     return settings.gps >= GPS_MODE_ON;
 }
 
+static bool gps_has_position(void)
+{
+    int32_t latitude;
+    int32_t longitude;
+
+    return gps_position(&latitude, &longitude);
+}
+
+// LEFT / RIGHT: decimal degrees, degrees / minutes / seconds, and the QR pages when there is a fix
+static void cycle_position_view(int direction)
+{
+    if (direction > 0) {
+        if (!dms) {
+            dms = true;
+        } else if (gps_has_position()) {
+            dms = false;
+            qr_screen_open_own();
+        } else {
+            dms = false;
+        }
+    } else if (dms) {
+        dms = false;
+    } else if (gps_has_position()) {
+        qr_screen_open_own();
+    } else {
+        dms = true;
+    }
+}
+
 static void enter(void *arg)
 {
     (void)arg;
@@ -147,8 +178,16 @@ static bool handle(const ui_event_t *ev)
         gps_set_enabled(gps_is_on());
         return true;
     }
-    if ((ev->type == UI_EVENT_KEY_PRESS) && ((ev->key == UI_KEY_LEFT) || (ev->key == UI_KEY_RIGHT))) {
-        dms = !dms;
+    if ((ev->type == UI_EVENT_KEY_PRESS) && ((ev->key == UI_KEY_LEFT) || (ev->key == UI_KEY_UP))) {
+        cycle_position_view(-1);
+        return true;
+    }
+    if ((ev->type == UI_EVENT_KEY_PRESS) && ((ev->key == UI_KEY_RIGHT) || (ev->key == UI_KEY_DOWN))) {
+        cycle_position_view(1);
+        return true;
+    }
+    if ((ev->type == UI_EVENT_ROTARY) && ev->steps) {
+        cycle_position_view((ev->steps > 0) ? 1 : -1);
         return true;
     }
     list_handle_back(ev);

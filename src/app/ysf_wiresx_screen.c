@@ -26,6 +26,7 @@
 #include "ysf_radio.h"
 #include "text_entry.h"
 #include "systime.h"
+#include "sound.h"
 
 #define WX_REFRESH_MS 250
 
@@ -59,6 +60,9 @@ static bool     search_after_unlink;   /* disconnect before searching */
 static uint32_t search_unlink_ms;      /* when the UNLINK was asked */
 static bool     list_after_unlink;     /* disconnect before asking the list (green on a room) */
 static uint32_t list_unlink_ms;        /* when the UNLINK was asked */
+static bool     action_after_check;    /* green pressed while the status check was in flight */
+static bool     favorites_view;         /* showing the saved favorites list */
+static int32_t  favorite_selected;
 
 /* Entering the host list or the search while a room is in use: ask first.
    The room stays linked until the user answers yes, then the pending action
@@ -123,6 +127,90 @@ static void room_label(const char *name, const uint8_t *id, char *out, size_t si
 static void host_name(const wx_host_t *h, char *out, size_t size)
 {
     room_label((const char *)h->name, h->id, out, size);
+}
+
+/* ---- favorites list (ysf_wiresx.c custom data block) ---- */
+
+static void favorite_toggle_id(const uint8_t id[WX_ROOM_ID_LEN], const char *name)
+{
+    int added = ysf_wiresx_favorite_toggle(id, name);
+
+    ui_key_beep((added == 1) ? SOUND_ACK : ((added == 0) ? SOUND_KEY : SOUND_NACK));
+}
+
+static void toggle_selected_room(void)
+{
+    char name[WX_ROOM_NAME_LEN + 1];
+    int32_t *selected = ui_state();
+
+    if ((snap.state == WX_LIST) && (snap.list_count > 0) && (*selected >= 0) &&
+        (*selected < snap.list_count)) {
+        host_name(&snap.list[*selected], name, sizeof(name));
+        favorite_toggle_id((const uint8_t *)snap.list[*selected].id, name);
+    } else if (snap.state == WX_LINKED) {
+        room_label(snap.room_name, snap.room_id, name, sizeof(name));
+        favorite_toggle_id(snap.room_id, name);
+    }
+}
+
+static void toggle_selected_result(void)
+{
+    char name[WX_ROOM_NAME_LEN + 1];
+
+    if ((snap.list_count > 0) && (search_selected >= 0) && (search_selected < snap.list_count)) {
+        host_name(&snap.list[search_selected], name, sizeof(name));
+        favorite_toggle_id((const uint8_t *)snap.list[search_selected].id, name);
+    }
+}
+
+static void remove_favorite(void)
+{
+    int count = ysf_wiresx_favorites_count();
+
+    if ((count <= 0) || (favorite_selected < 0) || (favorite_selected >= count)) {
+        ui_key_beep(SOUND_ERROR);
+        return;
+    }
+    if (ysf_wiresx_favorite_remove((int)favorite_selected)) {
+        count = ysf_wiresx_favorites_count();
+        if ((count > 0) && (favorite_selected >= count)) {
+            favorite_selected = count - 1;
+        } else if (count == 0) {
+            favorite_selected = 0;
+        }
+        ui_key_beep(SOUND_KEY);
+    } else {
+        ui_key_beep(SOUND_ERROR);
+    }
+}
+
+static void connect_favorite(void)
+{
+    int count = ysf_wiresx_favorites_count();
+    const wx_favorite_t *f;
+    uint8_t room_id[WX_ROOM_ID_LEN];
+
+    if (count <= 0) {
+        ui_key_beep(SOUND_ERROR);
+        return;
+    }
+    if (favorite_selected < 0) {
+        favorite_selected = 0;
+    } else if (favorite_selected >= count) {
+        favorite_selected = count - 1;
+    }
+    f = ysf_wiresx_favorite((int)favorite_selected);
+    if (!f) {
+        ui_key_beep(SOUND_ERROR);
+        return;
+    }
+    memcpy(room_id, f->id, WX_ROOM_ID_LEN);
+    send_failed = !ysf_wiresx_connect(room_id);
+    if (!send_failed) {
+        favorites_view = false;
+    } else {
+        ui_key_beep(SOUND_ERROR);
+    }
 }
 
 static void search_reset(void)
@@ -233,6 +321,9 @@ static void search_step(void)
     }
     if (!search_waiting) {
         st = ysf_wiresx_state();
+        if (st == WX_CHECKING) {
+            return; /* wait for the status check before searching */
+        }
         if (unlink_pending(st)) {
             if ((st == WX_LINKED) && ysf_wiresx_disconnect()) {
                 search_after_unlink = true;
@@ -349,16 +440,24 @@ static void enter(void *arg)
     snap_ok = false;
     send_failed = false;
     list_after_unlink = false;
+    action_after_check = false;
+    favorites_view = false;
+    favorite_selected = 0;
     confirm_unlink = false;
     confirm_for_search = false;
     search_reset();
     refresh_snapshot();
+    /* Ask the gateway which room it is really on (DX): after a power cycle or
+       a change made elsewhere the local state may be stale. */
+    if (ysf_wiresx_check()) {
+        refresh_snapshot();
+    }
     /* The previous screen may have anything below: this screen's first frame is
        drawn whole (once per entry, not per frame). */
     fb_invalidate();
 
-    /* No transmission on entering: the list is asked for only when the user
-       presses OK / green (1). A stale list or a room in use is shown as it is. */
+    /* No list request on entering: it is asked for only when the user presses
+       OK / green (1). A stale list or a room in use is shown as it is. */
     if (snap.list_count == 0) {
         *selected = 0;
     } else if (*selected >= snap.list_count) {
@@ -406,6 +505,10 @@ static void action(void)
 {
     wx_state_t st = ysf_wiresx_state();
 
+    if (st == WX_CHECKING) {
+        action_after_check = true; /* run once the status check answers */
+        return;
+    }
     if (st == WX_LINKED) {
         /* Ask before dropping the room: the user may want to stay in it. The
            list is asked for only after the answer and the UNLINK reply. */
@@ -450,6 +553,13 @@ static bool handle(const ui_event_t *ev)
 {
     refresh_snapshot();
     list_after_unlink_step();
+    if (action_after_check && (ysf_wiresx_state() != WX_CHECKING)) {
+        action_after_check = false;
+        action();
+        refresh_snapshot();
+        ui_timer_start(WX_REFRESH_MS);
+        return true;
+    }
 
     if (ev->type == UI_EVENT_TIMER) {
         if (search_entry) {
@@ -515,6 +625,10 @@ static bool handle(const ui_event_t *ev)
     /* Results: arrows to choose, Green connects, Red / P1 goes back. */
     if (search_done) {
         if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
+            if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_STAR)) {
+                toggle_selected_result();
+                return true;
+            }
             if (ev->key == UI_KEY_LEFT) {
                 search_start(); /* P1: new search */
                 return true;
@@ -546,6 +660,49 @@ static bool handle(const ui_event_t *ev)
         return true;
     }
 
+    /* The saved favorites: arrows choose, Green / 1 connects, * removes, # / Red goes back. */
+    if (favorites_view) {
+        if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
+            int count = ysf_wiresx_favorites_count();
+
+            if (ev->key == UI_KEY_DOWN) {
+                if (count > 0) {
+                    favorite_selected = (favorite_selected + 1) % count;
+                }
+                return true;
+            }
+            if (ev->key == UI_KEY_UP) {
+                if (count > 0) {
+                    favorite_selected = (favorite_selected + count - 1) % count;
+                }
+                return true;
+            }
+            if (ev->type == UI_EVENT_KEY_PRESS) {
+                if (ev->key == UI_KEY_STAR) {
+                    remove_favorite();
+                    return true;
+                }
+                if (ev->key == UI_KEY_HASH) {
+                    favorites_view = false;
+                    return true;
+                }
+            }
+        }
+        if (ev->type == UI_EVENT_KEY_RELEASE) {
+            if (ev->key == UI_KEY_RED) {
+                if (!ev->long_press) {
+                    favorites_view = false;
+                    return true;
+                }
+            } else if (!ev->long_press && ((ev->key == UI_KEY_GREEN) || (ev->key == UI_KEY_1))) {
+                connect_favorite();
+                return true;
+            }
+        }
+        list_handle_back(ev); /* long Red: home */
+        return false;
+    }
+
     if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
         if (ev->key == UI_KEY_DOWN) {
             move(+1);
@@ -557,9 +714,21 @@ static bool handle(const ui_event_t *ev)
         }
     }
 
-    if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_LEFT)) {
-        search_start(); /* P1: open the search keyboard */
-        return true;
+    if (ev->type == UI_EVENT_KEY_PRESS) {
+        if (ev->key == UI_KEY_STAR) {
+            toggle_selected_room();
+            return true;
+        }
+        if (ev->key == UI_KEY_HASH) {
+            favorites_view = true;
+            favorite_selected = 0;
+            ui_key_beep(SOUND_KEY);
+            return true;
+        }
+        if (ev->key == UI_KEY_LEFT) {
+            search_start(); /* P1: open the search keyboard */
+            return true;
+        }
     }
     if (ev->type == UI_EVENT_KEY_RELEASE) {
         if (ev->long_press) {
@@ -601,10 +770,16 @@ static void draw_rows(const wx_snapshot_t *v, int32_t selected)
         act[3] = '\0';
         snprintf(sub, sizeof(sub), text(TEXT_YSF_ID_ACTIVE), WX_ROOM_ID_LEN,
                  (const char *)v->list[index].id, act);
+        char marked[WX_ROOM_NAME_LEN + 4];
+        if (ysf_wiresx_favorite_find((const uint8_t *)v->list[index].id) >= 0) {
+            snprintf(marked, sizeof(marked), "* %s", name);
+        } else {
+            snprintf(marked, sizeof(marked), "%s", name);
+        }
 
         memset(&data, 0, sizeof(data));
         data.icon = ICONS_TALKGROUP;
-        data.name = name;
+        data.name = marked;
         data.sub = sub;
         data.selected = (index == selected);
         list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
@@ -699,10 +874,16 @@ static void draw_search_results(const wx_snapshot_t *v)
         act[3] = '\0';
         snprintf(sub, sizeof(sub), text(TEXT_YSF_ID_ACTIVE), WX_ROOM_ID_LEN,
                  (const char *)v->list[index].id, act);
+        char marked[WX_ROOM_NAME_LEN + 4];
+        if (ysf_wiresx_favorite_find((const uint8_t *)v->list[index].id) >= 0) {
+            snprintf(marked, sizeof(marked), "* %s", name);
+        } else {
+            snprintf(marked, sizeof(marked), "%s", name);
+        }
 
         memset(&data, 0, sizeof(data));
         data.icon = ICONS_TALKGROUP;
-        data.name = name;
+        data.name = marked;
         data.sub = sub;
         data.selected = (index == search_selected);
         list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
@@ -714,6 +895,54 @@ static void draw_search_results(const wx_snapshot_t *v)
         snprintf(footer, sizeof(footer), text(TEXT_YSF_ROOMS_COUNT), (unsigned)search_total);
     }
     draw_text(WIDGET_SAFE, FOOTER_Y, footer, &font_roboto14, FONT_ALIGN_LEFT, THEME_COLOUR_TEXT_SECOND);
+}
+
+static void draw_favorites(void)
+{
+    int count = ysf_wiresx_favorites_count();
+    char position[24];
+
+    if (favorite_selected < 0) {
+        favorite_selected = 0;
+    } else if ((count > 0) && (favorite_selected >= count)) {
+        favorite_selected = count - 1;
+    }
+    position[0] = '\0';
+    if (count > 0) {
+        snprintf(position, sizeof(position), "%d/%d", (int)favorite_selected + 1, count);
+    }
+    bars_draw_title(text(TEXT_YSF_FAVORITES), (position[0] != '\0') ? position : NULL);
+    bars_draw_keys(text(TEXT_YSF_CONNECT), text(TEXT_UI_BACK));
+    if (count == 0) {
+        list_view_draw_text(text(TEXT_YSF_NO_FAVORITES), text(TEXT_YSF_FAV_EMPTY_HINT),
+                            THEME_COLOUR_TEXT_LABEL);
+        return;
+    }
+    for (int row = 0; row < WX_ROWS; row++) {
+        int index = list_row_index(row, favorite_selected, count);
+        const wx_favorite_t *f;
+        list_view_row_t data;
+        char name[WX_ROOM_NAME_LEN + 1];
+        char sub[24];
+
+        if (index < 0) {
+            break;
+        }
+        f = ysf_wiresx_favorite(index);
+        if (!f) {
+            break;
+        }
+        room_label(f->name, f->id, name, sizeof(name));
+        snprintf(sub, sizeof(sub), text(TEXT_YSF_FAV_ID), WX_ROOM_ID_LEN, (const char *)f->id);
+        memset(&data, 0, sizeof(data));
+        data.icon = ICONS_TALKGROUP;
+        data.name = name;
+        data.sub = sub;
+        data.selected = (index == favorite_selected);
+        list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
+    }
+    draw_text(WIDGET_SAFE, FOOTER_Y, text(TEXT_YSF_FAV_REMOVE), &font_roboto14, FONT_ALIGN_LEFT,
+              THEME_COLOUR_TEXT_SECOND);
 }
 
 /* "Connected to this room: disconnect?" before loading the list or searching. */
@@ -752,6 +981,10 @@ static void draw(void)
         draw_search_results(v);
         return;
     }
+    if (favorites_view) {
+        draw_favorites();
+        return;
+    }
 
     selected = *ui_state();
 
@@ -764,6 +997,10 @@ static void draw(void)
     bars_draw_keys(action_label(v), text(TEXT_UI_BACK));
 
     switch (v->state) {
+        case WX_CHECKING:
+            list_view_draw_text(text(TEXT_YSF_QUERYING), NULL, THEME_COLOUR_TEXT_LABEL);
+            break;
+
         case WX_LINKED:
             draw_linked(v);
             break;
@@ -776,7 +1013,7 @@ static void draw(void)
                          (unsigned)v->list_total);
                 draw_text(WIDGET_SAFE, FOOTER_Y, buffer, &font_roboto14, FONT_ALIGN_LEFT,
                           THEME_COLOUR_TEXT_SECOND);
-                draw_text(FB_WIDTH - WIDGET_SAFE, FOOTER_Y, text(TEXT_YSF_P1_SEARCH), &font_roboto14,
+                draw_text(FB_WIDTH - WIDGET_SAFE, FOOTER_Y, text(TEXT_YSF_P1_FAV), &font_roboto14,
                           FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_SECOND);
             } else {
                 list_view_draw_text(text(TEXT_YSF_LOADING),

@@ -30,6 +30,7 @@
 #define DM32_APRS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "codeplug.h"
 
@@ -90,6 +91,8 @@ bool aprs_is_addressed_to_me(const char *call);
 
 // True if this radio has a valid callsign configured (name in codeplug is a callsign).
 bool aprs_has_own_call(void);
+// The radio's own APRS callsign (base call and the configuration's SSID when there is one), false: none configured
+bool aprs_own_call(char *out, size_t size);
 
 // The cable command line (app/cli.c) reports why a manual beacon was or was not sent. Bits of flags: 0 enabled,
 // 1 the channel has an APRS configuration, 2 a usable position, 3 an LRRP is with the DMR engine, 4 it was queued,

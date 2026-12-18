@@ -37,5 +37,7 @@
 extern const ui_screen_t qr_screen;
 // The station's QR codes, from its callsign: stays until the back key
 void qr_screen_open(const char *callsign);
+// The radio's own position QR codes (GPS screen): Android / iPhone map and APRS data, stays until the back key
+void qr_screen_open_own(void);
 
 #endif

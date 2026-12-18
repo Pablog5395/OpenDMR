@@ -225,11 +225,14 @@ static void put_address(const char *name, size_t max, uint8_t ssid, bool last)
     put_char((uint8_t)(((ssid + '0') << 1) + (last ? 1 : 0)), true);
 }
 
-// The radio's own callsign (base call): codeplug_get_radio_name + valid check.
+// The radio's own callsign (base call): the APRS options' callsign or the radio name, with a valid check.
 static bool own_base_call(char *out, size_t max)
 {
     char name[16];
 
+    if (aprs_path_callsign(out, max)) {
+        return codeplug_name_is_callsign(out);
+    }
     codeplug_get_radio_name(name);
     size_t n = 0;
     while ((n < max - 1) && (name[n] != 0) && ((uint8_t)name[n] != 0xFF) && (name[n] != ' ')) {
@@ -240,28 +243,43 @@ static bool own_base_call(char *out, size_t max)
     return codeplug_name_is_callsign(out);
 }
 
-// bool aprs_has_own_call(void): the radio has a valid callsign
-bool aprs_has_own_call(void)
+// The APRS SSID: the APRS options' one if set, else the channel APRS configuration's
+static uint8_t own_ssid(void)
 {
-    char base[APRS_CALL_MAX];
+    int ssid = aprs_path_ssid();
 
-    if (!own_base_call(base, sizeof(base))) {
+    if (ssid >= 0) {
+        return (uint8_t)ssid;
+    }
+    return aprs.has_config ? aprs.config.sender_ssid : 0;
+}
+
+// The radio's own APRS callsign (base call and, when the channel has an APRS configuration, its SSID)
+bool aprs_own_call(char *out, size_t size)
+{
+    if (!out || (size == 0)) {
         return false;
     }
-    char own[APRS_CALL_MAX];
-    uint8_t ssid = aprs.config.sender_ssid;
-    if (!own_base_call(own, sizeof(own))) {
+    out[0] = 0;
+    if (!own_base_call(out, size)) {
         return false;
     }
+    uint8_t ssid = own_ssid();
     if (ssid) {
-        int n = strlen(own);
-        if (n < APRS_CALL_MAX - 1) {
-            own[n] = '-';
-            own[n + 1] = (char)('0' + ssid);
-            own[n + 2] = 0;
+        size_t n = strlen(out);
+        if ((n + 1) < size) {
+            snprintf(&out[n], size - n, "-%u", (unsigned)ssid);
         }
     }
     return true;
+}
+
+// bool aprs_has_own_call(void): the radio has a valid callsign
+bool aprs_has_own_call(void)
+{
+    char own[APRS_CALL_MAX];
+
+    return aprs_own_call(own, sizeof(own));
 }
 
 // bool aprs_is_addressed_to_me(const char *call): the call matches our own (exact or base call match)
@@ -301,7 +319,7 @@ static bool digital_call_active(void);
 // (or the config's freq), the radio task's APRS send. False: nothing to send, no callsign, radio busy.
 bool aprs_send_info(const char *info)
 {
-    char call[16];
+    char call[APRS_CALL_BASE_MAX + 1];
     uint32_t frequency = 0;
     codeplug_channel_t channel;
 
@@ -312,9 +330,7 @@ bool aprs_send_info(const char *info)
         return false;
     }
     memset(&ax25, 0, sizeof(ax25));
-    codeplug_get_radio_name(call);
-    call[6] = 0;
-    if (!codeplug_name_is_callsign(call)) {
+    if (!own_base_call(call, sizeof(call))) {
         return false;
     }
     put_flags(32); // ~213 ms of flags, as build_frame()
@@ -387,7 +403,7 @@ static void put_header(const char *call)
         put_char((uint8_t)(DESTINATION[i] << 1), true);
     }
     put_char((uint8_t)('0' << 1), true);
-    put_address(call, 6, c->sender_ssid, count == 0);
+    put_address(call, 6, own_ssid(), count == 0);
     for (int p = 0; p < count; p++) {
         put_address(digis[p].name, sizeof(digis[p].name), digis[p].ssid, (p == (count - 1)));
     }
@@ -621,7 +637,7 @@ static uint16_t build_frame(const location_t *previous, const location_t *curren
     const codeplug_aprs_config_t *c = &aprs.config;
     bool gps_valid = (aprs.s.state & STATE_LOCATION_FROM_GPS) && location_valid(previous) && location_valid(current);
     int ambiguity = (c->flags >> 4) & 0x07;
-    char call[16];
+    char call[APRS_CALL_BASE_MAX + 1];
     char lat_text[16];
     char lon_text[16];
     char course_speed[16];
@@ -630,9 +646,7 @@ static uint16_t build_frame(const location_t *previous, const location_t *curren
     double lon;
 
     memset(&ax25, 0, sizeof(ax25));
-    codeplug_get_radio_name(call);
-    call[6] = 0;
-    if (!codeplug_name_is_callsign(call)) {
+    if (!own_base_call(call, sizeof(call))) {
         return 0; // no source to send: no frame
     }
 
@@ -696,14 +710,14 @@ static uint16_t build_frame(const location_t *previous, const location_t *curren
 // The bits as radio_aprs_send() takes them
 uint16_t aprs_test_frame(int flags, const uint8_t **frame)
 {
-    char call[16];
+    char call[APRS_CALL_BASE_MAX + 1];
     char text[64];
     double lat;
     double lon;
 
     memset(&ax25, 0, sizeof(ax25));
-    codeplug_get_radio_name(call);
-    call[6] = 0;
+    call[0] = 0;
+    (void)own_base_call(call, sizeof(call));
     fixed_position(&lat, &lon);
     if (isnan(lat)) {
         lat = 0;
@@ -791,8 +805,9 @@ static bool position_valid(void)
     return !isnan(lat) && !isnan(lon);
 }
 
-// The frequency the beacon is sent on (OpenGD77's "Transmit frequency", the CPS's "Frec TX"), 10 Hz units; 0: not set.
-// Codeplugs not written by our CPS may leave 0xFFFFFFFF there: take it as 0, the channel's frequency.
+// The frequency the beacon is sent on (OpenGD77's "Transmit frequency", the CPS's "Frec TX"), 10 Hz units; 0: not set
+// (then the APRS listening frequency, RX freq, is used; else an FM channel's own frequency). Codeplugs not written by
+// our CPS may leave 0xFFFFFFFF there: take it as 0.
 uint32_t aprs_config_frequency(const codeplug_aprs_config_t *c)
 {
     uint32_t frequency = (uint32_t)c->beacon_freq[0] | ((uint32_t)c->beacon_freq[1] << 8) |
@@ -922,12 +937,15 @@ static bool send_beacon(bool forced)
         return false;
     }
     // PTT mode beacons go out on the channel after the transmission, so the configuration's frequency does not apply
-    // there (as OpenGD77). In the other modes the beacon goes out in FM on that frequency when the configuration has
-    // one, whatever the channel is: the radio task tunes to it for the frame and comes back, without touching the
-    // channel the user selected. On an FM channel without one it goes out on the channel's frequency; another mode
-    // needs the configuration's frequency.
+    // there (as OpenGD77). In the other modes the beacon goes out in FM on the configuration's frequency when it has
+    // one, else on the APRS listening frequency (RX freq, aprs_path_rx_freq()), whatever the channel is: the radio task
+    // tunes to it for the frame and comes back, without touching the channel the user selected. The channel only
+    // supplies its frequency on an FM channel when neither is assigned; another mode needs one of the assigned ones.
     if (aprs.s.mode != MODE_PTT) {
         frequency = aprs_config_frequency(&aprs.config);
+        if (frequency == 0) {
+            frequency = aprs_path_rx_freq(); // the APRS frequency assigned in APRS options
+        }
         afsk_possible = (frequency != 0) || (channel.mode == CODEPLUG_MODE_FM);
     } else {
         afsk_possible = (channel.mode == CODEPLUG_MODE_FM);
@@ -1055,19 +1073,16 @@ static bool position_now(location_t *here)
 
 bool aprs_is_own(const char *call)
 {
-    char name[16];
     char own[16];
-    int n = 0;
-    uint8_t ssid = aprs.has_config ? aprs.config.sender_ssid : 0;
+    size_t n;
+    uint8_t ssid = own_ssid();
 
-    codeplug_get_radio_name(name);
-    while ((n < 6) && (name[n] != 0) && ((uint8_t)name[n] != 0xFF) && (name[n] != ' ')) {
-        own[n] = name[n];
-        n++;
+    if (!own_base_call(own, sizeof(own))) {
+        return false;
     }
-    own[n] = 0;
+    n = strlen(own);
     if (ssid) {
-        snprintf(&own[n], sizeof(own) - (size_t)n, "-%u", (unsigned)ssid);
+        snprintf(&own[n], sizeof(own) - n, "-%u", (unsigned)ssid);
     }
     return strcmp(own, call) == 0;
 }

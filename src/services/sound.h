@@ -91,7 +91,8 @@ enum {
 extern uint8_t sound_dmr_air; // SOUND_DMR_AIR_x, loaded from the codeplug at boot
 
 // The air melody, used at both the start and the end of a transmission. The patterns are (Hz, ms) pairs chosen for
-// this feature: a rising three-note alert, a single high beep, three single tones and a double 1 kHz beep.
+// this feature: a rising three-note alert, a single high beep, three single tones, a double 1 kHz beep and the
+// classic "Mic-Mic!" roger beep.
 enum {
     SOUND_AIR_RISING,
     SOUND_AIR_HIGH,
@@ -99,6 +100,7 @@ enum {
     SOUND_AIR_1150,
     SOUND_AIR_1850,
     SOUND_AIR_DOUBLE,
+    SOUND_AIR_MICMIC,
     SOUND_AIR_PATTERNS
 };
 extern uint8_t dmr_air_pattern; // SOUND_AIR_x, loaded from the codeplug at boot

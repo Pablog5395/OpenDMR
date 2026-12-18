@@ -24,6 +24,8 @@
 #include "ysf_radio.h"
 #include "codeplug.h"
 #include "crc.h"
+#include "custom_data.h"
+#include "flash.h"
 #include "systime.h"
 #include <string.h>
 
@@ -31,10 +33,13 @@
    ~1030 bytes (4 blocks, ~3 s on the air after the gateway's pause), so a fixed
    window from the start would cut a long reply short. */
 #define WX_TIMEOUT_MS 6000U
+#define WX_FAVORITES_VERSION 1
 
+#define WX_CMD_DX      0x71U
 #define WX_CMD_ALL     0x66U
 #define WX_CMD_CONNECT 0x23U
 #define WX_CMD_DISC    0x2AU
+#define WX_RESP_DX     0x51U
 #define WX_RESP_ALL    0x46U
 #define WX_RESP_CONN   0x41U
 
@@ -47,6 +52,7 @@ static struct {
     uint32_t rx_ms;       /* the last frame of the reply (activity timeout) */
     bool rx_all;          /* a reply is expected */
     bool reset_rx;        /* the receive task must drop its reassembly state */
+    wx_state_t check_prev; /* state before a DX status check */
 } shared;
 
 /* Incremental parse state: the receive task only. Bytes are fed in stream
@@ -76,6 +82,170 @@ typedef struct {
 } wx_rx_t;
 
 static wx_rx_t rx;
+
+/* Favorites: a fixed-size custom data block written only when the list changes. The list stays in flash; only the
+   entry being shown (or the whole block while changing it) passes through RAM: the firmware has no room for a full
+   copy. */
+typedef struct {
+    uint8_t version;
+    uint8_t count;
+    wx_favorite_t list[WX_FAVORITES_MAX];
+} wx_favorites_store_t;
+
+static wx_favorite_t favorite_read; // the entry returned by ysf_wiresx_favorite()
+
+static uint32_t favorites_address(uint32_t *length)
+{
+    return custom_data_find(CUSTOM_DATA_TYPE_WX_FAVORITES, length);
+}
+
+static int favorites_count_raw(void)
+{
+    uint32_t length = 0;
+    uint32_t address = favorites_address(&length);
+    uint8_t head[2];
+
+    if ((address == 0) || (length != sizeof(wx_favorites_store_t)) ||
+        !flash_read(address, head, sizeof(head)) || (head[0] != WX_FAVORITES_VERSION) ||
+        (head[1] > WX_FAVORITES_MAX)) {
+        return 0;
+    }
+    return head[1];
+}
+
+static bool favorites_read_store(wx_favorites_store_t *store)
+{
+    uint32_t length = 0;
+    uint32_t address = favorites_address(&length);
+
+    if ((address == 0) || (length != sizeof(*store)) || !flash_read(address, (uint8_t *)store, sizeof(*store)) ||
+        (store->version != WX_FAVORITES_VERSION) || (store->count > WX_FAVORITES_MAX)) {
+        memset(store, 0, sizeof(*store));
+        store->version = WX_FAVORITES_VERSION;
+        return false;
+    }
+    return true;
+}
+
+static void favorites_save_store(const wx_favorites_store_t *store)
+{
+    (void)custom_data_write(CUSTOM_DATA_TYPE_WX_FAVORITES, (const uint8_t *)store, sizeof(*store));
+}
+
+int ysf_wiresx_favorites_count(void)
+{
+    return favorites_count_raw();
+}
+
+const wx_favorite_t *ysf_wiresx_favorite(int index)
+{
+    int count = favorites_count_raw();
+    uint32_t length = 0;
+    uint32_t address;
+
+    if ((index < 0) || (index >= count)) {
+        return NULL;
+    }
+    address = favorites_address(&length);
+    if ((address == 0) || (length != sizeof(wx_favorites_store_t)) ||
+        !flash_read(address + 2U + ((uint32_t)index * sizeof(wx_favorite_t)), (uint8_t *)&favorite_read,
+                    sizeof(favorite_read))) {
+        return NULL;
+    }
+    favorite_read.id[WX_ROOM_ID_LEN] = '\0';
+    favorite_read.name[WX_ROOM_NAME_LEN] = '\0';
+    return &favorite_read;
+}
+
+int ysf_wiresx_favorite_find(const uint8_t room_id[WX_ROOM_ID_LEN])
+{
+    int count;
+    uint32_t length = 0;
+    uint32_t address;
+    uint8_t id[WX_ROOM_ID_LEN];
+
+    if (!room_id) {
+        return -1;
+    }
+    count = favorites_count_raw();
+    address = favorites_address(&length);
+    if ((count <= 0) || (address == 0) || (length != sizeof(wx_favorites_store_t))) {
+        return -1;
+    }
+    for (int i = 0; i < count; i++) {
+        if (flash_read(address + 2U + ((uint32_t)i * sizeof(wx_favorite_t)), id, sizeof(id)) &&
+            (memcmp(id, room_id, WX_ROOM_ID_LEN) == 0)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int ysf_wiresx_favorite_toggle(const uint8_t room_id[WX_ROOM_ID_LEN], const char *name)
+{
+    wx_favorites_store_t store;
+    int found = -1;
+    size_t n;
+
+    if (!room_id) {
+        return -1;
+    }
+    (void)favorites_read_store(&store);
+    for (int i = 0; i < store.count; i++) {
+        if (memcmp(store.list[i].id, room_id, WX_ROOM_ID_LEN) == 0) {
+            found = i;
+            break;
+        }
+    }
+    if (found >= 0) {
+        for (int i = found; (i + 1) < store.count; i++) {
+            store.list[i] = store.list[i + 1];
+        }
+        store.count--;
+        favorites_save_store(&store);
+        return 0;
+    }
+    if (store.count >= WX_FAVORITES_MAX) {
+        return -1;
+    }
+    wx_favorite_t *f = &store.list[store.count++];
+
+    memset(f, 0, sizeof(*f));
+    memcpy(f->id, room_id, WX_ROOM_ID_LEN);
+    f->id[WX_ROOM_ID_LEN] = '\0';
+    n = 0;
+    if (name) {
+        while ((n < WX_ROOM_NAME_LEN) && name[n]) {
+            f->name[n] = name[n];
+            n++;
+        }
+    }
+    while ((n > 0) && (f->name[n - 1] == ' ')) {
+        f->name[--n] = '\0';
+    }
+    favorites_save_store(&store);
+    return 1;
+}
+
+bool ysf_wiresx_favorite_remove(int index)
+{
+    wx_favorites_store_t store;
+    int count = favorites_count_raw();
+
+    if ((index < 0) || (index >= count)) {
+        return false;
+    }
+    (void)favorites_read_store(&store);
+    if ((index >= store.count)) {
+        return false;
+    }
+    for (int i = index; (i + 1) < store.count; i++) {
+        store.list[i] = store.list[i + 1];
+    }
+    store.count--;
+    favorites_save_store(&store);
+    return true;
+}
 
 static void lock(void)
 {
@@ -159,6 +329,15 @@ static uint8_t wx_build_disconnect(uint8_t *out, void *arg)
     return 3;
 }
 
+/* DX command (YSFGateway processDX()): 5D 71 5F + model byte (the gateway
+   ignores the model; 0x29 is FTM-100D, as our GPS frames say). */
+static uint8_t wx_build_dx(uint8_t *out)
+{
+    out[0] = 0x5D; out[1] = WX_CMD_DX; out[2] = 0x5F;
+    out[3] = 0x29;
+    return 4;
+}
+
 /* ---- incremental parse of a reply, byte by byte as the frames arrive ---- */
 
 static void wx_rx_reset(void)
@@ -226,9 +405,9 @@ static void wx_rx_byte(uint8_t b)
         default:
             break;
     }
-    if ((rx.type == WX_RESP_CONN) && (pos >= 36) && (pos <= 40)) {
+    if (((rx.type == WX_RESP_CONN) || (rx.type == WX_RESP_DX)) && (pos >= 36) && (pos <= 40)) {
         rx.conn_room_id[pos - 36] = b;
-    } else if ((rx.type == WX_RESP_CONN) && (pos >= 41) && (pos <= 56)) {
+    } else if (((rx.type == WX_RESP_CONN) || (rx.type == WX_RESP_DX)) && (pos >= 41) && (pos <= 56)) {
         rx.conn_room_name[pos - 41] = (char)b;
         if (pos == 56) {
             rx.conn_room_name[WX_ROOM_NAME_LEN] = '\0';
@@ -283,12 +462,32 @@ static void wx_rx_complete(void)
 {
     bool matched = false;
     bool ok = false;
+    bool checking = false;
     wx_state_t want;
 
     lock();
     want = shared.view.state;
     if (rx.hdr_ok && !rx.damaged && rx.cand_seen && rx.cand_ok) {
-        if ((want == WX_LIST) && (rx.type == WX_RESP_ALL)) {
+        if ((want == WX_CHECKING) && (rx.type == WX_RESP_DX)) {
+            matched = true;
+            checking = true;
+            ok = ((rx.status >= '0') && (rx.status <= '3')) && (rx.pos >= 36) &&
+                 ((rx.status != '3') || (rx.pos >= 57));
+            if (ok) {
+                if (rx.status == '3') {
+                    shared.view.state = WX_LINKED;
+                    memcpy(shared.view.room_id, rx.conn_room_id, WX_ROOM_ID_LEN);
+                    memcpy(shared.view.room_name, rx.conn_room_name, WX_ROOM_NAME_LEN + 1);
+                } else {
+                    memset(shared.view.room_id, 0, WX_ROOM_ID_LEN);
+                    shared.view.room_name[0] = '\0';
+                    shared.view.state = ((shared.check_prev == WX_LIST) && (shared.view.list_count > 0))
+                                            ? WX_LIST : WX_IDLE;
+                }
+            } else {
+                shared.view.state = shared.check_prev;
+            }
+        } else if ((want == WX_LIST) && (rx.type == WX_RESP_ALL)) {
             matched = true;
             ok = (rx.pos >= 29) && rx.digits_ok && rx.cr_ok;
             if (ok) {
@@ -319,7 +518,7 @@ static void wx_rx_complete(void)
     }
     if (matched) {
         shared.rx_all = false;
-        if (!ok) {
+        if (!ok && !checking) {
             shared.view.state = WX_TIMEOUT; /* shorter than its type needs */
             shared.view.list_count = 0;
             shared.view.list_total = 0;
@@ -340,6 +539,18 @@ void ysf_wiresx_init(void)
     memset(&rx, 0, sizeof(rx));
 }
 
+static void wx_timeout_locked(void)
+{
+    if (shared.rx_all && ((systime_get_ms() - shared.rx_ms) >= WX_TIMEOUT_MS)) {
+        shared.rx_all = false;
+        if (shared.view.state == WX_CHECKING) {
+            shared.view.state = shared.check_prev;
+        } else {
+            shared.view.state = WX_TIMEOUT;
+        }
+    }
+}
+
 bool ysf_wiresx_active(void)
 {
     return ysf_wiresx_state() != WX_IDLE;
@@ -353,10 +564,7 @@ wx_state_t ysf_wiresx_state(void)
     /* Inactivity timeout: a reply that stops arriving for 6 s is dead even if
        the screen that asked for it was left (ysf_wiresx_tick() only runs while
        the Wires-X screen is open). */
-    if (shared.rx_all && ((systime_get_ms() - shared.rx_ms) >= WX_TIMEOUT_MS)) {
-        shared.view.state = WX_TIMEOUT;
-        shared.rx_all = false;
-    }
+    wx_timeout_locked();
     state = shared.view.state;
     unlock();
     return state;
@@ -368,6 +576,7 @@ void ysf_wiresx_snapshot(wx_snapshot_t *out)
         return;
     }
     lock();
+    wx_timeout_locked(); /* the screen's timer only snapshots: the timeout shows here too */
     out->state = shared.view.state;
     memcpy(out->room_id, shared.view.room_id, sizeof(out->room_id));
     memcpy(out->room_name, shared.view.room_name, sizeof(out->room_name));
@@ -423,6 +632,28 @@ static void request_start(wx_state_t state, int page, bool clear_list)
     shared.rx_all = true;
     shared.reset_rx = true;
     unlock();
+}
+
+bool ysf_wiresx_check(void)
+{
+    uint8_t buf[20];
+    uint8_t len;
+
+    if (busy()) {
+        return false;
+    }
+    len = wx_build_dx(buf);
+    if (!ysf_radio_send_wx_command(buf, len)) {
+        return false;
+    }
+    lock();
+    shared.check_prev = shared.view.state;
+    shared.view.state = WX_CHECKING;
+    shared.rx_ms = systime_get_ms();
+    shared.rx_all = true;
+    shared.reset_rx = true;
+    unlock();
+    return true;
 }
 
 bool ysf_wiresx_list_request(void)
@@ -486,10 +717,7 @@ void ysf_wiresx_note_room(const uint8_t room_id[WX_ROOM_ID_LEN])
     lock();
     /* Inactivity timeout: a stalled reply frees the service so a DTMF room
        change is not blocked forever by a reply that never came. */
-    if (shared.rx_all && ((systime_get_ms() - shared.rx_ms) >= WX_TIMEOUT_MS)) {
-        shared.view.state = WX_TIMEOUT;
-        shared.rx_all = false;
-    }
+    wx_timeout_locked();
     if (shared.rx_all || (shared.view.state == WX_CONNECTING) ||
         (shared.view.state == WX_DISCONNECTING)) {
         unlock();

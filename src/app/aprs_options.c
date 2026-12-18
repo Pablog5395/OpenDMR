@@ -43,6 +43,8 @@
 #include "aprs.h"
 #include "aprs_path.h"
 #include "aprs_message.h"
+#include "aprs_callsign.h"
+#include "codeplug.h"
 #include "extra_options.h"
 
 // Fields: part1[0]: mode 31..29, low speed 28..24, fast rate 23..16, turn slope 15..8, turn time 7..0
@@ -249,6 +251,94 @@ static void rx_auto_change(int direction, uint8_t modifiers)
 static const ui_custom_t rx_auto = {
     .format = rx_auto_format,
     .change = rx_auto_change,
+};
+
+/* APRS callsign (base call): our own flash block (aprs_path.c), edited in aprs_callsign.c. Empty: the radio name
+   from the CPS. */
+static void callsign_format(char *buffer, size_t size)
+{
+    char call[APRS_CALL_BASE_MAX + 1];
+    char name[16];
+    size_t n = 0;
+
+    if (!aprs_path_callsign(call, sizeof(call))) {
+        codeplug_get_radio_name(name);
+        while ((n < APRS_CALL_BASE_MAX) && (name[n] != 0) && ((uint8_t)name[n] != 0xFF) && (name[n] != ' ')) {
+            call[n] = name[n];
+            n++;
+        }
+        call[n] = 0;
+        if (n == 0) {
+            snprintf(buffer, size, "%s", text(TEXT_CPS_TITLE));
+            return;
+        }
+    }
+    snprintf(buffer, size, "%s", call);
+}
+
+static void callsign_select(void)
+{
+    ui_push(&aprs_callsign_screen, NULL);
+}
+
+static const ui_custom_t callsign = {
+    .format = callsign_format,
+    .select = callsign_select,
+};
+
+/* APRS SSID: the configuration's (CPS) or 0 .. 15 */
+static void ssid_format(char *buffer, size_t size)
+{
+    int ssid = aprs_path_ssid();
+
+    if (ssid < 0) {
+        snprintf(buffer, size, "%s", text(TEXT_CPS_TITLE));
+    } else {
+        snprintf(buffer, size, "%d", ssid);
+    }
+}
+
+static void ssid_change(int direction, uint8_t modifiers)
+{
+    int ssid = aprs_path_ssid();
+
+    (void)modifiers;
+    ssid = CLAMP(ssid + direction, -1, 15);
+    aprs_path_set_ssid(ssid);
+}
+
+static const ui_custom_t ssid = {
+    .format = ssid_format,
+    .change = ssid_change,
+};
+
+/* APRS path: CPS (the channel's preset or configuration), direct or a preset, from APRS options */
+static void path_format(char *buffer, size_t size)
+{
+    uint8_t preset = aprs_path_menu_preset();
+
+    if (preset == APRS_PATH_FOLLOW) {
+        snprintf(buffer, size, "%s", text(TEXT_CPS_TITLE));
+    } else if (preset == APRS_PATH_NONE) {
+        snprintf(buffer, size, "%s", text(TEXT_APRS_PATH_DIRECT));
+    } else {
+        snprintf(buffer, size, "%s", aprs_path_preset_text(preset));
+    }
+}
+
+static void path_change(int direction, uint8_t modifiers)
+{
+    uint8_t preset = aprs_path_menu_preset();
+    int index = (preset == APRS_PATH_FOLLOW) ? 0 : ((int)preset + 1);
+
+    (void)modifiers;
+    index = CLAMP(index + direction, 0, (int)APRS_PATH_PRESET_MAX + 1);
+    aprs_path_set_menu_preset((index == 0) ? APRS_PATH_FOLLOW : (uint8_t)(index - 1));
+}
+
+static const ui_custom_t aprs_path = {
+    .format = path_format,
+    .change = path_change,
 };
 
 /* Station message: the comment the beacon sends after the position (aprs_path.c block), edited on the radio
@@ -530,6 +620,9 @@ static const ui_item_t aprs_options_items[] = {
     {TEXT_APRS_RX_AUTO, ICONS_COUNT, UI_ITEM_CUSTOM, &rx_auto, NULL},
     {TEXT_MODE, ICONS_COUNT, UI_ITEM_CUSTOM, &mode, NULL},
     {TEXT_LOCATION, ICONS_COUNT, UI_ITEM_CUSTOM, &location, NULL},
+    {TEXT_APRS_CALL, ICONS_COUNT, UI_ITEM_CUSTOM, &callsign, NULL},
+    {TEXT_APRS_SSID, ICONS_COUNT, UI_ITEM_CUSTOM, &ssid, NULL},
+    {TEXT_APRS_PATH, ICONS_COUNT, UI_ITEM_CUSTOM, &aprs_path, NULL},
     {TEXT_APRS_MESSAGE, ICONS_COUNT, UI_ITEM_CUSTOM, &station_message, NULL},
     {TEXT_APRS_SEND_VIA, ICONS_COUNT, UI_ITEM_CUSTOM, &via, NULL},
     {TEXT_YSF_GPS, ICONS_COUNT, UI_ITEM_CUSTOM, &ysf_gps, NULL},

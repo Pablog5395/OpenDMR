@@ -68,6 +68,13 @@
 // The radio's own position in degrees, minutes and seconds on FM channels (on: shown; off: hidden)
 #define EXTRA_OPTION_FM_GPS_OFF          (1UL << 17)
 
+#define EXTRA_OPTION_SCAN_STOPS          (1UL << 18) // the VFO scan stops on a signal (the scan page's menu; off: it
+                                                    // sweeps on, the cursor picks one)
+
+// Bits 19 - 26: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
+#define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 19
+#define EXTRA_OPTIONS_SCAN_THRESHOLD_MASK  (0xFFUL << EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT)
+
 #define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
 
 // APRS "Send via" (aprs_via in the block). BOTH: AFSK and DMR (as before YSF came); ALL: AFSK, DMR and YSF, each
@@ -100,6 +107,8 @@ void extra_options_get_block(extra_options_block_t *copy);
 void extra_options_set_block(const extra_options_block_t *copy); // saved at once when it differs
 bool extra_option(uint32_t bit);
 void extra_option_set(uint32_t bit, bool on); // saved at once
+int extra_options_scan_threshold(void);            // dBm; 0: none
+void extra_options_set_scan_threshold(int dbm);     // saved at once when it differs
 uint8_t extra_options_theme(void);          // the theme chosen (display.c); 0xFF: none yet
 void extra_options_set_theme(uint8_t theme); // saved at once
 uint8_t extra_options_sms_format(void);                    // DMR text messages sent: dmr_sms.h DMR_SMS_xxx

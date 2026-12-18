@@ -8,9 +8,11 @@
 #define WX_ROOM_ID_LEN    5   // 5 digits of the room id
 #define WX_ROOM_NAME_LEN  16  // room name (16 chars)
 #define WX_LIST_PER_PAGE  20  // entries per page (ALL reply)
+#define WX_FAVORITES_MAX  20  // saved favorites (stored in the codeplug's custom data)
 
 typedef enum {
     WX_IDLE,             // nothing in progress
+    WX_CHECKING,         // asking the gateway for the current connection (DX)
     WX_LIST,             // showing the host list (ALL)
     WX_CONNECTING,       // waiting for the CONNECT reply
     WX_LINKED,           // connected to a room / node
@@ -24,6 +26,11 @@ typedef struct {
     char    name[WX_ROOM_NAME_LEN + 1];
     uint8_t activity[4];              // "000" + NUL
 } wx_host_t;
+
+typedef struct {
+    uint8_t id[WX_ROOM_ID_LEN + 1];   // "00014" + NUL
+    char    name[WX_ROOM_NAME_LEN + 1];
+} wx_favorite_t;
 
 typedef struct {
     wx_state_t state;
@@ -52,9 +59,23 @@ typedef struct {
 
 void ysf_wiresx_snapshot(wx_snapshot_t *out);
 
+/* The saved favorite rooms/nodes (CUSTOM_DATA_TYPE_WX_FAVORITES, at most
+   WX_FAVORITES_MAX): a list kept across power off. The UI shows them and can
+   add/remove the selected room, list, or connected room. */
+int ysf_wiresx_favorites_count(void);
+const wx_favorite_t *ysf_wiresx_favorite(int index);
+int ysf_wiresx_favorite_find(const uint8_t room_id[WX_ROOM_ID_LEN]); // -1: not saved
+int ysf_wiresx_favorite_toggle(const uint8_t room_id[WX_ROOM_ID_LEN], const char *name); // 1 added, 0 removed, -1 full
+bool ysf_wiresx_favorite_remove(int index);
+
 void ysf_wiresx_init(void);
 bool ysf_wiresx_active(void);
 wx_state_t ysf_wiresx_state(void);
+
+/* Ask the gateway for its current connection state (DX command). The reply
+   updates the linked room (or clears it) without losing a cached list; false:
+   a request is already in flight or the command could not be sent. */
+bool ysf_wiresx_check(void);
 
 /* Ask for the host list (ALL command, page 0). Refused while linked to a
    room: the gateway does not answer ALL then; disconnect first. */

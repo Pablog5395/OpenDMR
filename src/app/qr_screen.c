@@ -27,12 +27,12 @@
  */
 
 /*
- * OpenDMR, screen: a heard APRS station's QR codes (qr_screen.h). Pages, left to right: its position for Android's map
- * apps (the geo: URI, which OsmAnd or Organic Maps open with their offline maps), the same for Apple Maps (its
- * https: link, also on iPhone), and its raw data as JSON (call, lat, lon, alt in metres, cmt), for an app of one's
- * own. A station without a position: its raw data page only. The code is white on black in the area between the bars,
- * as large as the pages' 4 module quiet zone allows, and encoded once per page (services/qr.c). The pages: left / right
- * (or up / down, or the knob). Back: the right key.
+ * OpenDMR, screen: an APRS station's QR codes (qr_screen.h), heard or our own position from the GPS screen. Pages, left
+ * to right: its position for Android's map apps (the geo: URI, which OsmAnd or Organic Maps open with their offline
+ * maps), the same for Apple Maps (its https: link, also on iPhone), and its raw data as JSON (call, lat, lon, alt in
+ * metres, cmt), for an app of one's own. A station without a position: its raw data page only. The code is white on
+ * black in the area between the bars, as large as the pages' 4 module quiet zone allows, and encoded once per page
+ * (services/qr.c). The pages: left / right (or up / down, or the knob). Back: the right key.
  */
 
 #include <stdio.h>
@@ -40,6 +40,9 @@
 
 #include "framebuffer.h"
 #include "fonts.h"
+#include "aprs.h"
+#include "aprs_path.h"
+#include "gps.h"
 #include "last_heard.h"
 #include "list_screen.h"
 #include "paint.h"
@@ -63,6 +66,7 @@ typedef enum {
 
 typedef struct {
     char callsign[LAST_HEARD_TEXT_SIZE];
+    bool own; // the radio's own position (GPS screen), not a heard station
 } qr_open_t;
 
 static char station_call[LAST_HEARD_TEXT_SIZE]; // the station shown
@@ -90,6 +94,31 @@ static bool find_station(void)
         }
     }
     return false;
+}
+
+// Our own position and callsign, for the GPS screen's QR pages
+static void load_own_position(void)
+{
+    gps_data_t gps;
+    static char comment[APRS_STATION_MESSAGE_MAX + 1];
+
+    memset(&station, 0, sizeof(station));
+    station_call[0] = 0;
+    aprs_own_call(station_call, sizeof(station_call));
+    gps_read(&gps);
+    if (gps.fix && gps.has_position) {
+        station.has_location = true;
+        station.latitude_e5 = gps.latitude * 10; // 1/10000 -> 1/100000 degree
+        station.longitude_e5 = gps.longitude * 10;
+    }
+    if (gps.fix && gps.has_height) {
+        station.has_altitude = true;
+        station.altitude_m = gps.height_m;
+    }
+    if (aprs_path_station_message(comment, sizeof(comment))) {
+        copy_callsign(station.talker_alias, sizeof(station.talker_alias), comment);
+    }
+    has_station = true;
 }
 
 // A position in 1/100000 degree as the links write it: "-34.60370"
@@ -236,8 +265,12 @@ static void enter(void *arg)
     if (arg) {
         const qr_open_t *opening = arg;
 
-        copy_callsign(station_call, sizeof(station_call), opening->callsign);
-        has_station = find_station();
+        if (opening->own) {
+            load_own_position();
+        } else {
+            copy_callsign(station_call, sizeof(station_call), opening->callsign);
+            has_station = find_station();
+        }
         pages = (has_station && station.has_location) ? QR_PAGE_COUNT : 1;
         page = (pages > 1) ? QR_PAGE_ANDROID : QR_PAGE_DATA;
     }
@@ -315,7 +348,17 @@ void qr_screen_open(const char *callsign)
     static qr_open_t opening; // copied in enter(), during ui_push_titled()
 
     copy_callsign(opening.callsign, sizeof(opening.callsign), callsign);
+    opening.own = false;
     ui_push_titled(&qr_screen, &opening, ICONS_APRS);
+}
+
+void qr_screen_open_own(void)
+{
+    static qr_open_t opening; // copied in enter(), during ui_push_titled()
+
+    opening.callsign[0] = 0;
+    opening.own = true;
+    ui_push_titled(&qr_screen, &opening, ICONS_LOCATION);
 }
 
 const ui_screen_t qr_screen = {

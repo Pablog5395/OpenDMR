@@ -51,12 +51,17 @@ typedef struct {
     uint8_t spare[4];
     uint8_t msg_set;     // 1: message[] is the station's comment; else follow the configuration's
     char message[APRS_STATION_MESSAGE_MAX + 1]; // NUL terminated when msg_set is 1
+    char callsign[APRS_CALL_BASE_MAX + 1]; // APRS base callsign; 0 / 0xFF: follow the radio name
+    uint8_t ssid;        // 0 .. 15; 0xFF: follow the APRS configuration's sender_ssid
+    uint8_t menu_preset; // APRS_PATH_FOLLOW (CPS) or a preset from APRS options
 } block_t;
 
 _Static_assert(sizeof(block_t) <= (0x7000 - 0x6160), "the block after extra_options, free to the sector's end (0x7000)");
 
 static block_t block;
 static bool loaded;
+
+static uint8_t effective_preset(int ref);
 
 static bool preset_valid(uint8_t preset)
 {
@@ -69,15 +74,50 @@ static void save(void)
     (void)flash_write(ADDRESS, (const uint8_t *)&block, sizeof(block));
 }
 
+static bool callsign_ok(const char *call)
+{
+    for (int i = 0; i < APRS_CALL_BASE_MAX; i++) {
+        char c = call[i];
+
+        if (c == 0) {
+            return i > 0; // empty: follow the radio name
+        }
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
+            return false;
+        }
+    }
+    return call[APRS_CALL_BASE_MAX] == 0; // a full six character base call
+}
+
 void aprs_path_load(void)
 {
     if (!flash_read(ADDRESS, (uint8_t *)&block, sizeof(block)) || (block.magic != MAGIC)) {
         memset(&block, 0xFF, sizeof(block));
         block.magic = MAGIC;
-        block.reserved = 0;
+        block.reserved = 1; // block format version (0: before the APRS identity/path menu)
         block.sat_uhf = 1; // the ISS packet system is on UHF while serviced (ARISS status, Dec 2026)
         block.sat_via = APRS_PATH_ARISS;
         memset(block.spare, 0, sizeof(block.spare)); // no APRS listening frequency yet
+        block.callsign[0] = 0;
+        block.ssid = 0xFF;
+        block.menu_preset = APRS_PATH_FOLLOW;
+    } else if (block.reserved != 1) {
+        // Block written before the APRS identity/path menu: the bytes after the old block are not ours
+        block.reserved = 1;
+        block.callsign[0] = 0;
+        block.ssid = 0xFF;
+        block.menu_preset = APRS_PATH_FOLLOW;
+        save();
+    } else {
+        if (!callsign_ok(block.callsign)) {
+            block.callsign[0] = 0;
+        }
+        if (block.ssid > 15) {
+            block.ssid = 0xFF;
+        }
+        if (!preset_valid(block.menu_preset)) {
+            block.menu_preset = APRS_PATH_FOLLOW;
+        }
     }
     loaded = true;
 }
@@ -177,7 +217,7 @@ bool aprs_path_is_satellite_freq(uint32_t frequency)
 
 bool aprs_path_is_satellite_tx(int ref, uint32_t frequency)
 {
-    return aprs_path_is_satellite_preset(aprs_path_get(ref)) || aprs_path_is_satellite_freq(frequency);
+    return aprs_path_is_satellite_preset(effective_preset(ref)) || aprs_path_is_satellite_freq(frequency);
 }
 
 uint32_t aprs_path_sat_freq(void)
@@ -305,6 +345,101 @@ void aprs_path_set_station_message(const char *text)
     save();
 }
 
+bool aprs_path_callsign(char *out, size_t size)
+{
+    size_t n = 0;
+
+    ensure_loaded();
+    if ((out == NULL) || (size == 0)) {
+        return false;
+    }
+    out[0] = 0;
+    if (!callsign_ok(block.callsign)) {
+        return false;
+    }
+    while ((n + 1 < size) && (n < APRS_CALL_BASE_MAX) && (block.callsign[n] != 0) &&
+           ((uint8_t)block.callsign[n] != 0xFF)) {
+        out[n] = block.callsign[n];
+        n++;
+    }
+    out[n] = 0;
+    return true;
+}
+
+void aprs_path_set_callsign(const char *call)
+{
+    size_t n = 0;
+
+    ensure_loaded();
+    memset(block.callsign, 0xFF, sizeof(block.callsign));
+    if (call != NULL) {
+        while ((n < APRS_CALL_BASE_MAX) && (call[n] != 0)) {
+            char c = call[n];
+
+            if (c == ' ' || c == '-') {
+                break;
+            }
+            if (c >= 'a' && c <= 'z') {
+                c = (char)(c - 'a' + 'A');
+            }
+            if (!(((c >= 'A') && (c <= 'Z')) || ((c >= '0') && (c <= '9')))) {
+                break;
+            }
+            block.callsign[n++] = c;
+        }
+    }
+    block.callsign[n] = 0;
+    if (n == 0) {
+        block.callsign[0] = 0;
+    }
+    save();
+}
+
+int aprs_path_ssid(void)
+{
+    ensure_loaded();
+    return (block.ssid <= 15) ? (int)block.ssid : -1;
+}
+
+void aprs_path_set_ssid(int ssid)
+{
+    uint8_t value = ((ssid >= 0) && (ssid <= 15)) ? (uint8_t)ssid : 0xFF;
+
+    ensure_loaded();
+    if (block.ssid != value) {
+        block.ssid = value;
+        save();
+    }
+}
+
+uint8_t aprs_path_menu_preset(void)
+{
+    ensure_loaded();
+    return preset_valid(block.menu_preset) ? block.menu_preset : APRS_PATH_FOLLOW;
+}
+
+void aprs_path_set_menu_preset(uint8_t preset)
+{
+    if (!preset_valid(preset)) {
+        return;
+    }
+    ensure_loaded();
+    if (block.menu_preset != preset) {
+        block.menu_preset = preset;
+        save();
+    }
+}
+
+static uint8_t effective_preset(int ref)
+{
+    uint8_t menu = aprs_path_menu_preset();
+
+    if (menu != APRS_PATH_FOLLOW) {
+        return menu;
+    }
+    return aprs_path_get(ref);
+}
+
 // One path entry ("WIDE1-1", "ARISS") into digis (at most 2)
 static void put_digi_text(aprs_digi_t digis[2], int *count, const char *s, size_t len)
 {
@@ -394,7 +529,7 @@ int aprs_path_resolve(int ref, const codeplug_aprs_config_t *config, uint32_t fr
     if (trust_config) { // the satellite screen's configuration, swapped in for one frame: as it is
         return config_digis(config, digis);
     }
-    preset = aprs_path_get(ref);
+    preset = effective_preset(ref);
     if (aprs_path_is_satellite_preset(preset)) { // an explicit satellite alias, on any frequency (the ISS moves)
         return preset_digis(preset, digis);
     }

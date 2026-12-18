@@ -89,6 +89,17 @@ void aprs_path_set_rx_freq(uint32_t frequency); // 0: none; saved at once
 bool aprs_path_station_message(char *out, size_t size); // true: a message is set (copied); false: follow the config
 void aprs_path_set_station_message(const char *text);   // empty: follow the configuration again; saved at once
 
+// Radio-side APRS identity overrides (the same flash block, in APRS options): base callsign, SSID and a global path.
+// Empty callsign / SSID 0xFF / path FOLLOW keep following the radio name, the channel's APRS configuration and its
+// path preset / configuration paths (CPS).
+#define APRS_CALL_BASE_MAX 6
+bool aprs_path_callsign(char *out, size_t size); // true: a base callsign is set (copied); false: radio name
+void aprs_path_set_callsign(const char *call);   // empty: follow the radio name again; saved at once
+int aprs_path_ssid(void);                         // 0 .. 15; -1: follow the configuration's SSID
+void aprs_path_set_ssid(int ssid);                // -1: follow the configuration; saved at once
+uint8_t aprs_path_menu_preset(void);              // APRS_PATH_FOLLOW (CPS) or APRS_PATH_x from the APRS menu
+void aprs_path_set_menu_preset(uint8_t preset);   // APRS_PATH_FOLLOW or 0 .. APRS_PATH_PRESET_MAX; saved at once
+
 // The digipeaters a transmission goes through: trust_config (the satellite screen's swapped configuration) uses the
 // configuration as it is; otherwise a satellite preset wins anywhere, a satellite frequency forbids terrestrial paths
 // (one ARISS hop unless the configuration already is one alias), and on land an explicit preset overrides the

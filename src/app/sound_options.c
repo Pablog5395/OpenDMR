@@ -266,6 +266,7 @@ static void roger_pattern_format(char *buffer, size_t size)
     static const text_id_t patterns[SOUND_AIR_PATTERNS] = {
         TEXT_ROGER_RISING, TEXT_ROGER_HIGH, TEXT_ROGER_850,
         TEXT_ROGER_1150,   TEXT_ROGER_1850, TEXT_ROGER_DOUBLE,
+        TEXT_ROGER_MICMIC,
     };
 
     format_text((dmr_air_pattern < SOUND_AIR_PATTERNS) ? patterns[dmr_air_pattern] : TEXT_ROGER_HIGH, buffer, size);

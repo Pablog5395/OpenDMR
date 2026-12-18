@@ -507,8 +507,8 @@ void sound_event_play(uint8_t event)
    transmitter (dmr_soft.c) ask for one 9-byte frame at a time instead of calling vocoderEncodeFrame().
 
    The air path has its own short patterns, authored here as (Hz, ms) pairs: a rising three-note alert, a single high
-   beep, three single tones and a double 1 kHz beep. No audio is stored. They are only what goes out over DMR; the
-   speaker keeps the stock beeps. */
+   beep, three single tones, a double 1 kHz beep and the classic "Mic-Mic!" roger beep. No audio is stored. They are
+   only what goes out over DMR; the speaker keeps the stock beeps. */
 #define SOUND_DMR_AIR_AMP 104 // about -16 dBFS; 127 would be full scale
 #define SOUND_DMR_AIR_FADE 20 // softer first and last frame of a note: no click at the start or end
 
@@ -518,8 +518,10 @@ static const int16_t AIR_850[]    = {850, 180, -1, -1};
 static const int16_t AIR_1150[]   = {1150, 180, -1, -1};
 static const int16_t AIR_1850[]   = {1850, 180, -1, -1};
 static const int16_t AIR_DOUBLE[] = {1000, 110, 0, 30, 1000, 120, -1, -1};
+// "Mic-Mic!" (185 ms): 1350 Hz, 1550 Hz, 1450 Hz, pause, then 1350 Hz, 1550 Hz, 1450 Hz
+static const int16_t AIR_MICMIC[] = {1350, 20, 1550, 25, 1450, 20, 0, 50, 1350, 20, 1550, 30, 1450, 20, -1, -1};
 static const int16_t *const air_patterns[SOUND_AIR_PATTERNS] = {
-    AIR_RISING, AIR_HIGH, AIR_850, AIR_1150, AIR_1850, AIR_DOUBLE,
+    AIR_RISING, AIR_HIGH, AIR_850, AIR_1150, AIR_1850, AIR_DOUBLE, AIR_MICMIC,
 };
 
 static struct {

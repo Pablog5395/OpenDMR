@@ -110,7 +110,7 @@ Colours mean something: green = receive, red = transmit, the highlight colour = 
 (low battery, scan, timeout near). The colours themselves come from the theme (Display options → Theme); the
 screenshots here are in Deep sea.
 
-The low battery warning starts at 6.7 V (it clears at 6.9 V), before the battery runs out: a "LOW BATTERY !!!"
+The battery percentage follows a Li-ion battery's discharge curve (8.4 V 100 %, 7.6 V 40 %, 7.2 V 5 %, 6.8 V 0 %). The low battery warning starts at 7.2 V (it clears at 7.4 V), before the battery runs out: a "LOW BATTERY !!!"
 notice and a beep every 2 minutes.
 
 ---
@@ -645,9 +645,10 @@ with CPS".
 
 Sky plot (GPS blue, BeiDou orange, filled when used), signal bars of the satellites, latitude and longitude,
 satellites, altitude, UTC and local time, and the Maidenhead locator of the fix in the top left corner. **The menu key
-switches the GPS on / off.** **◀ / ▶** switch the latitude and longitude between decimal degrees (43.6532°N) and
-degrees, minutes, seconds (43°39'12"N); the screen opens in decimal degrees. With a fix the clock is set from the GPS;
-APRS and the satellite screen can use the GPS location.
+switches the GPS on / off.** **◀ / ▶** (or the knob) switch the latitude and longitude between decimal degrees
+(43.6532°N) and degrees, minutes, seconds (43°39'12"N); with a fix, another step opens the QR pages of our own
+position (Android map / iPhone map / APRS data, same as a heard station). The screen opens in decimal degrees. With a
+fix the clock is set from the GPS; APRS and the satellite screen can use the GPS location.
 
 ---
 
@@ -819,6 +820,12 @@ with a weak one the readings spread. The correction is kept when the CPS writes 
 - Mode: Off / Manual (SK1 + 3 sends one) / PTT (after each transmission) / Auto (on the interval, with decay) /
   Smart (SmartBeaconing);
 - Location: the fixed location of the channel's APRS configuration, or the GPS;
+- Callsign: the base callsign of the APRS frames, edited on the radio instead of the CPS radio name (OK opens the
+  entry; tap letters / digits, OK saves; clear it to follow the CPS radio name again);
+- SSID: 0 .. 15, or CPS to follow the channel APRS configuration's sender SSID;
+- APRS path: CPS (the channel's preset / configuration paths), Direct, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2,
+  ARISS or APRSAT. A path chosen here applies to every channel; CPS follows the channel details' path preset and then
+  the configuration's paths;
 - Interval, Decay, Compress; for Smart: Slow / Fast Rate, Low / Hi Speed, Turn Angle / Slope / Time.
 - SK1 + 1 switches APRS on / off at any time. Beacons are sent as AFSK (1200 baud) in FM.
 - A bubble in the middle of the screen, over any screen, shows the beacon: a manual one (SK1 + 3, the menu's Send
@@ -828,9 +835,10 @@ with a weak one the readings spread. The correction is kept when the CPS writes 
   still transmits).
 - The APRS configuration's "Beacon Tx frequency" (in the CPS) is the frequency the beacon is sent on, in every mode but
   PTT (the beacon goes out on the channel after each transmission). A channel opts in by naming a configuration: one
-  without it never beacons, and a receive-only channel never beacons either. With no beacon frequency, an FM channel
-  beacons on its own frequency; a DMR, P25, NXDN, AM or USB channel never beacons. PTT mode beacons only on FM
-  channels. The configuration is chosen in the CPS or on the radio (Channel details, APRS), on a channel of any mode.
+  without it never beacons, and a receive-only channel never beacons either. With no beacon frequency, the APRS
+  listening frequency (RX freq, in APRS options) is used when it is set; without it, an FM channel beacons on its own
+  frequency, while a DMR, P25, NXDN, AM or USB channel never beacons. PTT mode beacons only on FM channels. The
+  configuration is chosen in the CPS or on the radio (Channel details, APRS), on a channel of any mode.
   While the beacon goes out the radio tunes FM to that frequency for the frame and
   comes back: the channel you had selected is left as it was, and a call being received holds the beacon for the next
   round.
