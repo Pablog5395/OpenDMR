@@ -65,6 +65,8 @@
 // another channel, without touching the dual watch paths (off: only a channel / VFO already on that frequency, or a
 // channel with an APRS configuration, receives APRS)
 #define EXTRA_OPTION_APRS_RX_AUTO_OFF    (1UL << 16)
+// The radio's own position in degrees, minutes and seconds on FM channels (on: shown; off: hidden)
+#define EXTRA_OPTION_FM_GPS_OFF          (1UL << 17)
 
 #define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
 

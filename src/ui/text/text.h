@@ -649,6 +649,7 @@ typedef enum {
     TEXT_FREQ_COPY_START,
     TEXT_FREQ_COPY_BACK,
     TEXT_FREQ_COPY_NONE,
+    TEXT_FM_GPS,
     TEXT_COUNT
 } text_id_t;
 

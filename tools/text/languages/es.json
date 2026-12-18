@@ -645,6 +645,7 @@
         "TEXT_FREQ_COPY_START": "Iniciar",
         "TEXT_FREQ_COPY_BACK": "Atrás",
         "TEXT_FREQ_COPY_NONE": "Ninguno",
-        "TEXT_THEME_PEPERINA": "Peperina"
+        "TEXT_THEME_PEPERINA": "Peperina",
+        "TEXT_FM_GPS": "GPS en FM"
     }
 }
