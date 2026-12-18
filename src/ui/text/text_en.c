@@ -603,4 +603,5 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_SSTV_CLEAR] = "Delete image",
     [TEXT_SSTV_DELETED] = "Image deleted",
     [TEXT_KEY_YSF_MENU] = "Wires-X",
+    [TEXT_FM_GPS] = "FM GPS",
 };

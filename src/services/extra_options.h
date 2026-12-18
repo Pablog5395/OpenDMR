@@ -60,9 +60,12 @@
 #define EXTRA_OPTION_FONT_SIZE_NORMAL    0u
 #define EXTRA_OPTION_FONT_SIZE_LARGE     1u
 #define EXTRA_OPTIONS_FONT_SIZES         2
-// Bits 16 - 23: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
-#define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 16
-#define EXTRA_OPTIONS_SCAN_THRESHOLD_MASK  (0xFFUL << EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT)
+// The APRS listening frequency (aprs_path.c RX freq) listened to automatically in the background when the radio is on
+// another channel, without touching the dual watch paths (off: only a channel / VFO already on that frequency, or a
+// channel with an APRS configuration, receives APRS)
+#define EXTRA_OPTION_APRS_RX_AUTO_OFF    (1UL << 16)
+// The radio's own position in degrees, minutes and seconds on FM channels (on: shown; off: hidden)
+#define EXTRA_OPTION_FM_GPS_OFF          (1UL << 17)
 // Bits 24 - 26: the map of the position QR codes (qr_screen.c), QR_MAP_x; another value: QR_MAP_GEO
 #define EXTRA_OPTIONS_QR_MAP_SHIFT 24
 #define EXTRA_OPTIONS_QR_MAP_MASK  (0x7UL << EXTRA_OPTIONS_QR_MAP_SHIFT)
@@ -72,6 +75,9 @@
 #define QR_MAP_AMAP   3u // Amap (China; it converts the WGS-84 position itself)
 #define QR_MAP_OSM    4u // OpenStreetMap
 #define QR_MAPS       5u
+// Bits 16 - 23: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
+#define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 16
+#define EXTRA_OPTIONS_SCAN_THRESHOLD_MASK  (0xFFUL << EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT)
 #define EXTRA_OPTION_SCAN_STOPS          (1UL << 29) // the VFO scan stops on a signal (the scan page's menu; off: it
                                                     // sweeps on, the cursor picks one)
 #define EXTRA_OPTION_APRS_SOUND_OFF      (1UL << 30) // the speaker silent on the channels that receive APRS, the packets
