@@ -906,6 +906,10 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_P25_HOLD:
             (void)lockouts_hold_followed_group();
             return true;
+        case KEYMAP_DUAL_WATCH: // on: its screen over this one, this VFO its selected path (off: dual_watch.c)
+            dual_watch_set(true);
+            (void)dual_watch_show();
+            return false;
         case KEYMAP_MONITOR:
         case KEYMAP_MONITOR_HOLD: {
             bool on = (action == KEYMAP_MONITOR) ? !radio_monitoring() : keymap_held();
@@ -936,6 +940,8 @@ static bool handle_key(const ui_event_t *ev)
         return true;
     }
     if (action != KEYMAP_NONE) {
+        green_down = green_down && (ev->key != UI_KEY_GREEN); // the shortcut's key: not the grid (details) on its
+        red_down = red_down && (ev->key != UI_KEY_RED);       // release, nor leaving (SK2 + the right key)
         return do_action(action);
     }
     if (quick_keys_home(ev)) {

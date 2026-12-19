@@ -61,6 +61,7 @@ La barra inferior indica qué hacen las teclas en cada pantalla. En las listas: 
 | `SK2` solo | Volver a llamar al último grupo | — |
 | `SK1` solo | Radio FM de difusión | Igual |
 | `SK1 + #` | Bloquear teclado; de nuevo mientras está bloqueado: desbloquear | Igual |
+| `SK2 + atrás` | Dual watch on; de nuevo: off (ver [8](#8-doble-escucha-dual-watch)) | Igual |
 | `SK1 + ▲ / ▼` | Scan ascendente / descendente | Igual |
 | `SK1 + 1` | APRS on/off | Igual |
 | `SK1 + 3` | Enviar baliza APRS ahora | Igual |
@@ -262,7 +263,7 @@ En el VFO, el scan usa un **barrido rápido del receptor** (una copia FM solo re
 
 Se vigilan dos caminos a la vez, cada uno puede ser **cualquier canal o VFO A/B** (incluso el mismo).
 
-- **Encender**: mosaico `Dual` de la edición del canal o VFO (perilla a `Sí`, luego retorno). El canal/VFO en uso queda como camino seleccionado arriba; el otro es el último usado (la primera vez VFO A, o VFO B si A está en uso).
+- **Encender**: **SK2 + atrás** en la pantalla de canal o VFO, o el mosaico `Dual` de la edición del canal o VFO (perilla a `Sí`, luego retorno). El canal/VFO en uso queda como camino seleccionado arriba; el otro es el último usado (la primera vez VFO A, o VFO B si A está en uso).
 - **Seleccionar**: ▲/▼ eligen el camino superior/inferior, enmarcado en color de acento con la etiqueta roja `TX` a la derecha del encabezado.
 - **Cambiar el camino seleccionado**: igual que en canal/VFO (perilla, dígitos, ▶◀, `SK1+*`, etc.). La tecla de retorno alterna canal/VFO (mantenida: VFO A ↔ B). Un camino APRS decodifica los paquetes mientras el dual watch permanece en él.
 - **APRS en segundo plano (r4)**: con **Opc. APRS → RX freq** y **RX auto** en On, la radio escucha APRS en ventanas de ~1 s (150 ms de vuelta al camino) sin modificar los caminos del dual watch. Se pausa mientras un camino recibe; un camino ya sintonizado en RX freq permanece 1 s para completar la trama.

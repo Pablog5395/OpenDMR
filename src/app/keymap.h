@@ -70,6 +70,7 @@ typedef enum {
     KEYMAP_FREQ_COPY,          // SK1 + 4: scan a band for a signal and copy its frequency and tone
     KEYMAP_P25_HOLD,           // none by default: P25 trunking, the talk group followed held / released (#402)
     KEYMAP_WIRESX,             // none by default: the Wires-X host list (YSF only)
+    KEYMAP_DUAL_WATCH,         // SK2 + the right key: the dual watch on (home screens), off (the dual watch, #603)
     KEYMAP_ACTIONS
 } keymap_action_t;
 
