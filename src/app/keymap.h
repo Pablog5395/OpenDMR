@@ -67,11 +67,11 @@ typedef enum {
     KEYMAP_UNLOCK,             // SK1 + # while locked: unlocked (only there: the same keys as the lock can be set)
     KEYMAP_MONITOR,            // none by default: the squelch held open on an analog channel, on / off (#313)
     KEYMAP_MONITOR_HOLD,       // none by default: the same while held (keymap_held()); not a side key alone
-    KEYMAP_FREQ_COPY,          // SK1 + 4: scan a band for a signal and copy its frequency and tone
     KEYMAP_P25_HOLD,           // none by default: P25 trunking, the talk group followed held / released (#402)
-    KEYMAP_WIRESX,             // none by default: the Wires-X host list (YSF only)
     KEYMAP_DUAL_WATCH,         // SK2 + the right key: the dual watch on (home screens), off (the dual watch, #603)
     KEYMAP_TG_LIST,            // none by default: a TG list picked, the channel's for now, the VFO's kept (#460)
+    KEYMAP_FREQ_COPY,          // SK1 + 4: scan a band for a signal and copy its frequency and tone
+    KEYMAP_WIRESX,             // none by default: the Wires-X host list (YSF only)
     KEYMAP_ACTIONS
 } keymap_action_t;
 

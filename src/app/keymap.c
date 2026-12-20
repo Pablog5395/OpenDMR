@@ -42,7 +42,8 @@
 #define KEYMAP_VERSION   12 // 2: KEYMAP_FM_RADIO, 3: KEYMAP_SCAN, 4: KEYMAP_SCAN_DOWN, 5: the APRS keys, 7: SK1 + 3,
                             // 8: KEYMAP_LOCK, 9: KEYMAP_LOCK on SK1 held (SK2 held is a modifier: "Delete", "Close"),
                             // 10: KEYMAP_LOCK on SK1 + #, KEYMAP_UNLOCK, no side key held alone,
-                            // 11: KEYMAP_FREQ_COPY (SK1 + 4), 12: KEYMAP_DUAL_WATCH (SK2 + the right key)
+                            // 11: KEYMAP_DUAL_WATCH (SK2 + the right key), 12: KEYMAP_FREQ_COPY (SK1 + 4) and
+                            // KEYMAP_WIRESX in the fork's slots after the upstream ones
 #define KEYMAP_SLOTS     32 // room for more actions: a block keeps its size
 #define SIDE_KEYS        (UI_MODIFIER_SK1 | UI_MODIFIER_SK2)
 #define NO_KEY           {UI_KEY_COUNT, 0, 0, 0}
@@ -86,12 +87,12 @@ static const action_t actions[KEYMAP_ACTIONS] = {
     // no keys: older stored keymaps have none in its slot already (keymap_defaults()), so no new version
     [KEYMAP_MONITOR] = {TEXT_KEY_MONITOR, BOTH, false, NO_KEY},
     [KEYMAP_MONITOR_HOLD] = {TEXT_KEY_MONITOR_HOLD, BOTH, false, NO_KEY},
-    [KEYMAP_WIRESX] = {TEXT_KEY_YSF_MENU, BOTH, false, NO_KEY},
-    [KEYMAP_FREQ_COPY] = {TEXT_FREQ_COPY, BOTH, false, {UI_KEY_4, SK1, 0, 0}},
     [KEYMAP_P25_HOLD] = {TEXT_KEY_P25_HOLD, BOTH, false, NO_KEY}, // no keys either: no new version (as the monitor)
     // the keys that already turned the dual watch off (dual_watch.c), now also on
     [KEYMAP_DUAL_WATCH] = {TEXT_DUAL_WATCH, BOTH, false, {UI_KEY_RED, SK2, 0, 0}},
     [KEYMAP_TG_LIST] = {TEXT_KEY_TG_LIST, BOTH, false, NO_KEY}, // no keys: no new version (as the monitor)
+    [KEYMAP_FREQ_COPY] = {TEXT_FREQ_COPY, BOTH, false, {UI_KEY_4, SK1, 0, 0}},
+    [KEYMAP_WIRESX] = {TEXT_KEY_YSF_MENU, BOTH, false, NO_KEY},
 };
 
 static struct {
@@ -108,6 +109,36 @@ static bool held_released;                    // and it was released: kept until
 static bool is_side(uint8_t key)
 {
     return (key == UI_KEY_SK1) || (key == UI_KEY_SK2);
+}
+
+static bool same_binding(keymap_binding_t a, keymap_binding_t b)
+{
+    return (a.key == b.key) && (a.modifiers == b.modifiers) &&
+           ((a.long_press != 0) == (b.long_press != 0));
+}
+
+// A keymap saved by the fork's r5 (version 11) used its own slot order: KEYMAP_FREQ_COPY at 26, KEYMAP_P25_HOLD at
+// 27 and KEYMAP_WIRESX at 28. Upstream's version 11 keeps KEYMAP_P25_HOLD at 26 and adds KEYMAP_DUAL_WATCH at 27
+// and KEYMAP_TG_LIST at 28. Their defaults tell the two apart; when both could fit, keep the fork's order.
+static bool saved_v11_is_fork(void)
+{
+    const keymap_binding_t *b = stored.bindings;
+    const keymap_binding_t freq = actions[KEYMAP_FREQ_COPY].binding;
+    const keymap_binding_t dual = actions[KEYMAP_DUAL_WATCH].binding;
+
+    if (same_binding(b[26], freq)) {
+        return true;
+    }
+    if (same_binding(b[27], dual)) {
+        return false;
+    }
+    if ((b[26].key < UI_KEY_COUNT) && (b[27].key >= UI_KEY_COUNT)) {
+        return true; // a custom FREQ_COPY, no P25 hold
+    }
+    if ((b[26].key >= UI_KEY_COUNT) && (b[27].key < UI_KEY_COUNT)) {
+        return false; // no P25 hold, a custom DUAL_WATCH
+    }
+    return true;
 }
 
 void keymap_defaults(void)
@@ -173,11 +204,27 @@ void keymap_load(void)
         (void)keymap_set(KEYMAP_UNLOCK, actions[KEYMAP_UNLOCK].binding); // was SK1 + *, fixed
     }
     if (stored.version < 11) {
-        // The frequency copier came after the last saved keymap: give it SK1 + 4 unless another action took them
-        (void)keymap_set(KEYMAP_FREQ_COPY, actions[KEYMAP_FREQ_COPY].binding);
+        (void)keymap_set(KEYMAP_DUAL_WATCH, actions[KEYMAP_DUAL_WATCH].binding);
     }
     if (stored.version < 12) {
-        (void)keymap_set(KEYMAP_DUAL_WATCH, actions[KEYMAP_DUAL_WATCH].binding);
+        if ((stored.version == 11) && saved_v11_is_fork()) {
+            // The fork's r5 order to version 12's (upstream's slots first, then the fork's additions)
+            keymap_binding_t freq = stored.bindings[26];
+            keymap_binding_t p25 = stored.bindings[27];
+            keymap_binding_t wiresx = stored.bindings[28];
+
+            stored.bindings[26] = p25;
+            stored.bindings[27] = (keymap_binding_t)NO_KEY;
+            stored.bindings[28] = (keymap_binding_t)NO_KEY;
+            stored.bindings[29] = (keymap_binding_t)NO_KEY;
+            stored.bindings[30] = (keymap_binding_t)NO_KEY;
+            (void)keymap_set(KEYMAP_DUAL_WATCH, actions[KEYMAP_DUAL_WATCH].binding);
+            (void)keymap_set(KEYMAP_FREQ_COPY, freq);
+            (void)keymap_set(KEYMAP_WIRESX, wiresx);
+        } else {
+            // The frequency copier came after v11: give it SK1 + 4 unless another action took them
+            (void)keymap_set(KEYMAP_FREQ_COPY, actions[KEYMAP_FREQ_COPY].binding);
+        }
     }
     stored.version = KEYMAP_VERSION;
 }

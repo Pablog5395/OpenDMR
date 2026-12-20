@@ -367,6 +367,64 @@ static void power_cuts(const start_t *s)
     printf("%-36s %d cut points\n", s->name, cuts);
 }
 
+static void saved_keymap(uint32_t version, void (*fill)(keymap_binding_t *bindings))
+{
+    struct {
+        uint32_t version;
+        keymap_binding_t bindings[32];
+    } saved = {.version = version};
+
+    for (int i = 0; i < 32; i++) {
+        saved.bindings[i] = (keymap_binding_t){.key = UI_KEY_COUNT};
+    }
+    fill(saved.bindings);
+    flashsim_reset();
+    assert(flash_init());
+    header();
+    assert(custom_data_write(CUSTOM_DATA_TYPE_KEYMAP, (const uint8_t *)&saved, sizeof(saved)));
+    restart();
+}
+
+static void same(keymap_binding_t binding, uint8_t key, uint8_t modifiers, bool long_press, const char *what)
+{
+    CHECK((binding.key == key) && (binding.modifiers == modifiers) && ((binding.long_press != 0) == long_press),
+          "%s: got key %u modifiers %u long %u", what, binding.key, binding.modifiers, binding.long_press);
+}
+
+static void v11_fork_default(keymap_binding_t *b)
+{
+    b[26] = (keymap_binding_t){.key = UI_KEY_4, .modifiers = UI_MODIFIER_SK1}; // FREQ_COPY
+}
+
+static void v11_fork_custom(keymap_binding_t *b)
+{
+    b[26] = (keymap_binding_t){.key = UI_KEY_5, .modifiers = UI_MODIFIER_SK2}; // FREQ_COPY
+    b[27] = (keymap_binding_t){.key = UI_KEY_6, .modifiers = UI_MODIFIER_SK1}; // P25_HOLD
+    b[28] = (keymap_binding_t){.key = UI_KEY_7, .modifiers = UI_MODIFIER_SK2}; // WIRESX
+}
+
+static void v11_upstream_default(keymap_binding_t *b)
+{
+    b[27] = (keymap_binding_t){.key = UI_KEY_RED, .modifiers = UI_MODIFIER_SK2}; // DUAL_WATCH
+}
+
+static void v11_upstream_custom(keymap_binding_t *b)
+{
+    b[27] = (keymap_binding_t){.key = UI_KEY_3, .modifiers = UI_MODIFIER_SK1}; // DUAL_WATCH
+    b[28] = (keymap_binding_t){.key = UI_KEY_7};                               // TG_LIST
+}
+
+static void v11_upstream_custom_p25(keymap_binding_t *b)
+{
+    b[26] = (keymap_binding_t){.key = UI_KEY_8, .modifiers = UI_MODIFIER_SK1}; // P25_HOLD
+    b[27] = (keymap_binding_t){.key = UI_KEY_RED, .modifiers = UI_MODIFIER_SK2}; // default DUAL_WATCH
+}
+
+static void v10_custom(keymap_binding_t *b)
+{
+    b[26] = (keymap_binding_t){.key = UI_KEY_8, .modifiers = UI_MODIFIER_SK2}; // P25_HOLD
+}
+
 int main(void)
 {
     const start_t no_room[] = {
@@ -430,6 +488,47 @@ int main(void)
     power_cuts(&(start_t){"power cut, blocks then zeros", blocks_then_zeros, false});
     power_cuts(&(start_t){"power cut, block across a sector", zeros_before_a_sector, false});
     power_cuts(&(start_t){"power cut, header across a sector", header_across_a_sector, false});
+
+    // Keymaps saved by version 11: the fork's r5 order is remapped; upstream's keeps its slots and gets FREQ_COPY
+    saved_keymap(11, v11_fork_default);
+    same(keymap_binding(KEYMAP_FREQ_COPY), UI_KEY_4, UI_MODIFIER_SK1, false, "r5 v11 default FREQ_COPY");
+    same(keymap_binding(KEYMAP_P25_HOLD), UI_KEY_COUNT, 0, false, "r5 v11 default P25_HOLD");
+    same(keymap_binding(KEYMAP_WIRESX), UI_KEY_COUNT, 0, false, "r5 v11 default WIRESX");
+    same(keymap_binding(KEYMAP_DUAL_WATCH), UI_KEY_RED, UI_MODIFIER_SK2, false, "r5 v11 default DUAL_WATCH");
+    same(keymap_binding(KEYMAP_TG_LIST), UI_KEY_COUNT, 0, false, "r5 v11 default TG_LIST");
+
+    saved_keymap(11, v11_fork_custom);
+    same(keymap_binding(KEYMAP_FREQ_COPY), UI_KEY_5, UI_MODIFIER_SK2, false, "r5 v11 custom FREQ_COPY");
+    same(keymap_binding(KEYMAP_P25_HOLD), UI_KEY_6, UI_MODIFIER_SK1, false, "r5 v11 custom P25_HOLD");
+    same(keymap_binding(KEYMAP_WIRESX), UI_KEY_7, UI_MODIFIER_SK2, false, "r5 v11 custom WIRESX");
+    same(keymap_binding(KEYMAP_DUAL_WATCH), UI_KEY_RED, UI_MODIFIER_SK2, false, "r5 v11 custom DUAL_WATCH");
+    same(keymap_binding(KEYMAP_TG_LIST), UI_KEY_COUNT, 0, false, "r5 v11 custom TG_LIST");
+
+    saved_keymap(11, v11_upstream_default);
+    same(keymap_binding(KEYMAP_FREQ_COPY), UI_KEY_4, UI_MODIFIER_SK1, false, "upstream v11 default FREQ_COPY");
+    same(keymap_binding(KEYMAP_P25_HOLD), UI_KEY_COUNT, 0, false, "upstream v11 default P25_HOLD");
+    same(keymap_binding(KEYMAP_DUAL_WATCH), UI_KEY_RED, UI_MODIFIER_SK2, false, "upstream v11 default DUAL_WATCH");
+    same(keymap_binding(KEYMAP_TG_LIST), UI_KEY_COUNT, 0, false, "upstream v11 default TG_LIST");
+    same(keymap_binding(KEYMAP_WIRESX), UI_KEY_COUNT, 0, false, "upstream v11 default WIRESX");
+
+    saved_keymap(11, v11_upstream_custom);
+    same(keymap_binding(KEYMAP_FREQ_COPY), UI_KEY_4, UI_MODIFIER_SK1, false, "upstream v11 custom FREQ_COPY");
+    same(keymap_binding(KEYMAP_P25_HOLD), UI_KEY_COUNT, 0, false, "upstream v11 custom P25_HOLD");
+    same(keymap_binding(KEYMAP_DUAL_WATCH), UI_KEY_3, UI_MODIFIER_SK1, false, "upstream v11 custom DUAL_WATCH");
+    same(keymap_binding(KEYMAP_TG_LIST), UI_KEY_7, 0, false, "upstream v11 custom TG_LIST");
+    same(keymap_binding(KEYMAP_WIRESX), UI_KEY_COUNT, 0, false, "upstream v11 custom WIRESX");
+
+    saved_keymap(11, v11_upstream_custom_p25);
+    same(keymap_binding(KEYMAP_FREQ_COPY), UI_KEY_4, UI_MODIFIER_SK1, false, "upstream v11 P25 FREQ_COPY");
+    same(keymap_binding(KEYMAP_P25_HOLD), UI_KEY_8, UI_MODIFIER_SK1, false, "upstream v11 P25_HOLD");
+    same(keymap_binding(KEYMAP_DUAL_WATCH), UI_KEY_RED, UI_MODIFIER_SK2, false, "upstream v11 P25 DUAL_WATCH");
+    same(keymap_binding(KEYMAP_TG_LIST), UI_KEY_COUNT, 0, false, "upstream v11 P25 TG_LIST");
+
+    saved_keymap(10, v10_custom);
+    same(keymap_binding(KEYMAP_FREQ_COPY), UI_KEY_4, UI_MODIFIER_SK1, false, "v10 FREQ_COPY");
+    same(keymap_binding(KEYMAP_P25_HOLD), UI_KEY_8, UI_MODIFIER_SK2, false, "v10 P25_HOLD");
+    same(keymap_binding(KEYMAP_DUAL_WATCH), UI_KEY_RED, UI_MODIFIER_SK2, false, "v10 DUAL_WATCH");
+    same(keymap_binding(KEYMAP_TG_LIST), UI_KEY_COUNT, 0, false, "v10 TG_LIST");
 
     printf("\n%d of %d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
