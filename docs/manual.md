@@ -401,7 +401,7 @@ CAN 在这一行的右边（如 `CAN 0`）。
 
 ## 10. 主菜单
 
-主界面**短按菜单键**。
+主界面**按住菜单键**。
 
 <img src="manual/zh/main-menu.png" alt="主菜单"> <img src="manual/zh/main-menu-2.png" alt="主菜单 2">
 

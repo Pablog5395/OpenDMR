@@ -69,6 +69,8 @@ La barra inferior indica qué hacen las teclas en cada pantalla. En las listas: 
 
 Todos estos atajos se pueden cambiar en **Opciones → Opc. teclas** (ver sección 16).
 
+**Lista TG** (sin teclas por defecto: se asigna en Opc. teclas). En un canal o VFO DMR, P25 o NXDN muestra las listas TG del codeplug, `Ninguna` primero, desde la que está en uso; la tecla izquierda elige una. En un canal es para ahora, como los demás cambios con teclas; en un VFO se conserva. Un grupo o timeslot elegido antes da paso al contacto propio del canal o VFO. En otros modos muestra el aviso «Solo DMR, P25, NXDN».
+
 ---
 
 ## 2. La pantalla y los menús
@@ -177,13 +179,13 @@ La barra inferior muestra `DMR`, potencia y ancho de banda, y a la derecha `TS1/
 
 <img src="manual/es/vfo-p25.png" alt="VFO P25">
 
-P25 Phase 1 convencional (simplex, llamadas de grupo, claras). Debajo de la frecuencia aparece el grupo y a la derecha el NAC (p. ej. `NAC 293`). El **NAC** (12 bits en hexadecimal, 293 por defecto) filtra como el color code; `F7E` recibe todos y muestra el NAC escuchado. Se edita en los detalles del canal o se escribe con dígitos (`2`/`3` repetidas dan A–F). **Trunking P25** (solo recepción): activar `Trunking` en los detalles; la radio lee el canal de control y sigue las concesiones de voz. **P25 VC hang** en Opc. radio ajusta cuánto permanece en el canal de voz tras una llamada. `*` durante una llamada seguida bloquea ese grupo (corto: hasta apagar; largo: permanente). El bloqueo de grupo se lista en Bloqueos scan.
+P25 Phase 1 convencional (simplex, llamadas de grupo, claras). Debajo de la frecuencia aparece el grupo y a la derecha el NAC (p. ej. `NAC 293`). El **NAC** (12 bits en hexadecimal, 293 por defecto) filtra como el color code; `F7E` recibe todos y muestra el NAC escuchado. Se edita en los detalles del canal o se escribe con dígitos (`2`/`3` repetidas dan A–F). **Trunking P25** (solo recepción): activar `Trunking` en los detalles; la radio lee el canal de control y sigue las concesiones de voz. **P25 VC hang** en Opc. radio ajusta cuánto permanece en el canal de voz tras una llamada. Con una lista TG pero sin contacto (y sin grupo elegido), la línea TG muestra el nombre de la lista y TG None, también en dual watch: se sigue la lista y el canal nunca transmite (así en todo canal de solo recepción). `*` durante una llamada seguida bloquea ese grupo (corto: hasta apagar; largo: permanente). El bloqueo de grupo se lista en Bloqueos scan.
 
 **NXDN**
 
 <img src="manual/es/vfo-nxdn.png" alt="VFO NXDN">
 
-NXDN48 simplex (6,25 kHz) en claro; NXDN96 solo recepción (EHR, 12,5 kHz). La barra muestra `NXDN` y el ancho. El **RAN** (0–63, por defecto 1; 0 recibe todo) se edita en detalles del canal (fila que reemplaza al color code). La fila **Rate** elige NXDN48/NXDN96. El destino (grupo o contacto individual) se elige con ▶ ◀, `#` o contactos. Tu **ID NXDN** se configura en Opc. generales → `ID NXDN` (si no, se usa el ID DMR).
+NXDN48 simplex (6,25 kHz) y NXDN96 (12,5 kHz) en claro; ambos se reciben y se transmiten (NXDN96 con voz EHR y un frame FACCH1 con la llamada por cada frame de voz, como las radios Kenwood e Icom; EFR no se decodifica ni se transmite). La barra muestra `NXDN` y el ancho. El **RAN** (0–63, por defecto 1; 0 recibe todo) se edita en detalles del canal (fila que reemplaza al color code). La fila **Rate** elige NXDN48/NXDN96. El destino (grupo o contacto individual) se elige con ▶ ◀, `#` o contactos. Tu **ID NXDN** se configura en Opc. generales → `ID NXDN` (si no, se usa el ID DMR). El llamante se muestra por un contacto privado con ese número o por la base de IDs (lista NXDN de RadioID, ver sección 17); si no, por su ID.
 
 **M17**
 
@@ -214,6 +216,7 @@ D-STAR (GMSK 4800, 12,5 kHz, AMBE 3600x2400), simplex o vía repetidor/hotspot. 
 - Las llamadas se guardan en **Últ. escuchado**. `SK2` devuelve la llamada al grupo recién escuchado (o al llamante si fue privada).
 - En canales DMR y P25, la pantalla de canal muestra los **últimos dos llamantes** de ese protocolo (se apaga con Opc. pantalla → `Últ. llamadas`).
 - **FM**: audio cuando abre el squelch; ▶ ◀ cambia el squelch y se muestra un momento. 0 % está siempre abierto; un tono RX sigue aplicándose. En el canal FM también se muestra la posición GPS propia (ver sección 3).
+- **FM, MDC1200**: el ID de unidad de un paquete MDC1200 (p. ej. un PTT ID) se muestra como tarjeta de llamante: el ID en 4 dígitos hexadecimales en grande (o el nombre de un contacto privado con ese número, con el ID debajo), `MDC1200` debajo, y `EMERG` en la barra de estado si es emergencia. La tarjeta queda mientras hay portadora y 5 s después, y la entrada va a **Últ. escuchado**. Se decodifica también con el squelch cerrado.
 - **APRS**: al recibir una baliza en un canal APRS analógico se abre la pantalla de la estación escuchada (ver sección 13).
 
 ---
@@ -267,10 +270,10 @@ Se vigilan dos caminos a la vez, cada uno puede ser **cualquier canal o VFO A/B*
 - **Seleccionar**: ▲/▼ eligen el camino superior/inferior, enmarcado en color de acento con la etiqueta roja `TX` a la derecha del encabezado.
 - **Cambiar el camino seleccionado**: igual que en canal/VFO (perilla, dígitos, ▶◀, `SK1+*`, etc.). La tecla de retorno alterna canal/VFO (mantenida: VFO A ↔ B). Un camino APRS decodifica los paquetes mientras el dual watch permanece en él.
 - **APRS en segundo plano (r4)**: con **Opc. APRS → RX freq** y **RX auto** en On, la radio escucha APRS en ventanas de ~1 s (150 ms de vuelta al camino) sin modificar los caminos del dual watch. Se pausa mientras un camino recibe; un camino ya sintonizado en RX freq permanece 1 s para completar la trama.
-- Se vigilan por turnos; si un camino tiene señal se mantiene mientras dura y un momento después. Un camino P25 puede ser canal de control de trunking.
-- Tarjetas: número de canal o VFO, modo y potencia, nombre, RX/TX, timeslot/color/grupo o tono/squelch y barra S. Con señal: borde verde, tarjeta tenue verde, otro atenuado; en DMR el indicativo reemplaza al nombre y el ID va a la derecha.
+- Se vigilan por turnos; si un camino tiene señal se mantiene mientras dura y un momento después. Un camino P25 puede ser canal de control de trunking: su tarjeta muestra **CC** mientras se oye el canal de control (HOLD mientras se sigue un grupo) y la señal de ese canal en su barra S, medida la última vez que la radio estuvo en él, también mientras se escucha el otro camino.
+- Tarjetas: número de canal o VFO, modo y potencia, nombre, RX/TX, timeslot/color/grupo o tono/squelch y barra S. En P25 muestra el grupo (el nombre de su contacto; durante una llamada, el de la llamada). En una recepción sin contacto pero con lista TG, la línea muestra el nombre de la lista y TG None. Con señal: borde verde, tarjeta tenue verde, otro atenuado; en DMR el indicativo reemplaza al nombre y el ID va a la derecha.
 - **Transmitir**: por el camino seleccionado; dentro de los 10 s posteriores a una señal en el otro camino, el PTT responde en ese camino (etiqueta `TX`).
-- **Apagar**: `SK2 +` tecla de retorno, o mosaico `Dual` a `No`; iniciar un scan también lo apaga. Se conserva al apagar la radio.
+- **Apagar**: `SK2 +` tecla de retorno, o mosaico `Dual` a `No`; iniciar un scan lo pausa: vuelve al detenerlo, en el canal donde paró (la opción sigue encendida). Se conserva al apagar la radio.
 
 ---
 
@@ -339,7 +342,7 @@ Versión (commit git), fecha/hora de compilación, chip, modelo y créditos.
 
 <img src="manual/es/last-heard.png" alt="Últ. escuchado">
 
-Dos líneas por llamada: llamante (indicativo y nombre o ID), grupo y timeslot, y hace cuánto. Si se conoce la posición se muestra distancia y dirección o coordenadas (de GPS Info de la llamada o de reportes LRRP, incluidos los APRS sobre DMR). ▲▼ mueven (`SK2 + ▲▼`: primero/último); menú transmite a ese grupo desde ahora (`SK2 +` menú: llamada privada al llamante); `#` mantenido borra la lista. En una entrada APRS, la tecla de menú abre los detalles de la estación; **`SK2` + menú** pide confirmación y borra esa estación escuchada (r4).
+Dos líneas por llamada: llamante (indicativo y nombre o ID), grupo y timeslot, y hace cuánto. Si se conoce la posición se muestra distancia y dirección o coordenadas (de GPS Info de la llamada o de reportes LRRP, incluidos los APRS sobre DMR). ▲▼ mueven (`SK2 + ▲▼`: primero/último); menú transmite a ese grupo desde ahora (`SK2 +` menú: llamada privada al llamante); `#` mantenido borra la lista. En una entrada APRS, la tecla de menú abre los detalles de la estación; **`SK2` + menú** pide confirmación y borra esa estación escuchada (r4). Un llamante NXDN se guarda separado de otro modo con el mismo número, y un ID MDC1200 recibido en FM también queda en la lista.
 
 ### Messages (Mensajes)
 
@@ -481,11 +484,12 @@ Los temas disponibles son Deep sea (oscuro, azul marino), Sunlight (claro para e
 | Aviso RX | Pitidos al recibir: Ninguno / Portadora / Talker / Talker+inicio / Ambos / Todos |
 | Sound style / Roger style | Estilo de los tonos y patrón Roger (p. ej. Chirp / High beep / Mic-Mic!) |
 | Tonos TX FM | Tonos de TX FM (ver abajo) |
-| Mic DMR / Mic FM | Ganancia de micrófono por modo (dB) |
+| Mic digital / Mic FM | Ganancia de micrófono: Mic digital para todos los modos digitales (DMR, P25, NXDN, YSF, D-STAR, M17) y Mic FM para FM (dB) |
 | Umbral VOX / Cola VOX | VOX: 0 = apagado; sensibilidad y tiempo de cola |
 | Aviso audio | Silencioso / Pitido / Sin teclas |
 | AGC RX DMR | Ganancia automática de voz digital recibida (DMR, P25, YSF, D-STAR, M17, NXDN) |
 | Filtro ruido APRS (APRS denoise) | Reduce el zumbido de la CPU y el siseo en la FM de canales que reciben APRS; la estimación de ruido espera 100 ms de asentamiento del camino para que la reducción sea estable desde el arranque. En No, la FM sale directa del baseband |
+| Sonido APRS (APRS sound) | Sí (por defecto): un canal que recibe APRS suena como cualquier canal FM (los paquetes se oyen); No: el altavoz queda en silencio en esos canales, pero los paquetes se siguen decodificando (Últ. escuchado, cartel), p. ej. una frecuencia APRS en VFO B en dual watch. La tecla Monitor igualmente lo abre |
 
 **Tonos TX FM:**
 
@@ -503,7 +507,7 @@ Una fila por acción con sus teclas actuales (por defecto las de la sección 1);
 
 - Menú sobre una fila y luego las nuevas teclas: SK1/SK2 mantenidas con otra tecla, corta o larga, o SK1/SK2 solas (solo corta). Retorno conserva las antiguas.
 - No se pueden usar tecla de menú, retorno ni PTT; ▲▼ y dígitos solo con tecla lateral.
-- Las teclas que pertenecían a otra acción se le quitan a esa acción. La última fila restaura los valores por defecto. Se guarda al salir.
+- Las teclas que pertenecían a otra acción se le quitan a esa acción. La última fila restaura los valores por defecto. Se guarda al salir. Entre las acciones están `Dual watch` (por defecto `SK2 + atrás`) y `Lista TG` (sin teclas por defecto).
 
 ### Language (Idioma)
 
@@ -664,7 +668,7 @@ py tools\ids\id_db.py build                  (descarga la lista de RadioID y gen
 py tools\ids\id_db.py write COM6             (radio encendida y cable conectado)
 ```
 
-`build --countries "Canada,United States"` filtra países (más chica y rápida). La primera escritura tarda ~3 minutos (el cable sube hasta 750 000 baudios; `--baud 250000` si no es fiable). Al reescribir una lista más nueva solo envía las partes cambiadas. Mientras está presente se usa en lugar de la base del CPS; la lista de RadioID no tiene apellidos.
+`build --countries "Canada,United States"` filtra países (más chica y rápida). `build --nxdn` agrega la lista NXDN de RadioID (`nxdn.csv`: unos 20 000 IDs, 0,2 MB, todos), para que los llamantes NXDN muestren indicativo, nombre y lugar; un ID NXDN se busca solo entre esos IDs y uno DMR o P25 solo entre los IDs DMR de 7 dígitos. La página DMR IDs del CPS también puede agregar la lista NXDN. La primera escritura tarda ~3 minutos (el cable sube hasta 750 000 baudios; `--baud 250000` si no es fiable). Al reescribir una lista más nueva solo envía las partes cambiadas. Mientras está presente se usa en lugar de la base del CPS; la lista de RadioID no tiene apellidos.
 
 ### Hotspot DMR / YSF (MMDVM)
 
@@ -698,7 +702,7 @@ py tools\image\mkboot.py imagen.png --bin salida.bin
 - La calibración de fábrica es de solo lectura: la potencia no se puede cambiar; la frecuencia se corrige contra otra estación (Freq calibration).
 - `Encendido seguro` y `Sat` (Manual/Auto) aún no tienen efecto.
 - **P25**: solo llamadas de grupo simplex en claro; los sistemas trunked solo se pueden seguir y escuchar (Phase 1, ver *P25 trunk following*); problemas conocidos en `docs/p25.md`.
-- **NXDN**: NXDN48 simplex en claro; NXDN96 solo recepción (voz EHR clara; sin EFR); sin trunking ni cifrado; el llamante se muestra por ID (sin base de IDs NXDN).
+- **NXDN**: NXDN48 y NXDN96 simplex en claro (voz EHR; sin EFR); sin trunking ni cifrado; el llamante se muestra por contacto privado, por la base de IDs (lista NXDN de RadioID si está escrita) o por su ID.
 - **M17**: solo voz simplex y mensajes de texto (sin otros datos ni cifrado), siempre a ALL; la voz suena más apagada que DMR/NXDN (Codec 2 3200).
 - **YSF**: solo voz DN (V/D modo 2) simplex, siempre a ALL; VW (velocidad completa) se muestra pero no se reproduce; sin WIRES-X de Yaesu propietario más allá de la pantalla WIRES-X implementada; GPS solo en DN/V-D1 (no en VW); transmisión con GPS no probada con radio Yaesu.
 - **D-STAR**: voz y mensaje (sin GPS/D-PRS ni datos rápidos); un solo repetidor (página General del CPS); YOUR solo en CPS; no reproduce tramas de tono.
