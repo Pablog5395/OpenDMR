@@ -1,6 +1,6 @@
 # Manual de usuario de Peperina (OpenDMR) — Español
 
-Guía práctica para el **Baofeng DM-32 / DM-32UV** con el firmware **Peperina 0.12.8.2 r5** (base OpenDMR v0.12.8.2, con APRS, satélites, YSF/WIRES-X, juegos y mejoras propias).
+Guía práctica para el **Baofeng DM-32 / DM-32UV** con el firmware **Peperina 0.12.8.2 r5** (base OpenDMR v0.12.8, commit `9c6c685`, más mejoras integradas de `origin/develop` hasta `afdf2d4`, sin wideband 16–108 MHz; incluye APRS, satélites, YSF/WIRES-X, juegos y mejoras propias).
 
 Todas las capturas de este manual son reales, tomadas de la pantalla de la radio (240×320) con `tools/debug/fshot.py` por el cable de programación. La interfaz está en español y corresponde a la configuración actual del equipo.
 
@@ -88,6 +88,8 @@ Los colores tienen significado: verde = recepción, rojo = transmisión, color d
 <img src="manual/es/channel-aprs.png" alt="Canal APRS"> <img src="manual/es/channel-dmr.png" alt="Canal DMR"> <img src="manual/es/channel-ysf.png" alt="Canal YSF">
 
 La radio arranca en modo canal (o en VFO si se dejó allí). En la tarjeta principal se ven la zona/posición, el nombre del canal, RX, TX, el medidor S y el modo con su código (DMR: timeslot y color code).
+
+En los canales **FM**, debajo de los chips se muestra centrada y resaltada la posición GPS propia en grados, minutos y segundos (p. ej. `34°36'13"S 58°22'54"W`), refrescada una vez por segundo. Si el GPS está encendido pero aún no hay fix muestra `GPS --`; apagado muestra `GPS No`. Se oculta con **Opciones → Opc. pantalla → `GPS en FM`** (Sí por defecto).
 
 El último TG/PC elegido en un canal (con `#`, contactos o ◀▶) se guarda en flash y se restaura al encender si volvés a ese canal y zona; cambiar de canal lo olvida como antes.
 
@@ -210,7 +212,7 @@ D-STAR (GMSK 4800, 12,5 kHz, AMBE 3600x2400), simplex o vía repetidor/hotspot. 
 - **DMR**: panel del llamante con indicativo (o ID), nombre/ciudad/país desde la base de IDs DMR, posición si la llamada trae GPS (distancia y dirección o coordenadas), frecuencias RX/TX, grupo de llamada o destinatario y tiempo de llamada. Los nombres salen de contactos, base de IDs o talker alias.
 - Las llamadas se guardan en **Últ. escuchado**. `SK2` devuelve la llamada al grupo recién escuchado (o al llamante si fue privada).
 - En canales DMR y P25, la pantalla de canal muestra los **últimos dos llamantes** de ese protocolo (se apaga con Opc. pantalla → `Últ. llamadas`).
-- **FM**: audio cuando abre el squelch; ▶ ◀ cambia el squelch y se muestra un momento. 0 % está siempre abierto; un tono RX sigue aplicándose.
+- **FM**: audio cuando abre el squelch; ▶ ◀ cambia el squelch y se muestra un momento. 0 % está siempre abierto; un tono RX sigue aplicándose. En el canal FM también se muestra la posición GPS propia (ver sección 3).
 - **APRS**: al recibir una baliza en un canal APRS analógico se abre la pantalla de la estación escuchada (ver sección 13).
 
 ---
@@ -219,11 +221,12 @@ D-STAR (GMSK 4800, 12,5 kHz, AMBE 3600x2400), simplex o vía repetidor/hotspot. 
 
 Mantené **PTT** para transmitir y soltalo para terminar. La pantalla de transmisión muestra la barra en rojo, el destino (`Llamada grupo` / zona-canal), frecuencia, temporizador grande y medidor de micrófono de 8 segmentos. Si no se puede transmitir (fuera de banda, solo RX, timeout, repetidor sin respuesta o sin indicativo en M17/YSF/D-STAR) el motivo queda visible hasta soltar PTT.
 
-- **FM**: `SK2` envía el tono de repetidor de 1750 Hz; los dígitos envían DTMF.
+- **FM**: `SK2` envía el tono de repetidor de 1750 Hz; los dígitos envían DTMF. Debajo del temporizador se muestra centrada la **posición GPS propia** en grados/minutos/segundos (con letra adaptativa) para poder leerla en voz; respeta **Opciones → Opc. pantalla → `GPS en FM`** (si no hay fix muestra `GPS --` o `GPS No`).
 - Tono de inicio/fin, MDC1200 y eliminación de cola: **Opciones → Opc. sonido → Tonos TX FM**.
 - **VOX**: Opc. sonido → `Umbral VOX` (0 = apagado) y `Cola VOX`.
 - **PTT fijo** (Opc. radio): una pulsación mantiene la transmisión y otra la corta; requiere que el canal tenga TOT.
 - Con **timeout TOT**, los últimos 5 segundos pitan cada segundo si `Aviso timeout` está activo.
+- En **DMR, NXDN y YSF**, el primer frame de voz de cada transmisión se envía como silencio AMBE+2 (`0xB9 0xE8 0x81 0x52 0x61 0x73 0x00 0x2A 0x6B`) en lugar de basura o de reutilizar el último frame de la transmisión anterior.
 
 ---
 
@@ -232,11 +235,22 @@ Mantené **PTT** para transmitir y soltalo para terminar. La pantalla de transmi
 <img src="manual/es/scan.png" alt="Scan">
 
 - **`SK1 + ▲`** explora hacia arriba y **`SK1 + ▼`** hacia abajo. En modo canal se explora la zona (se saltan canales con `Salto zona`; en Todos canales los que tienen `Saltar todo`); en VFO se explora entre los límites de scan (sin límites: toda la banda).
-- La tarjeta de scan reemplaza a la frecuencia TX y muestra: amarillo «Explorando», azul «En pausa», verde «En pausa N s» o «Señal, en espera», gris «Parado en señal», con la ayuda de teclas del momento.
-- Mientras explora: `▲`/`▼` pausan; de nuevo continúan ese sentido; la perilla sigue al siguiente; `*` sobre una señal bloquea ese canal/frecuencia (**corto**: temporal hasta apagado, hasta 64; **largo**: permanente —pone `Salto zona`/`Saltar todo` en el codeplug o guarda la frecuencia VFO, hasta 32). El scan continúa y muestra cuántos está bloqueados. **PTT** detiene el scan y transmite; cualquier otra tecla lo detiene.
+- En modo canal, la tarjeta de scan reemplaza a la frecuencia TX y muestra: amarillo «Explorando», azul «En pausa», verde «En pausa N s» o «Señal, en espera», gris «Parado en señal», con la ayuda de teclas del momento. En VFO se muestra la página de espectro y cascada (ver más abajo).
+- En modo canal, mientras explora: `▲`/`▼` pausan; de nuevo continúan ese sentido; la perilla sigue al siguiente; `*` sobre una señal bloquea ese canal/frecuencia (**corto**: temporal hasta apagado, hasta 64; **largo**: permanente —pone `Salto zona`/`Saltar todo` en el codeplug o guarda la frecuencia VFO, hasta 32). El scan continúa y muestra cuántos está bloqueados. **PTT** detiene el scan y transmite; cualquier otra tecla lo detiene. En VFO, las teclas de la página de espectro se describen en la subsección siguiente.
 - **Lockout** en la edición del canal/VFO (Off / Temp / Permanent) bloquea el canal o frecuencia actual.
 - **Menú → Bloqueos scan** muestra todos los bloqueos con su tipo a la derecha: `Temporal`, `Fijo` (frecuencia VFO guardada), `Salto zona`, `Saltar todo` y grupos P25 bloqueados (`P25 TG …`). La tecla de menú sobre una fila lo desbloquea; la última fila desbloquea todos.
 - Opciones de radio: `Demora scan`, `Tiempo scan`, `Modo scan` (Mantener/Pausa/Parar) y `Scan al inicio`.
+
+### Scan VFO con espectro y waterfall
+
+En el VFO, el scan usa un **barrido rápido del receptor** (una copia FM solo recepción, sin tonos, con 10 ms de espera por punto) y dibuja una página de espectro y cascada en lugar de la pantalla normal del VFO. El scan de canal conserva la tarjeta de estado de siempre.
+
+- **Pantalla**: encabezado `VFO A  Explorando` (o `En pausa`) con el rango `x - y`; 110 barras verticales (2 px cada una) con el nivel en dBm y debajo la **cascada (waterfall)**, donde cada pasada completa baja una fila. El cursor blanco lleva una etiqueta con su frecuencia; las marcas rojas señalan señales y la línea punteada ámbar es el umbral con su valor en dBm.
+- **Parte inferior**: mientras barre muestra `Señales recientes` (hasta 4 guardadas; 3 filas visibles) con frecuencia o canal, nivel en dBm y `xN` (veces detectada). Con parada por señal muestra la frecuencia o el canal en grande, el nivel y lo decodificado: llamante y datos en digital, o chips de modo/ancho y tono en FM.
+- **Teclas**: `▲/▼` ajustan el **umbral** en pasos de 2 dB (−130 a −50 dBm; por debajo de −130 queda en `No`), `◀/▶` pausan el barrido o lo reanudan en esa dirección, la perilla mueve el cursor mientras barre, `*` sobre una señal detenida la salta (corto: temporal hasta apagar; mantenido: permanente) y **PTT** detiene el scan y transmite. Retorno sale del scan.
+- **Ajustes scan**: una pulsación corta de la tecla de menú abre `Ajustes scan` con `Parar en señal`, `Modo scan`, `Demora scan`, `Umbral`, `Scan desde`, `Scan hasta`, `Paso` y `Bloqueos scan`; al salir reanuda el scan. El rango (`Scan desde`/`Scan hasta`) se cambia de 1 MHz por paso (con `SK1`/`SK2` mantenidas, al paso del VFO).
+- **`Parar en señal`** (No por defecto): con **No**, el barrido sigue pasando y la perilla elige el cursor; una pulsación **larga** de la tecla de menú termina el scan y sintoniza la frecuencia del cursor (si esa barra tiene un pico de al menos 8 dB sobre el piso de ruido, el punto más fuerte). Con **Sí**, el scan se detiene en la señal y el VFO queda en esa frecuencia; `▲/▼` o la perilla reanudan el scan.
+- **Prueba por cable**: `spectrum FIRST STEP COUNT SETTLE` (COUNT 2–160, SETTLE 1–200 ms), `spectrum read` y `spectrum off`; ver `docs/cli.md`.
 
 <img src="manual/es/scan-lockouts.png" alt="Bloqueos de scan">
 
@@ -343,7 +357,9 @@ Menú con **Inbox**, **Outbox**, **Write message** y **Quick texts** (los rótul
 
 <img src="manual/es/radio-info.png" alt="Info radio">
 
-Batería, hora, fecha, ubicación (localizador Maidenhead), gráfico de batería y tiempo encendido. La tecla de menú sobre hora, fecha o ubicación abre su página de edición con dígitos (menú fija; en ubicación ▲ elige latitud, ▼ longitud, `#` cambia N/S o E/W). El gráfico de batería registra un punto cada 40 s (6,4–8,2 V).
+Batería, hora, fecha, ubicación (localizador Maidenhead), gráfico de batería y tiempo encendido. La tecla de menú sobre hora, fecha o ubicación abre su página de edición con dígitos (menú fija; en ubicación ▲ elige latitud, ▼ longitud, `#` cambia N/S o E/W). El gráfico de batería registra un punto cada 40 s y conserva la escala de 6,4 a 8,2 V.
+
+El porcentaje de batería sigue la curva de descarga de una batería **Li-ion 2S** (8,4 V = 100 %, 8,2 V = 90 %, 8,0 V = 79 %, 7,8 V = 62 %, 7,7 V = 52 %, 7,6 V = 40 %, 7,5 V = 27 %, 7,4 V = 15 %, 7,3 V = 8 %, 7,2 V = 5 %, 7,0 V = 2 %, 6,8 V = 0 %, en línea recta entre puntos), con promedio suavizado (~20 s), retención durante la transmisión e histéresis. Al bajar a **7,2 V** aparece el aviso **«¡BATERÍA BAJA!»** con un pitido (que se repite cada 2 minutos si no está transmitiendo ni suena audio) y el icono de batería toma el color de aviso; el aviso se borra al recuperar **7,4 V**.
 
 ### Satélite
 
@@ -444,7 +460,7 @@ Niveles de potencia: 50 mW, 500 mW, 1 W, 2 W, 3 W, 4 W, 5 W, 7 W, 10 W, +W-. Cad
 
 - **Brillo**, **Brillo noch** (noche), **Brillo mín.** (luz cuando está «apagada»), **Modo** (Auto/Squelch/Manual/Botones), **Tiempo apagado**, **Noche auto**.
 - **LEDs**, **Standby LED** (parpadeo verde cada 4 s sin recepción), **Zona horaria auto**, **Zona horaria** (paso de hora, cuarto con SK2), **Hora** (UTC/local).
-- **Lugar llamante** (ciudad/estado del llamante DMR; el país siempre se muestra), **P25 ID lookup**, **Últ. llamadas** (últimos dos llamantes en canal DMR/P25).
+- **Lugar llamante** (ciudad/estado del llamante DMR; el país siempre se muestra), **P25 ID lookup**, **Últ. llamadas** (últimos dos llamantes en canal DMR/P25), **GPS en FM** (muestra la posición GPS propia en grados/minutos/segundos en canales FM y en la pantalla de transmisión FM; Sí por defecto).
 - **Hide freq** (Ocultar frec.: No / Dual Watch / Todo), **Style** (Estilo: Color / Classic), **Font size** (Tamaño letra: Normal / Large, menos filas y letra más grande en listas).
 - **Tema**: Auto, Deep sea, Sunlight, Clear sky, Graphite, Night amber, High contrast, Peperina. Auto usa tema claro de día y oscuro de noche (con GPS/ubicación o 07:00–19:00).
 
@@ -468,7 +484,7 @@ Los temas disponibles son Deep sea (oscuro, azul marino), Sunlight (claro para e
 | Umbral VOX / Cola VOX | VOX: 0 = apagado; sensibilidad y tiempo de cola |
 | Aviso audio | Silencioso / Pitido / Sin teclas |
 | AGC RX DMR | Ganancia automática de voz digital recibida (DMR, P25, YSF, D-STAR, M17, NXDN) |
-| APRS denoise | Reduce el ruido de fondo en canales que reciben APRS |
+| Filtro ruido APRS (APRS denoise) | Reduce el zumbido de la CPU y el siseo en la FM de canales que reciben APRS; la estimación de ruido espera 100 ms de asentamiento del camino para que la reducción sea estable desde el arranque. En No, la FM sale directa del baseband |
 
 **Tonos TX FM:**
 
@@ -552,6 +568,7 @@ El canal de ejemplo de la radio está en **144.390 MHz FM APRS**. APRS funciona 
 - **Mensaje de estación**: editable en Opc. APRS → `Message` con el teclado; se guarda en la radio y reemplaza al comentario de la configuración del canal (vacío = volver a la del CPS).
 - Las balizas se muestran en una burbuja: «APRS Sending…», «APRS Sent», «Channel busy, not sent», «Not sent», «No fix». Se cierra sola o con cualquier tecla.
 - **RX APRS**: con el interruptor maestro activo (o `SK1+1`), en un canal APRS analógico se decodifican los paquetes. Al recibir una baliza se abre automáticamente la pantalla de **datos de la estación** (posición, distancia/dirección, tiempo, comentario); ▲▼ cambia a otra estación escuchada; retorno cierra. Desde **Últ. escuchado**, la tecla de menú sobre una entrada APRS abre esa pantalla.
+- **Audio y filtro de ruido**: la FM de un canal APRS se reproduce con reducción de ruido (zumbido de la CPU, GPS y siseo) activada por defecto; se ajusta en **Opciones → Opc. sonido → `Filtro ruido APRS`** (`Sí`/`No`). La estimación de ruido toma como referencia los primeros 100 ms de asentamiento del camino para no arrancar con el ruido mal medido.
 - **Frecuencia de escucha y escucha en segundo plano (r4/r4-2)**: en **Opciones → Opc. APRS** se configura **RX freq** (frecuencia APRS, p. ej. `14439000`) y **RX auto** (On/Off). Un canal FM o VFO sintonizado en RX freq recibe APRS aunque no tenga configuración APRS del CPS. Con **RX auto** en On, estando en un canal que no es FM en esa frecuencia (por ejemplo un **canal DMR en modo simple**) la radio alterna automáticamente 1 s en APRS y 150 ms en el canal; la escucha es **silenciosa** (decodifica sin sonido de paquete) y las balizas aparecen en **Últ. escuchado**/banner. Mientras el canal tiene una llamada o transmisión en **cualquier modo digital** (DMR, YSF, P25, NXDN, M17, D-STAR) se queda en el canal sin interrumpirla, y al terminar espera **3 s de hang** antes de volver a APRS; con un solo receptor, una baliza que caiga en la ventana de 150 ms del canal se puede perder. En dual watch no se tocan los dos caminos: se puede elegir otro canal secundario y APRS sigue escuchándose aparte; si el otro camino está recibiendo, APRS se pausa.
 - **QR de la estación**: en la pantalla de datos, la **tecla de menú** abre la pantalla QR con páginas para escanear con el teléfono: mapa Android (`geo:`), mapa iPhone (`https://maps.apple.com/...`) y **Datos APRS** (JSON `{"call":...}` con `lat`, `lon`, `alt` en metros y `cmt`), para apps propias. ◀▶/▲▼/perilla cambian de página; retorno cierra. Para el formato exacto del JSON ver `docs/aprs-qr-data.md`.
 - **QR de nuestra posición**: en la pantalla GPS, con fix, ◀/▶ (o la perilla) pasan de grados decimales a grados/minutos/segundos y después a las mismas páginas QR de nuestra propia posición (indicativo de APRS configurado, coordenadas y altura del GPS). Sin fix solo alterna decimal/DMS.
@@ -589,7 +606,7 @@ Además de la voz YSF DN (sección 4), la radio incluye pantalla de **WIRES-X** 
 - En modo **YSF**, `#` cicla entre **DG-ID**, entrada **DTMF de sala** (`#` + 5 dígitos, p. ej. `#12345`) y la pantalla **WIRES-X**.
 - Al abrir muestra `YSF / WIRES-X menu`: desconectado (`Disconnected`), con `1 = request list` para pedir la lista de salas al gateway y la tecla verde `Connect`. La pantalla WIRES-X muestra la lista de salas que envía la pasarela (20 por página), la sala conectada y las acciones Conectar/Desconectar, Buscar salas, buscar por texto y reintentar. Se opera con la tecla verde (`OK`/Conectar), la roja (volver/borrar) y las flechas/perilla para navegar; el teclado escribe la búsqueda.
 - **Favoritos**: `*` marca o quita la sala seleccionada; `#` abre la lista de favoritos (hasta 20, guardados en la radio). En favoritos, verde/1 conecta, `*` quita, `#` o rojo corto vuelve y rojo largo va al inicio.
-- La radio no transmite al entrar a la pantalla; las consultas al gateway se hacen cuando se pide la lista o la búsqueda. Si no hay gateway o respuesta, muestra `Sin respuesta` / `No hay resultados`.
+- **Estado al entrar y timeout**: al abrir la pantalla WIRES-X la radio envía una consulta `DX` al gateway para conocer la sala realmente conectada (el estado local puede quedar desactualizado tras apagar o por un cambio hecho en otra parte); muestra `Consultando gateway ...` y, si se pulsa verde/1 mientras espera, la acción se ejecuta en cuanto llega la respuesta. Las consultas y respuestas usan un **timeout de inactividad de 6 s sin bytes**: si se agota, la consulta DX vuelve al estado anterior y las demás peticiones muestran `Sin respuesta`; una respuesta que sigue llegando mantiene viva la espera aunque tarde varios segundos. La radio no emite voz al entrar; si no hay gateway o resultados, muestra `Sin respuesta` / `Sin resultados`.
 - Para configurar un canal YSF: usar VFO o cambiar el modo a YSF desde los detalles del canal (el CPS aún no crea canales YSF nativos).
 - El hotspot con MMDVM/YSF puede mostrar llamadas YSF y el indicativo en la pantalla de hotspot (ver sección 17).
 
@@ -659,6 +676,18 @@ Simplex (DMO); frecuencia, color code y potencia los fija el host. El hotspot te
 ### Actualización de firmware
 
 Con OpenDMR en ejecución y el cable conectado: `python tools\debug\fw_update.py`. Solo se escriben los sectores cambiados (~35 s), la pantalla muestra el progreso y la radio reinicia sola al final. Primera instalación y vuelta al firmware de fábrica: ver README / guía de instalación.
+
+### Wallpapers e imagen de arranque
+
+El paquete incluye la carpeta `Wallpaper/` (crédito **LU3EEW**) con tres fondos originales en PNG de formato 3:4 (`Wallpaper 1.png`, `Wallpaper 2.png`, `Wallpaper 3.png`) y sus versiones convertidas `Wallpaper 1.bin`, `Wallpaper 2.bin` y `Wallpaper 3.bin` para la imagen de arranque de OpenDMR/Peperina: 240×320, paleta de 16 colores, 38 432 bytes (32 bytes de paleta + 38 400 de píxeles a 4 bpp). La pantalla de arranque se activa con **Opciones → Opc. radio → `Pant. inicio`** (desactivada por defecto); sin imagen guardada la radio arranca directo en la pantalla principal.
+
+Para convertir otra imagen (PNG, JPG o BMP):
+
+```
+py tools\image\mkboot.py imagen.png --bin salida.bin
+```
+
+`mkboot.py` también acepta `-o salida.h` para generar un header C y `--preview` para guardar una vista previa cuantizada a 16 colores. Más detalles en `Wallpaper/LEEME.txt`.
 
 ---
 
