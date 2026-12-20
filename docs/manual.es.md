@@ -1,6 +1,6 @@
 # Manual de usuario de Peperina (OpenDMR) — Español
 
-Guía práctica para el **Baofeng DM-32 / DM-32UV** con el firmware **Peperina 0.12.8.2 r5** (base OpenDMR v0.12.8, commit `9c6c685`, más mejoras integradas de `origin/develop` hasta `afdf2d4`, sin wideband 16–108 MHz; incluye APRS, satélites, YSF/WIRES-X, juegos y mejoras propias).
+Guía práctica para el **Baofeng DM-32 / DM-32UV** con el firmware **Peperina 0.12.9 r6** (base OpenDMR v0.12.9 / `origin/develop`, sin wideband 16–108 MHz; incluye APRS, satélites, YSF/WIRES-X, Tetris y mejoras propias).
 
 Todas las capturas de este manual son reales, tomadas de la pantalla de la radio (240×320) con `tools/debug/fshot.py` por el cable de programación. La interfaz está en español y corresponde a la configuración actual del equipo.
 
