@@ -46,6 +46,7 @@
 #include "fm_radio.h"
 #include "freq_copy_screen.h"
 #include "gps_screen.h"
+#include "game_tetris.h"
 #include "satellite_screen.h"
 #include "calibration.h"
 #include "freq_cal_screen.h"
@@ -462,8 +463,9 @@ static const ui_list_t options = {
 
 /* Main menu */
 
-// The games, under the main menu's Game item (disabled: removed to save RAM)
+// The games, under the main menu's Game item (slim: Tetris only, Pac-Man and Snake removed)
 static const ui_item_t games_items[] = {
+    {TEXT_GAME_TETRIS, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_tetris_screen, NULL},
 };
 
 static const ui_list_t games = {

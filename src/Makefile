@@ -98,8 +98,8 @@ LIBS    := -lm -lc -lgcc
 # Layers, see docs/architecture.md
 SRCDIRS := startup freertos freertos/portable/CK803 hal drivers dmr graphics graphics/fonts graphics/themes ui ui/text ui/widgets services app
 C_SRCS  := $(foreach d,$(SRCDIRS),$(wildcard $(d)/*.c))
-# Slim: juegos removidos para liberar RAM (isolados, no afectan a ningún modo de radio)
-C_SRCS  := $(filter-out app/game_pacman.c app/game_snake.c app/game_tetris.c,$(C_SRCS))
+# Slim: Pac-Man y Snake removidos para liberar RAM (Tetris se mantiene, ~272 bytes de .bss)
+C_SRCS  := $(filter-out app/game_pacman.c app/game_snake.c,$(C_SRCS))
 S_SRCS  := $(foreach d,$(SRCDIRS),$(wildcard $(d)/*.S))
 OBJS    := $(addprefix $(BUILD)/,$(C_SRCS:.c=.o) $(S_SRCS:.S=.o))            $(patsubst $(VOCODER)/%.c,$(BUILD)/vocoder/%.o,$(wildcard $(VOCODER)/*.c)) \
            $(patsubst $(P25CORE)/%.c,$(BUILD)/p25/%.o,$(P25_SRCS))
