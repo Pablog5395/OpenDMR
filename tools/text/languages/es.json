@@ -80,7 +80,7 @@
         "TEXT_DMR_CC_SCAN": "Scan CC",
         "TEXT_BAND_LIMITS": "Lím. banda",
         "TEXT_BEEP_VOLUME": "Vol. aviso",
-        "TEXT_DMR_MIC_GAIN": "Mic DMR",
+        "TEXT_DMR_MIC_GAIN": "Mic digital",
         "TEXT_FM_MIC_GAIN": "Mic FM",
         "TEXT_KEY_LONG": "Tecla larga",
         "TEXT_KEY_REPEAT": "Rep. tecla",
@@ -662,6 +662,7 @@
         "TEXT_FREQ_COPY_BACK": "Atrás",
         "TEXT_FREQ_COPY_NONE": "Ninguno",
         "TEXT_THEME_PEPERINA": "Peperina",
-        "TEXT_FM_GPS": "GPS en FM"
+        "TEXT_FM_GPS": "GPS en FM",
+        "TEXT_APRS_SOUND": "Sonido APRS"
     }
 }

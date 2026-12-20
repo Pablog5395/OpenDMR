@@ -662,4 +662,5 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_FREQ_COPY_BACK] = "Atrás",
     [TEXT_FREQ_COPY_NONE] = "Ninguno",
     [TEXT_FM_GPS] = "FM GPS",
+    [TEXT_APRS_SOUND] = "APRS sound",
 };

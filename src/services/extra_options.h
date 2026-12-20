@@ -70,6 +70,8 @@
 
 #define EXTRA_OPTION_SCAN_STOPS          (1UL << 18) // the VFO scan stops on a signal (the scan page's menu; off: it
                                                     // sweeps on, the cursor picks one)
+#define EXTRA_OPTION_APRS_SOUND_OFF      (1UL << 27) // the speaker silent on the channels that receive APRS, the packets
+                                                    // still decoded (#542; radio_rx.c; off: they play as FM)
 
 // Bits 19 - 26: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
 #define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 19
