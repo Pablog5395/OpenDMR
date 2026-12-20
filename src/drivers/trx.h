@@ -99,6 +99,10 @@ void trx_read_signal(uint8_t *signal, uint8_t *noise);
 void trx_set_rx_tone(uint16_t tone); // CODEPLUG_CSS_NONE: off
 void trx_set_tx_tone(uint16_t tone);
 bool trx_rx_tone_detected(uint16_t tone);
+// The FFSK 1200 / 1800 Hz receiver (MDC1200): after the 4 sync bytes (either polarity), length bytes in the sync's
+// polarity as given; off as well before transmitting (trx_tx_fsk() leaves it off). Poll: true with a packet in data
+void trx_fsk_rx(const uint8_t sync[4], uint8_t length, bool on);
+bool trx_fsk_rx_poll(uint8_t *data, uint8_t length);
 
 // The BK4819 / FD6818 scan blocks (both chips share these registers). The caller owns the receiver state: the
 // frequency scan moves the chip's PLL and the CSS scan writes REG_51; stop restores what it changed.
