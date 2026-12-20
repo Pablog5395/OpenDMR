@@ -7,7 +7,7 @@
 
 /* OpenDMR bring-up: startup, after OpenDM32 arch/crt0.S */
 #define CONFIG_START_STACKSIZE   0x1000
-#define CONFIG_IRQ_STACKSIZE     0x1000
+#define CONFIG_IRQ_STACKSIZE     0x1000   // restored 4K: games removed freed ~8 KB of RAM, enough margin again
 #define CONFIG_FASTIRQ_STACKSIZE 0x0
 
 .file     "crt0.S"
