@@ -240,6 +240,12 @@ static void on_fich(void)
     if ((f->fi != YSF_FI_HC) && (f->fi != YSF_FI_CC)) {
         return;
     }
+    // Data FR frames are Wires-X commands/replies, not a voice call: the Wires-X service reads them in
+    // on_end(). Treating them as a muted call made the call screen show VW (and log the gateway) while
+    // the host list arrived, so the screen seemed to flip between DN and VW.
+    if (f->dt == YSF_DT_DFR) {
+        return;
+    }
     // a header, or late entry: a frame whose FICH decoded (a guessed one only within a call)
     if (!call.active && !rx.fich_ok) {
         return;
