@@ -57,6 +57,7 @@ bool dmr_has_sync(void);        // a DMR signal's timeslots found (scan; kept af
 bool dmr_channel_busy(void);    // a DMR call on the channel now (its timeslots followed)
 bool dmr_repeater_failed(void); // the repeater didn't wake up
 bool dmr_repeater_waking(void); // still waiting for it: no voice path to consume TX frames
+bool dmr_voice_on_air(void);    // the voice is on the air (not just waking the repeater)
 bool dmr_repeater_mode(void);   // the channel transmits to a repeater (RMO: RX and TX apart, not forced DMO)
 void dmr_repeater_answer_beep(bool on); // repeater mode: the start beep once it answers (before the PTT)
 

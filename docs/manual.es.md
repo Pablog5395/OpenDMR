@@ -223,7 +223,7 @@ D-STAR (GMSK 4800, 12,5 kHz, AMBE 3600x2400), simplex o vía repetidor/hotspot. 
 
 ## 6. Transmisión
 
-Mantené **PTT** para transmitir y soltalo para terminar. La pantalla de transmisión muestra la barra en rojo, el destino (`Llamada grupo` / zona-canal), frecuencia, temporizador grande y medidor de micrófono de 8 segmentos. Si no se puede transmitir (fuera de banda, solo RX, timeout, repetidor sin respuesta o sin indicativo en M17/YSF/D-STAR) el motivo queda visible hasta soltar PTT.
+Mantené **PTT** para transmitir y soltalo para terminar. La pantalla de transmisión muestra la barra en rojo, el destino (`Llamada grupo` / zona-canal), frecuencia, temporizador grande y medidor de micrófono de 8 segmentos. Si no se puede transmitir (fuera de banda, solo RX, timeout, repetidor sin respuesta o sin indicativo en M17/YSF/D-STAR) el motivo queda visible hasta soltar PTT. En **DMR vía repetidor** el temporizador y el timeout no cuentan mientras se despierta el repetidor (`Despertar rep.`): arrancan recién cuando el repetidor responde y la voz sale al aire.
 
 - **FM**: `SK2` envía el tono de repetidor de 1750 Hz; los dígitos envían DTMF. Debajo del temporizador se muestra centrada la **posición GPS propia** en grados/minutos/segundos (con letra adaptativa) para poder leerla en voz; respeta **Opciones → Opc. pantalla → `GPS en FM`** (si no hay fix muestra `GPS --` o `GPS No`).
 - Tono de inicio/fin, MDC1200 y eliminación de cola: **Opciones → Opc. sonido → Tonos TX FM**.
