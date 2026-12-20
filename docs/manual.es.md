@@ -127,7 +127,7 @@ Las pantallas principales muestran solo el canal; **mantener la tecla de menú**
 
 <img src="manual/es/channel-details.png" alt="Detalles del canal 1"> <img src="manual/es/channel-details-2.png" alt="Detalles del canal 2"> <img src="manual/es/channel-details-3.png" alt="Detalles del canal 3"> <img src="manual/es/channel-details-4.png" alt="Detalles del canal 4"> <img src="manual/es/channel-details-5.png" alt="Detalles del canal 5">
 
-Nombre, frecuencias RX/TX, modo, ID DMR, código color (NAC en P25, RAN en NXDN, CAN en M17, DG-ID en YSF), timeslot, lista TG, contacto, CTCSS/DCS RX y TX, ancho de banda, paso, timeout TX, solo RX, trunking P25, tasa NXDN (48/96), salto de zona, saltar todo, VOX, potencia, squelch, aviso, eco, TA Tx TS1/TS2 (talker alias), configuración APRS, ruta APRS (p. ej. `WIDE1-1,WIDE2-1`) y `Forzar DMO`.
+Nombre, frecuencias RX/TX, modo, ID DMR, código color (NAC en P25, RAN en NXDN, CAN en M17, DG-ID en YSF), timeslot, lista TG, contacto, CTCSS/DCS RX y TX, ancho de banda, paso, timeout TX, solo RX, trunking P25, tasa (NXDN48/NXDN96; YSF: DN/VW), salto de zona, saltar todo, VOX, potencia, squelch, aviso, eco, TA Tx TS1/TS2 (talker alias), configuración APRS, ruta APRS (p. ej. `WIDE1-1,WIDE2-1`) y `Forzar DMO`.
 
 - ▲ ▼ elige una fila; ◀ ▶ o la perilla cambian el valor.
 - Frecuencias e ID DMR se escriben con dígitos (8 dígitos, ◀ borra).
@@ -197,7 +197,7 @@ M17 4FSK 12,5 kHz, voz Codec 2 3200, simplex. La barra muestra `M17` y `12.5K`; 
 
 <img src="manual/es/channel-ysf.png" alt="Canal YSF"> <img src="manual/es/vfo-ysf.png" alt="VFO YSF">
 
-Yaesu System Fusion (C4FM, 12,5 kHz, DN, AMBE+2). La barra muestra `YSF` y `12.5K`; debajo aparece `All` y el **DG-ID** (0–99). El DG-ID se edita en los detalles del canal (fila del color code) y con `#` en la pantalla principal. Transmite en V/D modo 2 (DN) a ALL desde el indicativo del CPS. Recibe DN y V/D modo 1; VW se muestra pero no se reproduce. Los llamados DN con GPS muestran distancia/dirección y pueden incluir tu posición si `YSF` está activo en Opc. APRS y APRS está encendido.
+Yaesu System Fusion (C4FM, 12,5 kHz, voz simplex DN (AMBE+2) o VW (IMBE)). La barra muestra `YSF` y `12.5K`; debajo aparece `All` y el **DG-ID** (0–99). El DG-ID se edita en los detalles del canal (fila del color code) y con `#` en la pantalla principal. La fila **Rate** (tasa) de los detalles del canal o VFO elige **DN** o **VW** (◀ DN, ▶ VW): solo decide lo que se transmite; VW tiene mejor sonido pero no lleva GPS ni datos. Un canal YSF nuevo es DN. Transmite a ALL desde el indicativo del CPS. Recibe DN, V/D modo 1 y VW; una llamada VW muestra `VW` en la pantalla de llamada. Los llamados DN con GPS muestran distancia/dirección y pueden incluir tu posición si `YSF` está activo en Opc. APRS y APRS está encendido.
 
 **D-STAR**
 
@@ -606,7 +606,7 @@ La pantalla de satélites calcula los pases a partir de los **keps** cargados co
 
 <img src="manual/es/channel-ysf.png" alt="Canal YSF"> <img src="manual/es/vfo-ysf.png" alt="VFO YSF"> <img src="manual/es/ysf-wiresx.png" alt="Pantalla YSF / WIRES-X">
 
-Además de la voz YSF DN (sección 4), la radio incluye pantalla de **WIRES-X** para salas y búsqueda por gateway:
+Además de la voz YSF DN/VW (sección 4), la radio incluye pantalla de **WIRES-X** para salas y búsqueda por gateway:
 
 - En modo **YSF**, `#` cicla entre **DG-ID**, entrada **DTMF de sala** (`#` + 5 dígitos, p. ej. `#12345`) y la pantalla **WIRES-X**.
 - Al abrir muestra `YSF / WIRES-X menu`: desconectado (`Disconnected`), con `1 = request list` para pedir la lista de salas al gateway y la tecla verde `Connect`. La pantalla WIRES-X muestra la lista de salas que envía la pasarela (20 por página), la sala conectada y las acciones Conectar/Desconectar, Buscar salas, buscar por texto y reintentar. Se opera con la tecla verde (`OK`/Conectar), la roja (volver/borrar) y las flechas/perilla para navegar; el teclado escribe la búsqueda.
@@ -704,7 +704,7 @@ py tools\image\mkboot.py imagen.png --bin salida.bin
 - **P25**: solo llamadas de grupo simplex en claro; los sistemas trunked solo se pueden seguir y escuchar (Phase 1, ver *P25 trunk following*); problemas conocidos en `docs/p25.md`.
 - **NXDN**: NXDN48 y NXDN96 simplex en claro (voz EHR; sin EFR); sin trunking ni cifrado; el llamante se muestra por contacto privado, por la base de IDs (lista NXDN de RadioID si está escrita) o por su ID.
 - **M17**: solo voz simplex y mensajes de texto (sin otros datos ni cifrado), siempre a ALL; la voz suena más apagada que DMR/NXDN (Codec 2 3200).
-- **YSF**: solo voz DN (V/D modo 2) simplex, siempre a ALL; VW (velocidad completa) se muestra pero no se reproduce; sin WIRES-X de Yaesu propietario más allá de la pantalla WIRES-X implementada; GPS solo en DN/V-D1 (no en VW); transmisión con GPS no probada con radio Yaesu.
+- **YSF**: voz DN/VW simplex, siempre a ALL; VW (velocidad completa, IMBE) se recibe y se transmite como opción Rate=VW; sin WIRES-X de Yaesu propietario más allá de la pantalla WIRES-X implementada; GPS solo en DN/V-D1 (no en VW); transmisión con GPS no probada con radio Yaesu.
 - **D-STAR**: voz y mensaje (sin GPS/D-PRS ni datos rápidos); un solo repetidor (página General del CPS); YOUR solo en CPS; no reproduce tramas de tono.
 - **APRS**: el envío por DMR es experimental; la confirmación de decodificación por una pasarela no está confirmada. El servicio de mensajes APRS está integrado. La escucha en segundo plano comparte el único receptor (1 s APRS / 150 ms canal): una baliza que caiga justo en la ventana del canal se puede perder; se pausa mientras el canal recibe/transmite en cualquier modo digital (con 3 s de hang después) y mientras el dual watch recibe en el otro camino. Con APRS apagado se detiene toda recepción y transmisión APRS. Las consultas APRS dependen de que la otra estación las responda (`?WX?` es general).
 - **Satélites**: requiere keps y hora/ubicación válidas; el filtro de elevación está activo por defecto si se configura un umbral.
