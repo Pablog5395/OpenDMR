@@ -372,7 +372,7 @@ Requiere **hora y ubicación** (Info radio o GPS) y **keps** cargados por el CPS
 
 <img src="manual/es/gps.png" alt="GPS">
 
-Gráfico del cielo (GPS azul, BeiDou naranja, llenos cuando se usan), barras de señal de satélites, latitud/longitud, satélites, altitud, hora UTC y local y localizador Maidenhead del fix arriba a la izquierda. **La tecla de menú enciende/apaga el GPS.** ◀/▶ (o la perilla) alternan latitud y longitud entre grados decimales, grados/minutos/segundos y, con fix, las páginas QR de nuestra propia posición para Android, iPhone y datos APRS. Con fix, el reloj se ajusta desde GPS; APRS y satélites pueden usar la ubicación del GPS.
+Gráfico del cielo (GPS azul, BeiDou naranja, llenos cuando se usan), barras de señal de satélites, latitud/longitud, satélites, altitud, hora UTC y local y localizador Maidenhead del fix arriba a la izquierda. **La tecla de menú enciende/apaga el GPS.** ◀/▶ (o la perilla) alternan latitud y longitud entre grados decimales, grados/minutos/segundos y, con fix, las páginas QR de nuestra propia posición para Android, iPhone y datos APRS. Con fix, el reloj se ajusta desde GPS (si la radio aún no tiene una hora válida, se usa la hora del módulo aunque no haya fix); APRS y satélites pueden usar la ubicación del GPS.
 
 ### Game (Juegos)
 
