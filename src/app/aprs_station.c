@@ -40,6 +40,7 @@
 #include "position.h"
 #include "text.h"
 #include "widgets.h"
+#include "aprs_qr_screen.h"
 
 #define REFRESH_MS   10000 // "3 min" moves on
 #define COMPASS_H    80
@@ -111,6 +112,22 @@ static bool handle(const ui_event_t *ev)
             if ((next >= 0) && (next < total)) {
                 show(next);
             }
+            return true;
+        }
+        if (ev->key == UI_KEY_GREEN) {
+            // Show QR data screen
+            aprq_data_t qr;
+            strncpy(qr.call, entry.text, sizeof(qr.call) - 1);
+            qr.call[sizeof(qr.call) - 1] = 0;
+            qr.has_position = entry.has_location;
+            qr.lat_e6 = entry.latitude_e5 * 10;
+            qr.lon_e6 = entry.longitude_e5 * 10;
+            qr.alt_m = 0;
+            qr.cmt[0] = 0;
+            // copy talker_alias if present as comment
+            strncpy(qr.cmt, entry.talker_alias, sizeof(qr.cmt) - 1);
+            qr.cmt[sizeof(qr.cmt) - 1] = 0;
+            ui_push_titled(&aprs_qr_screen, &qr, ICONS_APRS);
             return true;
         }
     }

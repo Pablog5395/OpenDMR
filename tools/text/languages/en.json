@@ -547,6 +547,11 @@
     "TEXT_NXDN_RATE": "Rate",
     "TEXT_APRS_SOUND": "APRS sound",
     "TEXT_KEY_TG_LIST": "TG list",
-    "TEXT_TG_LIST_DIGITAL_ONLY": "DMR, P25, NXDN only"
+    "TEXT_TG_LIST_DIGITAL_ONLY": "DMR, P25, NXDN only",
+    "TEXT_UI_QR": "QR",
+    "TEXT_UI_QR_PAGE": "Page",
+    "TEXT_UI_QR_ANDROID": "Android map",
+    "TEXT_UI_QR_IPHONE": "iPhone map",
+    "TEXT_UI_QR_DATA": "APRS data"
   }
 }
