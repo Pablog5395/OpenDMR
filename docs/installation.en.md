@@ -140,7 +140,7 @@ writes it in the next step.
 
 Worth doing first:
 
-- **Language**: hold the menu key (the left key under the screen) for the main menu → Options → Language, the menu
+- **Language**: press the menu key (the left key under the screen) for the main menu → Options → Language, the menu
   key switches English / 中文;
 - **Your DMR ID**: Options → General options → User DMR ID (or in the CPS);
 - **Time and date**: main menu → Radio info → Time / Date (with a GPS fix the clock is set by itself: see "GPS" in

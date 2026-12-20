@@ -33,7 +33,7 @@ Todas las capturas de este manual son reales, tomadas de la pantalla de la radio
 
 | Tecla | Qué hace |
 |---|---|
-| **Tecla de menú** (izquierda, bajo la pantalla) | Menú / OK. En las pantallas principales, una **pulsación corta abre la edición** del canal o VFO y una **pulsación larga abre el menú principal** |
+| **Tecla de menú** (izquierda, bajo la pantalla) | Menú / OK. En las pantallas principales, una **pulsación corta abre el menú principal** y una **pulsación larga abre la edición** del canal o VFO |
 | **Tecla de retorno** (derecha, bajo la pantalla) | Atrás / borrar un dígito. **Pulsación larga: ir al inicio.** En canal pasa al VFO; en el VFO vuelve al canal |
 | ▲ ▼ | Canal (modo canal), frecuencia (VFO), moverse en listas |
 | ◀ ▶ | Cambiar el valor de la fila seleccionada; en las pantallas principales, grupo de llamada (DMR/P25/NXDN) o squelch (FM) |
@@ -105,15 +105,15 @@ El último TG/PC elegido en un canal (con `#`, contactos o ◀▶) se guarda en 
 | Potencia | `SK2 + ▶ ◀` |
 | Timeslot / ancho de banda | `*` |
 | Ir al VFO | Tecla de retorno (corta) |
-| Menú principal | Mantener tecla de menú |
-| Editar este canal | Tecla de menú (corta) |
+| Menú principal | Tecla de menú (corta) |
+| Editar este canal | Mantener tecla de menú |
 | Detalles del canal | `SK2 +` tecla de menú |
 
-### Edición del canal (tecla de menú)
+### Edición del canal (mantener la tecla de menú)
 
 <img src="manual/es/channel-edit.png" alt="Edición del canal"> <img src="manual/es/channel-edit-2.png" alt="Edición del canal, más opciones"> <img src="manual/es/channel-value.png" alt="Página de valor">
 
-Las pantallas principales muestran solo el canal; la **tecla de menú** abre una grilla con el nombre del canal (con etiqueta «Edit»), fila para RX y TX, y luego los ajustes en mosaicos (3 por fila). Los triángulos ▲▼ indican que hay más mosaicos arriba/abajo.
+Las pantallas principales muestran solo el canal; **mantener la tecla de menú** abre una grilla con el nombre del canal (con etiqueta «Edit»), fila para RX y TX, y luego los ajustes en mosaicos (3 por fila). Los triángulos ▲▼ indican que hay más mosaicos arriba/abajo.
 
 - **Flechas**: moverse entre mosaicos; ◀ ▶ avanza de a uno (con vuelta), ▲ ▼ sube/baja por columna.
 - **Perilla**: cambia el valor del mosaico seleccionado **al instante**; se guarda al salir o al apagar. No hay OK/Cancelar.
@@ -153,7 +153,7 @@ La tecla de retorno en la pantalla de canal pasa al VFO; de nuevo vuelve al cana
 
 Ambas frecuencias se muestran en tarjetas (RX borde verde, TX borde rojo; los dos últimos dígitos en tamaño pequeño). La frecuencia activa se muestra en blanco con un `^` del color correspondiente debajo de los dígitos que cambia el paso.
 
-### Edición del VFO
+### Edición del VFO (mantener la tecla de menú)
 
 <img src="manual/es/vfo-edit.png" alt="Edición del VFO"> <img src="manual/es/vfo-edit-2.png" alt="Edición del VFO, más mosaicos">
 
@@ -304,7 +304,7 @@ En un canal digital, `SK2 + #` abre la lista rápida de contactos DMR; en un can
 
 ## 10. Menú principal
 
-Se abre manteniendo la **tecla de menú** desde una pantalla principal.
+Se abre pulsando la **tecla de menú** desde una pantalla principal.
 
 <img src="manual/es/main-menu.png" alt="Menú principal"> <img src="manual/es/main-menu-2.png" alt="Menú principal, más opciones">
 

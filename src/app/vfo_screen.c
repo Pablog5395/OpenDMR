@@ -955,8 +955,8 @@ static bool handle_key(const ui_event_t *ev)
         return true;
     }
     if (action != KEYMAP_NONE) {
-        green_down = green_down && (ev->key != UI_KEY_GREEN); // the shortcut's key: not the grid (details) on its
-        red_down = red_down && (ev->key != UI_KEY_RED);       // release, nor leaving (SK2 + the right key)
+        green_down = green_down && (ev->key != UI_KEY_GREEN); // the shortcut's key: not the menu or leaving on its
+        red_down = red_down && (ev->key != UI_KEY_RED);       // release (SK2 + the right key)
         return do_action(action);
     }
     if (quick_keys_home(ev)) {
@@ -975,16 +975,16 @@ static bool handle_key(const ui_event_t *ev)
             step_frequency(((ev->key == UI_KEY_UP) ? 1 : -1), editing_tx); // the one chosen (SK2 + up / down)
             return true;
         case UI_KEY_GREEN:
-            // held: the main menu; a press: the VFO's grid (with SK2: the VFO's details)
+            // held: the VFO's grid; a press: the main menu (with SK2: the VFO's details)
             if ((ev->type == UI_EVENT_KEY_LONG) && green_down) {
                 green_down = false;
-                ui_push(&list_screen, (void *)&main_menu);
+                ui_push(&channel_grid_screen, NULL);
             } else if ((ev->type == UI_EVENT_KEY_RELEASE) && green_down) {
                 green_down = false;
                 if (ev->modifiers & UI_MODIFIER_SK2) {
                     ui_push(&channel_details_screen, NULL);
                 } else {
-                    ui_push(&channel_grid_screen, NULL);
+                    ui_push(&list_screen, (void *)&main_menu);
                 }
             }
             return false;

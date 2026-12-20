@@ -11,7 +11,7 @@ command, its text reply, so a test drives the radio and reads its state by words
     r.ptt(True); ...; r.ptt(False)
     r.home()                       # back to the channel or VFO screen
     r.main_menu('Scan lockouts')   # the main menu, then that row (by its name as shown), opened
-    r.edit('Lockout')              # the editing screen (the menu key), on that tile
+    r.edit('Lockout')              # the editing screen (menu key held), on that tile
     r.tune(144.1)                  # VFO: the receive frequency typed in, checked
     r.wait(lambda s: s['scan'] == 'on', 3)
 
@@ -172,7 +172,7 @@ class Radio:
     def main_menu(self, *rows):
         """The main menu, then each row by name opened in turn: main_menu('Options', 'Display options')"""
         self.home()
-        self.key('green', long=True)
+        self.key('green')
         s = self.wait(lambda s: s['screen'] == 'list')
         for name in rows:
             title = s.get('title')
@@ -182,10 +182,10 @@ class Radio:
         return s
 
     def edit(self, tile=None):
-        """The editing screen of the home screen (the menu key), on that tile if given (its name as shown;
+        """The editing screen of the home screen (the menu key held), on that tile if given (its name as shown;
         'RX' / 'TX' the frequency cards). The right key walks the tiles in reading order (down keeps the column)"""
         self.home()
-        self.key('green')
+        self.key('green', long=True)
         s = self.wait(lambda s: s['screen'] == 'channel_grid')
         if not tile:
             return s
