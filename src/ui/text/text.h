@@ -667,6 +667,8 @@ typedef enum {
     TEXT_FREQ_COPY_NONE,
     TEXT_FM_GPS,
     TEXT_APRS_SOUND,
+    TEXT_KEY_TG_LIST,
+    TEXT_TG_LIST_DIGITAL_ONLY,
     TEXT_COUNT
 } text_id_t;
 
