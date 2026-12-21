@@ -94,6 +94,10 @@
 #define RX_END_BEEP_MS     150 // the carrier end beep waits this long, a new carrier in it cancels both
 #define BEEP_RX_CARRIER    0x04 // settings.beep_options
 
+// Flag set by the Freq copy screen while it uses its probe channel: prevents arming the FSK receiver on that probe,
+// so the chip stays in normal FM mode for the tone scan.
+bool freq_copy_active = false;
+
 // Receive
 // Scanning a digital channel: the strongest reading since the retune (SCAN_SETTLE_MS on), and how many were taken
 static volatile uint8_t scan_peak;
@@ -600,7 +604,9 @@ void receive_on(void)
     trx_set_frequency(rs.channel.rx_freq, wide);
     trx_receive(wide);
     trx_set_rx_tone(is_fm() ? rs.channel.rx_tone : CODEPLUG_CSS_NONE);
-    mdc_rx_arm(is_fm()); // MDC1200 callers (#472); after a transmission as well (the FSK transmitter leaves it off)
+    if (!freq_copy_active) {
+        mdc_rx_arm(is_fm()); // MDC1200 callers (#472); after a transmission as well (the FSK transmitter leaves it off)
+    }
 }
 
 // The channel asked for (radio_set_channel())

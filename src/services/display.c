@@ -200,6 +200,11 @@ void display_light_key(bool sk1_alone)
     trigger(true);
 }
 
+bool display_light_is_lit(void)
+{
+    return lit;
+}
+
 void display_light_tick(uint32_t elapsed_ms)
 {
     uint8_t mode = settings.backlight_mode;

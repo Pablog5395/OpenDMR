@@ -48,4 +48,8 @@ void display_theme_choose(uint8_t choice); // saved, applied
 void display_theme_step(int direction);   // the next (previous) of the menu's themes, then auto
 void display_theme_apply(void);
 
+// La pantalla está encendida: true cuando el backlight está encendido (aplicado desde una tecla, el audio o el
+// temporizador), false cuando está apagado (modo suspensión). Se usa para despertar primero con la tecla home.
+bool display_light_is_lit(void);
+
 #endif

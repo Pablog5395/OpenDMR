@@ -60,6 +60,8 @@
 #include "vfo_screen.h"
 #include "freq_copy_screen.h"
 
+extern bool freq_copy_active;
+
 #define FC_TICK_MS         10
 #define FC_SETTLE_MS       60     // after a retune, before the carrier / the chip's scan is believed
 #define FC_SCAN_WINDOW_MS  400    // one 0.2 s chip sweep, and the time to see it finish
@@ -180,6 +182,7 @@ static void save_context(void)
         saved_filter = settings.analog_filter_level;
         saved_scanning = radio_is_scanning();
         context_saved = true;
+        freq_copy_active = true;
     }
     settings.analog_filter_level = 1; // the chip's CTCSS / DCS gate: ANALOG_FILTER_CSS
     radio_set_scanning(true);
@@ -193,6 +196,7 @@ static void restore_context(void)
     settings.analog_filter_level = saved_filter;
     radio_set_scanning(saved_scanning);
     context_saved = false;
+    freq_copy_active = false;
 }
 
 static uint32_t band_middle(void)

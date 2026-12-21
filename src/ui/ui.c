@@ -42,6 +42,7 @@
 #include "radio.h"
 #include "ui.h"
 #include "widgets.h"
+#include "display.h"
 
 #define STACK_DEPTH      8
 #define QUEUE_LENGTH     16
@@ -65,6 +66,7 @@ static int depth = 0;
 static bool removing = false; // in leave(): the level is taken off (ui_removing()), not covered
 static bool redraw = false;
 static bool redraw_now = false; // a key or the knob changed the screen: drawn without waiting
+static bool red_swallow = false; // red key wake flag while display off
 static uint32_t frame_ms;         // the last frame's start (systime_get_ms())
 #define UI_FRAME_MIN_MS 50      // between frames drawn for anything but a key: 20 a second at most
 
@@ -638,6 +640,30 @@ static void ui_task(void *arg)
         }
         if (notice_event(&ev)) {
             continue;
+        }
+
+        // Pantalla apagada: la tecla home (casita, UI_KEY_RED) primero enciende el backlight sin ejecutar su
+        // acción; la siguiente pulsación la ejecuta. Opción B de "despertar primero, actuar después".
+        if ((ev.key == UI_KEY_RED) &&
+            ((ev.type == UI_EVENT_KEY_PRESS) || (ev.type == UI_EVENT_KEY_RELEASE) ||
+             (ev.type == UI_EVENT_KEY_LONG) || (ev.type == UI_EVENT_KEY_REPEAT))) {
+            if (!display_light_is_lit() && !red_swallow) {
+                display_apply_brightness(); // enciende el backlight sin pasar al modo de acción
+                red_swallow = true;
+            }
+            if (red_swallow) {
+                if (ev.type == UI_EVENT_KEY_RELEASE) {
+                    if (ev.long_press) {
+                        // pulsación larga: el release se traga (la acción no se ejecuta)
+                        red_swallow = false;
+                        continue;
+                    }
+                    // pulsación corta: el release se deja pasar para que la pantalla ejecute la acción
+                    red_swallow = false;
+                } else {
+                    continue;
+                }
+            }
         }
 
         // The event changes the screens' data, or the screens: then the radio on the channel they make now (once,
