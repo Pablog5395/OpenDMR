@@ -72,6 +72,7 @@
                                                     // sweeps on, the cursor picks one)
 #define EXTRA_OPTION_APRS_SOUND_OFF      (1UL << 27) // the speaker silent on the channels that receive APRS, the packets
                                                     // still decoded (#542; radio_rx.c; off: they play as FM)
+#define EXTRA_OPTION_SHOW_CHANNEL_DIST   (1UL << 29) // show channel distance in km on the channel screen (off: hidden)
 
 // Bits 19 - 26: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
 #define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 19

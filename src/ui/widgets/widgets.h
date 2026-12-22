@@ -228,6 +228,7 @@ typedef struct {
     bool line_right_monitor; // and the monitor is on (#313): ICONS_SOUND instead, both in the warning colour
     const char *fm_position; // own GPS position in DMS on an FM channel (channel_screen.c); NULL: none
     bool fm_position_fix;    // fm_position is a fix (not "GPS --"): use the larger bold font
+    const char *line_distance; // channel distance in km (e.g. "12.3km" or "24km"), ICONS_LOCATION chip; NULL: none
     const char *recent[CHANNEL_PANEL_RECENT];        // the last heard callers ("EA1ABC John"); NULL: no row
     const char *recent_detail[CHANNEL_PANEL_RECENT]; // after the caller: the talk group or "PC"; NULL: none
     const char *recent_when[CHANNEL_PANEL_RECENT];   // right aligned on the row, e.g. "3 min"
