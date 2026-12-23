@@ -382,9 +382,15 @@ static bool handle(const ui_event_t *ev)
         take();
         return true;
     }
-    if (press && (ev->key == UI_KEY_HASH) && !entry.own_only) {
-        next_type();
-        return true;
+    if (press && (ev->key == UI_KEY_HASH)) {
+        if (entry.type == ENTRY_DGID) {
+            ui_push(&number_entry_screen, NUMBER_ENTRY_YSF_ROOM);
+            return true;
+        }
+        if (!entry.own_only) {
+            next_type();
+            return true;
+        }
     }
     if (repeat && ((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN)) && (entry.type != ENTRY_ALL)) {
         // the contacts as the menu lists (down: the next one), the numbers up: + 1
