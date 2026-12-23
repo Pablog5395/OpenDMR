@@ -602,6 +602,7 @@ typedef enum {
     TEXT_SSTV_NOT_SENT,
     TEXT_SSTV_CLEAR,
     TEXT_SSTV_DELETED,
+    TEXT_KEY_YSF_MENU,
     TEXT_COUNT
 } text_id_t;
 

@@ -566,10 +566,22 @@ static const afrx_ops_t ops, hotspot_ops;
 static uint8_t dtmf_seq[CODEPLUG_DTMF_CODE_LENGTH];
 static uint8_t dtmf_len;
 
-// The one-shot transmission pending, if any: DTMF or GPS. One value, claimed in a critical section, so two tasks
-// asking at once cannot both pass the check and leave one of the two pending forever.
-enum { DATA_NONE, DATA_DTMF, DATA_GPS };
+// The one-shot transmission pending, if any: DTMF, GPS, or a Wires-X command. One value, claimed in a critical
+// section, so two tasks asking at once cannot both pass the check and leave one of the two pending forever.
+enum { DATA_NONE, DATA_DTMF, DATA_GPS, DATA_WX };
 static volatile uint8_t data_pending = DATA_NONE;
+
+// Wires-X command pending to send: the raw command bytes (FI=CC header + data), framed as Yaesu does:
+// [seq][datos..][0x03][crc], sent as Data FR frames (one or more, 20 bytes in the first, 40 in each following).
+static uint8_t wx_cmd[44];
+static uint8_t wx_cmd_len;
+static volatile bool wx_cmd_pending;
+static volatile uint8_t wx_cmd_frames;
+
+// Wires-X transmission statistics, read over the cable
+volatile uint8_t ysf_wx_tx_ok;
+volatile uint8_t ysf_wx_tx_fail;
+volatile uint8_t ysf_wx_underruns;
 
 // A YSF position beacon: one short DN transmission (no voice) with the DT1/DT2 fields. The
 // position is encoded when asked for, so it is the one the operator saw.
@@ -606,6 +618,7 @@ static void dtmf_put_frame(const uint8_t *dibits)
 }
 
 static void gps_data(void);
+static void wx_data(void);
 
 // The pending transmission claimed, or false: DTMF or GPS already pending (the check and the set under one lock).
 // The receiver is checked here too: a request that raced with ysf_radio_stop() must not leave a claim behind.
@@ -792,7 +805,115 @@ static void data(void)
         gps_data();
     } else if (data_pending == DATA_DTMF) {
         dtmf_data();
+    } else if (data_pending == DATA_WX) {
+        wx_data();
     }
+}
+
+// A Wires-X command as Data FR frames: preamble, header, one or more data frames, terminator.
+// Frames: fn=1 carries up to 20 bytes in DCH-2; each following fn up to 40 (DCH-1 + DCH-2).
+static void wx_data(void)
+{
+    wx_cmd_pending = false;
+    if (wx_cmd_len == 0) {
+        data_pending = DATA_NONE;
+        ysf_wx_tx_fail++;
+        return;
+    }
+    if (afrx_ptt_held()) { // the operator's PTT came in: not sent
+        data_pending = DATA_NONE;
+        ysf_wx_tx_fail++;
+        return;
+    }
+    afrx_fifo_prepare(ysf_tx_dev);
+    dtmf_keyed = false;
+
+    char src[16];
+    codeplug_get_radio_name(src);
+    src[YSF_CALL_LEN] = 0;
+    const char *dst = "**********"; // ALL
+
+    // Wires-X frame: FI=CC, DT=DATA_FR, the command bytes in DCH-2 of fn=1, then DCH-1+DCH-2 of following
+    ysf_fich_t f = {.fi = YSF_FI_CC, .cs = 2, .cm = 0, .ft = 6, .dev = 0, .dt = YSF_DT_DFR,
+                    .sc = (uint8_t)(tx_dgid & 0x7F)};
+
+    uint32_t lead = (ysf_tx_lead > TX_LEAD_MAX) ? TX_LEAD_MAX : ysf_tx_lead;
+    while ((lead > 0) && !dtmf_abort) {
+        uint32_t k = (lead > YSF_FRAME_DIBITS) ? YSF_FRAME_DIBITS : lead;
+        while (p25_phy_tx_room() < YSF_FRAME_DIBITS + 144) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        ysf_tx_preamble(tx_dibits, (int)k);
+        p25_phy_tx_put(tx_dibits, (int)k);
+        lead -= k;
+    }
+    if (dtmf_abort) {
+        data_pending = DATA_NONE;
+        ysf_wx_tx_fail++;
+        return;
+    }
+    bool started = false;
+
+    // Frame 1: header with up to 20 bytes of the command in DCH-2
+    f.fn = 1;
+    uint8_t dch1[20], dch2[20];
+    memset(dch1, 0, sizeof(dch1));
+    memset(dch2, 0, sizeof(dch2));
+    uint8_t n1 = (wx_cmd_len > 20) ? 20 : wx_cmd_len;
+    memcpy(dch2, wx_cmd, n1);
+    ysf_tx_vd2(&f, dch1, dch2, tx_dibits);
+    if (!dtmf_keyed) {
+        started = afrx_fifo_key(ysf_tx_low_power != 0);
+        if (started) {
+            dtmf_keyed = true;
+        } else {
+            data_pending = DATA_NONE;
+            ysf_wx_tx_fail++;
+            return;
+        }
+    }
+    dtmf_put_frame(tx_dibits);
+
+    // Following frames: up to 40 bytes each (DCH-1 + DCH-2)
+    uint8_t off = n1;
+    int fn = 2;
+    while (off < wx_cmd_len && started && !dtmf_abort) {
+        f.fn = (uint8_t)fn++;
+        memset(dch1, 0, sizeof(dch1));
+        memset(dch2, 0, sizeof(dch2));
+        uint8_t n2 = (wx_cmd_len - off > 40) ? 40 : (wx_cmd_len - off);
+        memcpy(dch1, wx_cmd + off, n2);
+        off += n2;
+        ysf_tx_vd2(&f, dch1, dch2, tx_dibits);
+        dtmf_put_frame(tx_dibits);
+    }
+
+    // Terminator
+    if (started && !dtmf_abort) {
+        f.fn = (uint8_t)fn;
+        ysf_tx_hc_tc(&f, YSF_FI_TC, dst, src, tx_dibits);
+        dtmf_put_frame(tx_dibits);
+    }
+    afrx_fifo_finish(started && !dtmf_abort);
+    data_pending = DATA_NONE;
+    ysf_wx_tx_ok += (started && !dtmf_abort) ? 1 : 0;
+    ysf_wx_tx_fail += (!started || dtmf_abort) ? 1 : 0;
+}
+
+// Send a Wires-X command as Data FR frames: the raw command bytes (e.g. {0x5D,0x23,0x5F,
+// '0','0','0','1','4'} for connect to room 00014). Transmits preamble + header + data frame(s) + terminator.
+// false if another transmission is in progress or the command is empty/too long.
+bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len)
+{
+    if (data == NULL || len == 0 || len > 40 ||
+        wx_cmd_pending || afrx_transmitting() || !afrx_running(&ops)) {
+        return false;
+    }
+    memcpy(wx_cmd, data, len);
+    wx_cmd_len = len;
+    wx_cmd_pending = true;
+    afrx_data();
+    return true;
 }
 
 bool ysf_radio_send_dtmf(const uint8_t *code)
@@ -1185,4 +1306,23 @@ bool ysf_radio_call(ysf_call_t *out)
 bool ysf_radio_heard_within(uint32_t ms)
 {
     return heard && ((xTaskGetTickCount() - heard_at) < pdMS_TO_TICKS(ms));
+}
+
+const char *ysf_radio_wx_block_reason(void)
+{
+    if (wx_cmd_pending) {
+        return "wx command pending";
+    }
+    if (afrx_transmitting()) {
+        return "transmitting";
+    }
+    if (!afrx_running(&ops)) {
+        return "receiver not running";
+    }
+    return NULL;
+}
+
+bool ysf_radio_running(void)
+{
+    return afrx_running(&ops);
 }

@@ -79,6 +79,22 @@ bool ysf_radio_transmitting(void);
 // The DG-ID of the call is not changed. false: no YSF receiver running, nothing pending, or an empty code.
 bool ysf_radio_send_dtmf(const uint8_t *code);
 
+// Send a Wires-X command as Data FR frames (FI=CC, DT=DATA_FR): the raw command bytes (e.g. {0x5D,0x23,0x5F,
+// '0','0','0','1','4'} for connect to room 00014). Transmits preamble + header + data frame(s) + terminator.
+// false if another transmission is in progress or the command is empty/too long.
+bool ysf_radio_send_wx_command(const uint8_t *data, uint8_t len);
+
+// Diagnostics for the Wires-X screen: why a command cannot be queued now (NULL: it can), and whether the YSF
+// receiver (the afrx task) is the one running.
+const char *ysf_radio_wx_block_reason(void);
+bool ysf_radio_running(void);
+
+// Wires-X commands put on the air, transmissions that could not key, and the
+// underruns of the last one (0: it went out whole).
+extern volatile uint8_t ysf_wx_tx_ok;
+extern volatile uint8_t ysf_wx_tx_fail;
+extern volatile uint8_t ysf_wx_underruns;
+
 // A standalone position beacon (no voice): two DN cycles with DT1/DT2, sent by the receiver's task.
 // false: no usable position, the radio name has no callsign, a DTMF/GPS transmission is already pending,
 // or the YSF receiver is busy. The result: gps_busy() while it is on the air, then gps_ok().
