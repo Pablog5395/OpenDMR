@@ -336,6 +336,7 @@ void aprs_rx_update(void)
     // Not in a scan, but in the dual watch when it stays on the path (the 135 ms between paths too short for it), or
     // on the APRS listening frequency in the background
     bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held) || radio_aprs_bg_active();
+    bool frames = (aprs_rx_asked || aprs_rx_channel) && !aprs_tuned_away(); // decode the APRS frames too
     bool want = aprs_is_active() && is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
                 (aprs_rx_asked || (aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF)));
 
@@ -352,7 +353,7 @@ void aprs_rx_update(void)
     }
     // The background APRS window decodes silently: no speaker playback (the channel's sound stays off; the APRS
     // receiver records the baseband without playing it)
-    rs.aprs_running = aprs_radio_start(!aprs_bg_active && !rs.broadcast_needs_amp && !audio_sw_broadcast);
+    rs.aprs_running = aprs_radio_start(!aprs_bg_active && !rs.broadcast_needs_amp && !audio_sw_broadcast, frames);
     if (rs.aprs_running) {
         bool amp = rs.audio_needs_amp; // the squelch open: its sound stops while the switch moves
 
