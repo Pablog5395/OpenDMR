@@ -51,7 +51,6 @@
 #include "codeplug.h"
 #include "icons.h"
 #include "gps_screen.h"
-#include "qr_screen.h"
 
 #define SKY_CX       120
 #define SKY_CY       100
@@ -139,6 +138,21 @@ static bool gps_has_position(void)
     return gps_position(&latitude, &longitude);
 }
 
+// Our position as a QR code (qr_screen.h), labelled with the radio's name
+static void own_qr_open(void)
+{
+    char name[10];
+    int32_t latitude;
+    int32_t longitude;
+
+    if (!gps_position(&latitude, &longitude)) {
+        ui_notify(TEXT_UI_NO_FIX, TEXT_COUNT, UI_NOTICE_ERROR, 2000);
+        return;
+    }
+    codeplug_get_radio_name(name);
+    qr_screen_open(name, latitude * 10, longitude * 10, ICONS_LOCATION); // 1/10000 degree here
+}
+
 // LEFT / RIGHT: decimal degrees, degrees / minutes / seconds, and the QR pages when there is a fix
 static void cycle_position_view(int direction)
 {
@@ -147,18 +161,67 @@ static void cycle_position_view(int direction)
             dms = true;
         } else if (gps_has_position()) {
             dms = false;
-            qr_screen_open_own();
+            own_qr_open();
         } else {
             dms = false;
         }
     } else if (dms) {
         dms = false;
     } else if (gps_has_position()) {
-        qr_screen_open_own();
+        own_qr_open();
     } else {
         dms = true;
     }
 }
+
+// The menu key's list: GPS on / off, our position as a QR code
+static void gps_switch_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(gps_is_on() ? TEXT_ON : TEXT_OFF));
+}
+
+static void gps_switch_change(int direction, uint8_t modifiers)
+{
+    (void)direction;
+    (void)modifiers;
+    settings.gps = (gps_is_on() ? GPS_MODE_OFF : GPS_MODE_ON); // the NMEA output (general options) ends too
+    settings_changed();
+    gps_set_enabled(gps_is_on());
+}
+
+static const ui_custom_t gps_switch = {
+    .format = gps_switch_format,
+    .change = gps_switch_change,
+    .is_bool = true,
+};
+
+static void position_qr_format(char *buffer, size_t size)
+{
+    buffer[0] = '\0'; // an action, no value
+    (void)size;
+}
+
+static void position_qr_select(void)
+{
+    ui_pop(); // back from the code: the GPS page
+    own_qr_open();
+}
+
+static const ui_custom_t position_qr = {
+    .format = position_qr_format,
+    .select = position_qr_select,
+};
+
+static const ui_item_t gps_menu_items[] = {
+    {TEXT_GPS, ICONS_COUNT, UI_ITEM_CUSTOM, &gps_switch, NULL},
+    {TEXT_POSITION_QR, ICONS_COUNT, UI_ITEM_CUSTOM, &position_qr, NULL},
+};
+
+static const ui_list_t gps_menu = {
+    .title = TEXT_GPS,
+    .items = gps_menu_items,
+    .count = sizeof(gps_menu_items) / sizeof(gps_menu_items[0]),
+};
 
 static void enter(void *arg)
 {

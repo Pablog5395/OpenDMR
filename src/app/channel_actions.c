@@ -53,6 +53,7 @@
 #include "dual_watch.h"
 #include "ident_screen.h"
 #include "tetra_radio.h"
+#include "ysf_wiresx_screen.h"
 
 // Bits of settings.bitfield_options (the main firmware's BIT_x)
 #define BIT_DUAL_WATCH    (1UL << 10) // BIT_DUAL_WATCH
@@ -86,6 +87,7 @@ enum {
     A_VFO_TO_CHANNEL,
     A_VFO_TO_NEW,
     A_ADD_TO_ZONE, // append this channel to a zone (channels, not a VFO)
+    A_WIRESX,      // the Wires-X host list (YSF channels and VFOs)
     A_DETAILS,     // the channel details screen: every item of the channel or VFO
     A_IDENTIFY,    // the VFO's digital mode identified (ident_screen.c, #573)
     A_TETRA_VOICE, // a TETRA call's speech played (tetra_radio.c): not saved, off at power on
@@ -96,10 +98,10 @@ enum {
 // places on both, then the channel's or the VFO's own settings, then the actions
 static const uint8_t channel_items[] = {A_DUAL_WATCH,     A_TETRA_VOICE,    A_FILTER,       A_DMR_FILTER,  A_CC_SCAN,
                                         A_TS_FILTER,      A_LOCKOUT,        A_TALKAROUND,   A_DISTANCE_SORT,
-                                        A_ADD_TO_ZONE,    A_CHANNEL_TO_VFO, A_VFO_TO_CHANNEL, A_DETAILS};
+                                        A_ADD_TO_ZONE,    A_CHANNEL_TO_VFO, A_VFO_TO_CHANNEL, A_WIRESX, A_DETAILS};
 static const uint8_t vfo_items[] = {A_DUAL_WATCH, A_TETRA_VOICE, A_FILTER,    A_DMR_FILTER, A_CC_SCAN,    A_TS_FILTER,
                                     A_LOCKOUT,    A_VFO_AB,      A_TONE_SCAN, A_SCAN_LOW,   A_SCAN_HIGH,  A_SWAP,
-                                    A_RX_TO_TX,   A_TX_TO_RX,    A_IDENTIFY,  A_VFO_TO_NEW, A_DETAILS};
+                                    A_RX_TO_TX,   A_TX_TO_RX,    A_IDENTIFY,  A_VFO_TO_NEW, A_WIRESX, A_DETAILS};
 
 static const char *const dmr_filter_names[DMR_FILTERS] = {NULL, "TG", "Ct", "TGL"};
 static const char *const tone_scan_names[TONE_SCAN_TYPES] = {NULL, "CTCSS", "DCS", "iDCS"};
@@ -150,6 +152,15 @@ static bool tetra_here(void)
         return vfo_screen_vfo(vfo_screen_current())->mode == CODEPLUG_MODE_TETRA;
     }
     return load_channel() && (channel.mode == CODEPLUG_MODE_TETRA);
+}
+
+// The Wires-X host list is for a YSF channel or VFO only
+static bool wiresx_possible(void)
+{
+    if (ref() < 0) {
+        return vfo_screen_vfo(vfo_screen_current())->mode == CODEPLUG_MODE_YSF;
+    }
+    return load_channel() && (channel.mode == CODEPLUG_MODE_YSF);
 }
 
 static bool talkaround_possible(void)
@@ -218,6 +229,9 @@ void channel_actions_change(int item, int direction)
             return;
         case A_TETRA_VOICE:
             tetra_radio_set_voice(on);
+            return;
+        case A_WIRESX:
+            ui_push(&ysf_wiresx_screen, NULL);
             return;
         case A_DISTANCE_SORT:
             settings_set_option(BIT_DISTANCE_SORT, on && !in_all_channels());
@@ -395,7 +409,7 @@ static const char *on_off(bool on)
 bool channel_actions_is_bool(int item)
 {
     return (item == A_CC_SCAN) || (item == A_TS_FILTER) || (item == A_DUAL_WATCH) || (item == A_TALKAROUND) ||
-           (item == A_DISTANCE_SORT) || (item == A_TETRA_VOICE);
+           (item == A_DISTANCE_SORT) || (item == A_TETRA_VOICE) || (item == A_WIRESX);
 }
 
 void channel_actions_format(int item, char *label, size_t label_size, char *value, size_t value_size)
@@ -411,7 +425,8 @@ void channel_actions_format(int item, char *label, size_t label_size, char *valu
         {A_TONE_SCAN, TEXT_TONE_SCAN},         {A_SCAN_LOW, TEXT_SCAN_LOW},
         {A_SCAN_HIGH, TEXT_SCAN_HIGH},         {A_CHANNEL_TO_VFO, TEXT_CHANNELTOVFO},
         {A_VFO_TO_CHANNEL, TEXT_VFOTOCHANNEL}, {A_VFO_TO_NEW, TEXT_VFOTONEWCHANNEL},
-        {A_ADD_TO_ZONE, TEXT_TILE_ADD_TO_ZONE},     {A_DETAILS, TEXT_TILE_DETAILS},
+        {A_ADD_TO_ZONE, TEXT_TILE_ADD_TO_ZONE},     {A_WIRESX, TEXT_KEY_YSF_MENU},
+        {A_DETAILS, TEXT_TILE_DETAILS},
         {A_IDENTIFY, TEXT_IDENTIFY},           {A_TETRA_VOICE, TEXT_TETRA_VOICE},
     };
     const char *shown = "";
@@ -502,7 +517,8 @@ int channel_actions_items(uint8_t *items, int max)
         bool of_use = ((list[i] != A_TALKAROUND) || talkaround_possible()) &&
                       ((list[i] != A_DISTANCE_SORT) || !in_all_channels()) &&
                       ((list[i] != A_TONE_SCAN) || tone_scan_possible()) &&
-                      ((list[i] != A_TETRA_VOICE) || tetra_here());
+                      ((list[i] != A_TETRA_VOICE) || tetra_here()) &&
+                      ((list[i] != A_WIRESX) || wiresx_possible());
 
         if (of_use) {
             items[count++] = list[i];

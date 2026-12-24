@@ -106,6 +106,24 @@ void extra_options_set_scan_threshold(int dbm)
     }
 }
 
+uint8_t extra_options_qr_map(void)
+{
+    uint32_t map = (block.bits & EXTRA_OPTIONS_QR_MAP_MASK) >> EXTRA_OPTIONS_QR_MAP_SHIFT;
+
+    return (map < QR_MAPS) ? (uint8_t)map : QR_MAP_GEO;
+}
+
+void extra_options_set_qr_map(uint8_t map)
+{
+    uint32_t bits = (block.bits & ~EXTRA_OPTIONS_QR_MAP_MASK) |
+                    ((uint32_t)((map < QR_MAPS) ? map : QR_MAP_GEO) << EXTRA_OPTIONS_QR_MAP_SHIFT);
+
+    if (bits != block.bits) {
+        block.bits = bits;
+        (void)flash_write(ADDRESS, (const uint8_t *)&block, sizeof(block));
+    }
+}
+
 uint8_t extra_options_sat_elevation(void)
 {
     uint8_t stored = block.sat_elevation; // degrees + 1
@@ -146,7 +164,7 @@ uint32_t extra_options_p25_hang_ms(void)
 
 uint8_t extra_options_font_size(void)
 {
-    uint8_t size = (uint8_t)((block.bits & EXTRA_OPTION_FONT_SIZE_MASK) >> 14);
+    uint8_t size = (uint8_t)((block.bits & EXTRA_OPTION_FONT_SIZE_MASK) >> EXTRA_OPTION_FONT_SIZE_SHIFT);
 
     return (size > EXTRA_OPTION_FONT_SIZE_LARGE) ? EXTRA_OPTION_FONT_SIZE_NORMAL : size;
 }
@@ -158,7 +176,7 @@ void extra_options_set_font_size(uint8_t size)
     if (size > EXTRA_OPTION_FONT_SIZE_LARGE) {
         size = EXTRA_OPTION_FONT_SIZE_LARGE;
     }
-    bits = (block.bits & ~EXTRA_OPTION_FONT_SIZE_MASK) | ((uint32_t)size << 14);
+    bits = (block.bits & ~EXTRA_OPTION_FONT_SIZE_MASK) | ((uint32_t)size << EXTRA_OPTION_FONT_SIZE_SHIFT);
     if (bits != block.bits) {
         block.bits = bits;
         (void)flash_write(ADDRESS, (const uint8_t *)&block, sizeof(block));

@@ -79,9 +79,13 @@
 #include "tx_target.h"
 #include "number_entry.h"
 #include "ysf_hash.h"
+#include "ysf_wiresx.h"
+#include "ysf_wiresx_screen.h"
 #include "fm_radio.h"
+#include "freq_copy_screen.h"
 #include "contacts.h"
 #include "aprs.h"
+#include "gps.h"
 #include "scan_zones.h"
 
 #define S_METER_Y 250 // the compact one over the bottom bar, as on the VFO screen
@@ -110,6 +114,7 @@ static int zone_number = 0;
 static bool zone_changed = false; // a channel was added to the zone from a menu: read it again on entry
 static int position = 0;
 static bool green_down = false; // the left / right key went down on this screen: a release from a list isn't ours
+static bool target_restored; // the saved channel TG restored after boot (tx_target_restore())
 static bool red_down = false;
 static bool reversed = false;      // RX and TX frequencies swapped (reverse repeater)
 static int direct_channel = 0;     // a channel number being typed
@@ -379,8 +384,14 @@ static void load(void)
         strcpy(channel.name, "--");
     }
     if (number != temp.number) {
-        channel_screen_forget_changes();
-        temp.number = number;
+        if ((number != 0) && !target_restored) {
+            target_restored = true;
+            tx_target_restore(); // the last TG picked on this channel before power off
+            temp.number = number;
+        } else {
+            channel_screen_forget_changes();
+            temp.number = number;
+        }
         return;
     }
     if (temp.what & TEMP_SQL) {
@@ -549,6 +560,9 @@ static void enter(void *arg)
     int current = (settings_valid() && (settings.current_zone >= 0)) ? settings.current_zone : 0;
 
     (void)arg;
+    /* Al entrar (también al volver de otra pantalla: Wires-X, last heard...) se
+       dibuja el cuadro entero para no dejar fantasmas de la pantalla anterior. */
+    fb_invalidate();
     ysf_hash_cancel();
     green_down = false;
     red_down = false;
@@ -803,7 +817,7 @@ static bool do_action(keymap_action_t action)
             }
             break;
         case KEYMAP_MODE: // FM, AM, USB, LSB, DMR
-            channel.mode = codeplug_mode_step(channel.mode, 1);
+            channel.mode = codeplug_mode_step_for_frequency(channel.rx_freq, channel.mode, 1);
             keep(TEMP_MODE);
             ui_key_beep((channel.mode == CODEPLUG_MODE_FM) ? SOUND_KEY_FIRST_ITEM : SOUND_KEY);
             break;
@@ -834,6 +848,15 @@ static bool do_action(keymap_action_t action)
             break;
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);
+            break;
+        case KEYMAP_WIRESX:
+            if (channel.mode != CODEPLUG_MODE_YSF) {
+                return false;
+            }
+            ui_push(&ysf_wiresx_screen, NULL);
+            break;
+        case KEYMAP_FREQ_COPY:
+            ui_push(&freq_copy_screen, NULL);
             break;
         case KEYMAP_SCAN:
         case KEYMAP_SCAN_DOWN:
@@ -1142,7 +1165,7 @@ static void draw(void)
 
     if ((channel.mode == CODEPLUG_MODE_DMR) && frame_dmr_call(&call)) {
         format_names(zone_text, sizeof(zone_text), name, sizeof(name));
-        qso_panel_draw(&call, name, power_text());
+        qso_panel_draw(&call, name, codeplug_colour_code(&channel), power_text());
         return;
     }
     if ((channel.mode == CODEPLUG_MODE_P25) && frame_p25_call(&p25) && p25.src_known) {

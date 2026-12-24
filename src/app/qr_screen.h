@@ -26,18 +26,22 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-// The QR codes of a heard APRS station (qr_screen.c): its position in a phone's map app (Android's geo:, or Apple
-// Maps), and its raw data as JSON for an app of one's own. Opened with the menu key from the station's details screen
-// (aprs_station.c); left / right (or up / down) turn the pages. A station without a position has its data page only.
+// A position as a QR code for a phone's camera (#640): an APRS station's (aprs_station.c) or ours (gps_screen.c).
+// A link of the map chosen in the APRS options (QR map: extra_options.h QR_MAP_x) first; UP / DOWN or the knob the others.
 #ifndef QR_SCREEN_H
 #define QR_SCREEN_H
 
+#include <stdint.h>
+
+#include "text.h"
 #include "ui.h"
 
 extern const ui_screen_t qr_screen;
-// The station's QR codes, from its callsign: stays until the back key
-void qr_screen_open(const char *callsign);
-// The radio's own position QR codes (GPS screen): Android / iPhone map and APRS data, stays until the back key
-void qr_screen_open_own(void);
+
+// The QR screen on top for the position (1/100000 degree), labelled with the callsign; icon: its title's (icons.h)
+void qr_screen_open(const char *callsign, int32_t latitude_e5, int32_t longitude_e5, uint8_t icon);
+
+// The name of a map (QR_MAP_x)
+text_id_t qr_screen_map_name(uint8_t map);
 
 #endif

@@ -67,8 +67,7 @@
 #define TIMER_Y       180
 #define TIMER_BAR_Y   240
 #define TIMER_BAR_H   8
-#define POSITION_Y    250 // the FM channel's GPS position, under the timer bar
-#define POSITION_H    26
+#define POSITION_Y    250 // the own GPS position (Display options), under the timer bar
 // The refused page, no cards: the reason large in the warning (or transmit) colour, the hint under it, a separator,
 // then what was to be transmitted (the title, the frequency)
 #define REFUSED_RIGHT      (FB_WIDTH - WIDGET_SAFE)
@@ -590,32 +589,6 @@ static void draw_refused(void)
 
 // The time left of the timeout (with its bar), or the time elapsed without one: the time large on the left, what it
 // is on the right on its baseline
-// The FM channel's own GPS position, in degrees, minutes and seconds, centred under the timer while transmitting
-static void draw_fm_position(void)
-{
-    char buffer[40];
-    int32_t latitude, longitude;
-    bool fix = false;
-    const font_t *font;
-
-    if ((tx.channel.mode != CODEPLUG_MODE_FM) || extra_option(EXTRA_OPTION_FM_GPS_OFF)) {
-        return;
-    }
-    if (gps_position(&latitude, &longitude)) {
-        position_format_dms(buffer, sizeof(buffer), latitude * 10, longitude * 10); // 1/10000 -> 1/100000 deg
-        fix = true;
-    } else if (settings.gps >= GPS_MODE_ON) {
-        snprintf(buffer, sizeof(buffer), "%s --", text(TEXT_GPS));
-    } else {
-        snprintf(buffer, sizeof(buffer), "%s %s", text(TEXT_GPS), text(TEXT_OFF));
-    }
-    font = (fix && (font_text_width(&font_roboto20_bold, buffer) <= (FB_WIDTH - (2 * WIDGET_SAFE))))
-               ? &font_roboto20_bold
-               : &font_roboto17_bold;
-    draw_text(FB_WIDTH / 2, POSITION_Y + ((POSITION_H - font->line_height) / 2), buffer, font, FONT_ALIGN_CENTER,
-              THEME_COLOUR_WARNING);
-}
-
 static void draw_timer(void)
 {
     uint32_t tot = tx.channel.tot * TOT_UNIT_S;
@@ -702,7 +675,9 @@ static void draw(void)
         chip_add(ICONS_COUNT, cc, THEME_COLOUR_TEXT_DIM, false);
     }
     draw_timer();
-    draw_fm_position();
+    if (extra_option(EXTRA_OPTION_OWN_POSITION)) {
+        own_position_draw(POSITION_Y, OWN_POSITION_ROW_H, &font_roboto20); // the own GPS position, to read it out (#681)
+    }
     draw_bottom();
 }
 

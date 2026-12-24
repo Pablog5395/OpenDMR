@@ -117,7 +117,6 @@ radio_request_t radio_aprs_send(const uint8_t *bits, uint16_t bit_count, bool ba
 // transmitting or scanning. The speaker gets the audio through the baseband meanwhile.
 #define RADIO_APRS_RX_CABLE     0x01
 #define RADIO_APRS_RX_SATELLITE 0x02
-#define RADIO_APRS_RX_SSTV      0x04
 void radio_aprs_receive(uint8_t who, bool on);
 
 // A data burst on the DMR channel (APRS over DMR: an LRRP report). The caller's functions drive the DMR engine; the
@@ -152,6 +151,7 @@ uint8_t radio_noise(void);      // the last noise reading (the RSSI screen)
 void radio_monitor(const codeplug_channel_t *channel);
 bool radio_monitoring(void);
 bool radio_monitoring_channel(const codeplug_channel_t *channel); // on, for this channel's frequency and mode
+bool radio_aprs_bg_active(void); // tuned to the APRS listening frequency in the background (muted)
 
 /* Scanning (scan.c, the dual watch) */
 
@@ -169,7 +169,19 @@ bool radio_dual_watch_on_selected(void);
 // An APRS beacon wants the selected path: the dual watch goes there and stays while asked (aprs.c, #686)
 void radio_dual_watch_hold_selected(bool hold);
 bool radio_dual_watch_holding(void);
+// The FD6818 / BK4819 scan blocks (the frequency copy screen): the chip's frequency sweep and its CTCSS / DCS result.
+// The caller owns the receiver state: the frequency scan moves the PLL, the CSS scan writes REG_51; stop restores it.
+void radio_frequency_scan_start(uint32_t center);
+bool radio_frequency_scan_poll(uint32_t *frequency); // true: finished, frequency in 10 Hz units
+void radio_frequency_scan_stop(void);
+void radio_css_scan_start(void);
+void radio_css_scan_stop(void);
+uint16_t radio_css_ctcss_raw(void);
+bool radio_css_dcs_word(uint32_t *word);
+uint16_t radio_css_flags(void); // REG_0C: bit 10 CTCSS, bit 14 CDCSS, bit 15 the inverted CDCSS
+
 // Scanning a digital channel: the strongest reading since the last retune settled, and how many (0: none yet)
+uint32_t radio_current_frequency(void); // the RX frequency the radio is on (10 Hz units), channel or VFO
 uint8_t radio_scan_peak(uint16_t *samples);
 
 // The sweep (radio_sweep.c, #576): on an analog channel (the screen sets one: an FM copy) the receiver steps over count

@@ -34,12 +34,16 @@
 
 // Options of ours that the OpenGD77 settings have no room for, in a block of our own after them (extra_options.c)
 #define EXTRA_OPTION_HIDE_CALLER_PLACE (1UL << 0) // the DMR caller panel without the city and state (qso_panel.c)
-// bit 1: the receive log (rx_log.h, a test firmware: 0.4.1-debug): set on radios that ran it, so not reused
-#define EXTRA_OPTION_HIDE_RECENT_CALLERS (1UL << 2) // the channel screen's last two callers (off: shown)
+// bit 1: the receive log (rx_log.h, a test firmware: 0.4.1-debug): set on radios that ran it, so not reused; it was
+// also the low bit of the APRS "Send via" (aprs_via below) until 0.10.3
+#define EXTRA_OPTION_HIDE_RECENT_CALLERS (1UL << 2) // the channel screen's last two callers (off: shown); until 0.10.3
+                                                    // shared with the APRS "Send via" (both: hidden callers)
 #define EXTRA_OPTION_AUTO_TIMEZONE       (1UL << 3)
 #define EXTRA_OPTION_HIDE_FREQUENCY      (1UL << 4) // channels' RX / TX frequencies hidden everywhere (off: shown)
-// bit 5: P25 trunk following on RX-only P25 channels (develop only, never released): now a channel's own setting
-// (codeplug_channel_p25_trunk()); radios that ran it may have it set, so not reused
+// The APRS receiver switched off (radio_rx.c aprs_rx_update()): no AFSK demodulation on the channel, no battery spent
+// listening. Clear (default) it receives on a channel with an APRS configuration (aprs_rx_rule()); the satellite screen
+// and the cable still ask for it explicitly (RADIO_APRS_RX_*), so those keep working with it off
+#define EXTRA_OPTION_APRS_RX_OFF         (1UL << 5)
 #define EXTRA_OPTION_HIDE_FREQUENCY_DW   (1UL << 6) // hidden in dual watch only (bit 4 clear; #252)
 #define EXTRA_OPTION_NO_P25_ID_LOOKUP    (1UL << 7) // P25 callers shown by their ID only, not looked up in the DMR IDs
                                                     // and contacts (#126; off: looked up, amateur P25 uses DMR IDs)
@@ -51,31 +55,41 @@
                                                     // (aprs_radio.c; off: through the CPU, the noise reduced)
 #define EXTRA_OPTION_AUTOLOCK_PTT_FREE   (1UL << 12) // the auto lock takes the keypad only (#442; off: the PTT too, as
                                                     // the main firmware)
-// The APRS receiver switched off (radio_rx.c aprs_rx_update()): no AFSK demodulation on the channel, no battery spent
-// listening. Clear (default) it receives on a channel with an APRS configuration (aprs_rx_rule()); the satellite screen
-// and the cable still ask for it explicitly (RADIO_APRS_RX_*), so those keep working with it off
-#define EXTRA_OPTION_APRS_RX_OFF         (1UL << 13)
-// Bits 14..15: the menu font size (extra_options_font_size()): Normal or Large. Lists of menus then show fewer,
-// taller rows (list_view.c list_view_rows_shown())
-#define EXTRA_OPTION_FONT_SIZE_MASK      (3UL << 14)
-#define EXTRA_OPTION_FONT_SIZE_NORMAL    0u
-#define EXTRA_OPTION_FONT_SIZE_LARGE     1u
-#define EXTRA_OPTIONS_FONT_SIZES         2
+#define EXTRA_OPTION_SCAN_STOPS          (1UL << 13) // the VFO scan stops on a signal (the scan page's menu; off: it
+                                                    // sweeps on, the cursor picks one)
+#define EXTRA_OPTION_APRS_SOUND_OFF      (1UL << 14) // the speaker silent on the channels that receive APRS, the packets
+                                                    // still decoded (#542; radio_rx.c; off: they play as FM)
+#define EXTRA_OPTION_APRS_POPUP_PAGE     (1UL << 15) // an APRS station heard opens its page over the home screens
+                                                    // (#472; aprs_station.c; off: the banner)
+#define EXTRA_OPTION_APRS_EVERY_BEACON   (1UL << 27) // each beacon heard shown (#472; off: a station again only
+                                                    // after APRS_HEARD_QUIET_MS)
 // The APRS listening frequency (aprs_path.c RX freq) listened to automatically in the background when the radio is on
 // another channel, without touching the dual watch paths (off: only a channel / VFO already on that frequency, or a
 // channel with an APRS configuration, receives APRS)
-#define EXTRA_OPTION_APRS_RX_AUTO_OFF    (1UL << 16)
-// The radio's own position in degrees, minutes and seconds on FM channels (on: shown; off: hidden)
-#define EXTRA_OPTION_FM_GPS_OFF          (1UL << 17)
+#define EXTRA_OPTION_APRS_RX_AUTO_OFF    (1UL << 28)
+#define EXTRA_OPTION_SHOW_CHANNEL_DIST   (1UL << 29) // the channel screen: the distance to the channel (#675)
+#define EXTRA_OPTION_OWN_POSITION        (1UL << 31) // the own GPS position in degrees, minutes and seconds on the
+                                                    // home screens and the transmit screen (#681; off: hidden)
 
-#define EXTRA_OPTION_SCAN_STOPS          (1UL << 18) // the VFO scan stops on a signal (the scan page's menu; off: it
-                                                    // sweeps on, the cursor picks one)
-#define EXTRA_OPTION_APRS_SOUND_OFF      (1UL << 27) // the speaker silent on the channels that receive APRS, the packets
-                                                    // still decoded (#542; radio_rx.c; off: they play as FM)
-
-// Bits 19 - 26: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
-#define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 19
+// Bits 16 - 23: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
+#define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 16
 #define EXTRA_OPTIONS_SCAN_THRESHOLD_MASK  (0xFFUL << EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT)
+// Bits 24 - 26: the map of the position QR codes (qr_screen.c), QR_MAP_x; another value: QR_MAP_GEO
+#define EXTRA_OPTIONS_QR_MAP_SHIFT 24
+#define EXTRA_OPTIONS_QR_MAP_MASK  (0x7UL << EXTRA_OPTIONS_QR_MAP_SHIFT)
+#define QR_MAP_GEO    0u // geo: (Android: any map app, offline too)
+#define QR_MAP_APPLE  1u // Apple Maps (iPhone)
+#define QR_MAP_GOOGLE 2u // Google Maps
+#define QR_MAP_AMAP   3u // Amap (China; it converts the WGS-84 position itself)
+#define QR_MAP_OSM    4u // OpenStreetMap
+#define QR_MAPS       5u
+// Bit 30: the menu font size (extra_options_font_size()): Normal or Large. Lists of menus then show fewer,
+// taller rows (list_view.c list_view_rows_shown())
+#define EXTRA_OPTION_FONT_SIZE_SHIFT     30
+#define EXTRA_OPTION_FONT_SIZE_MASK      (1UL << EXTRA_OPTION_FONT_SIZE_SHIFT)
+#define EXTRA_OPTION_FONT_SIZE_NORMAL    0u
+#define EXTRA_OPTION_FONT_SIZE_LARGE     1u
+#define EXTRA_OPTIONS_FONT_SIZES         2
 
 #define EXTRA_OPTIONS_SAT_ELEVATION_MAX 89 // 90 degrees is the highest possible pass
 
@@ -111,6 +125,8 @@ bool extra_option(uint32_t bit);
 void extra_option_set(uint32_t bit, bool on); // saved at once
 int extra_options_scan_threshold(void);            // dBm; 0: none
 void extra_options_set_scan_threshold(int dbm);     // saved at once when it differs
+uint8_t extra_options_qr_map(void);                 // QR_MAP_x
+void extra_options_set_qr_map(uint8_t map);         // saved at once when it differs
 uint8_t extra_options_theme(void);          // the theme chosen (display.c); 0xFF: none yet
 void extra_options_set_theme(uint8_t theme); // saved at once
 uint8_t extra_options_sms_format(void);                    // DMR text messages sent: dmr_sms.h DMR_SMS_xxx

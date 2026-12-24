@@ -73,6 +73,9 @@ void text_entry_commit(text_entry_t *entry); // takes a tapped character now (le
 // Inserts a character at the cursor now (a tapped one committed first): a shortcut key (e.g. '*' as '-' in a
 // callsign). Does nothing in a numeric entry or when the text is full
 void text_entry_put(text_entry_t *entry, char c);
+void text_entry_letter_sets(text_entry_t *entry);              // * switches abc / ABC / 123 (a message), abc first
+const char *text_entry_set_name(const text_entry_t *entry);    // "abc", "ABC", "123"; NULL without the sets
+bool text_entry_back(text_entry_t *entry); // the character before the cursor deleted; false: none (the back key leaves)
 // list_view_row_t.cursor for the text shown in UTF-8 (codeplug_text_name()), after prefix_bytes of the value
 int16_t text_entry_cursor(const text_entry_t *entry, int prefix_bytes);
 

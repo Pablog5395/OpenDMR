@@ -37,6 +37,7 @@
 #include "p25_phy.h"
 #include "trx.h"
 #include "sound.h"
+#include "modem.h"
 
 #define QSODATA_TIMER_TIMEOUT            2400
 #define QSODATA_RX_BEEP_TIMER_TIMEOUT   (QSODATA_TIMER_TIMEOUT - 1000)

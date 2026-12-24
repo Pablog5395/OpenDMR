@@ -350,6 +350,35 @@ bool trx_rx_tone_detected(uint16_t tone)
     return drv->rx_tone_detected(tone);
 }
 
+bool trx_has_freq_count(void)
+{
+    return drv->freq_count != NULL;
+}
+
+void trx_freq_count(bool on)
+{
+    if (drv->freq_count != NULL) {
+        drv->freq_count(on);
+    }
+}
+
+bool trx_freq_count_read(uint32_t *frequency)
+{
+    return (drv->freq_count_read != NULL) && drv->freq_count_read(frequency);
+}
+
+void trx_css_scan(bool on)
+{
+    if (drv->css_scan != NULL) {
+        drv->css_scan(on);
+    }
+}
+
+uint16_t trx_css_scan_read(void)
+{
+    return (drv->css_scan_read != NULL) ? drv->css_scan_read() : CODEPLUG_CSS_NONE;
+}
+
 /* The hardware scan blocks (the BK4819 registers the FD6818 copies) */
 
 void trx_frequency_scan_start(uint32_t center)

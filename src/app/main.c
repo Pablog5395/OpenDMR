@@ -53,8 +53,6 @@
 #include "aprs_path.h"
 #include "aprs_msg.h"
 #include "rx_capture.h"
-#include "sstv_rx.h"
-#include "sstv_tx.h"
 #include "sound.h"
 #include "flash.h"
 #include "systime.h"
@@ -158,8 +156,6 @@ int main(void)
     radio_start();
     gps_start();
     rx_capture_start(); // debug: the received AMBE frames to the flash
-    sstv_rx_init();     // the SSTV receiver's flash writer
-    sstv_tx_init();     // the SSTV sender
     sound_start();
     sound_play_boot();
     display_theme_apply(); // the settings and the clock read

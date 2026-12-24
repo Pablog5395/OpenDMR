@@ -363,12 +363,12 @@ bool aprs_send_info(const char *info)
     if (radio_is_scanning() || radio_is_transmitting() || hotspot_active() || digital_call_active()) {
         return false;
     }
-    memset(&ax25, 0, sizeof(ax25));
+    start(&beacon_frame);
     if (!own_base_call(call, sizeof(call))) {
         return false;
     }
     put_flags(32); // ~213 ms of flags, as build_frame()
-    ax25.crc = CRC16_AX25.start;
+    ax25->crc = CRC16_AX25.start;
     put_header(call);
     put_string(info);
     put_crc();
@@ -382,7 +382,7 @@ bool aprs_send_info(const char *info)
     if ((frequency == 0) && radio_get_channel(&channel)) {
         frequency = channel.rx_freq;
     }
-    aprs.request = radio_aprs_send(ax25.buffer, ax25.bit, (aprs.config.flags & 0x01) != 0, frequency);
+    aprs.request = radio_aprs_send(beacon_frame.buffer, beacon_frame.bit, (aprs.config.flags & 0x01) != 0, frequency);
     if (aprs.request == 0) {
         return false;
     }
@@ -679,7 +679,7 @@ static uint16_t build_frame(const location_t *previous, const location_t *curren
     double lat;
     double lon;
 
-    memset(&ax25, 0, sizeof(ax25));
+    start(&beacon_frame);
     if (!own_base_call(call, sizeof(call))) {
         return 0; // no source to send: no frame
     }
@@ -749,7 +749,7 @@ uint16_t aprs_test_frame(int flags, const uint8_t **frame)
     double lat;
     double lon;
 
-    memset(&ax25, 0, sizeof(ax25));
+    start(&beacon_frame);
     call[0] = 0;
     (void)own_base_call(call, sizeof(call));
     fixed_position(&lat, &lon);
@@ -816,7 +816,7 @@ radio_request_t aprs_send_message(const char *to, const char *text, const char *
         put_char((i < length) ? (uint8_t)to[i] : ' ', true);
     }
     put_char(':', true);
-    for (size_t i = 0; text[i] && (i < APRS_MESSAGE_TEXT_MAX - 1); i++) {
+    for (size_t i = 0; text[i] && (i < APRS_MSG_TEXT_MAX - 1); i++) {
         uint8_t c = (uint8_t)text[i];
 
         // not in a message's text: '|' '~' (TNC escapes), '{' (the id's start), control characters
@@ -1258,7 +1258,7 @@ static bool send_satellite_manual_beacon(void)
     bits = build_frame(&here, &here);
     header_override = false;
     header_digi_count = 0;
-    aprs.request = bits ? radio_aprs_send(ax25.buffer, bits, (aprs.config.flags & 0x01) != 0, frequency) : 0;
+    aprs.request = bits ? radio_aprs_send(beacon_frame.buffer, bits, (aprs.config.flags & 0x01) != 0, frequency) : 0;
     if (aprs.request == 0) {
         return false;
     }

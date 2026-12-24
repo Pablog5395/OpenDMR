@@ -179,9 +179,11 @@ static void fill_items(layout_item_t *items, const font_t *const **name_fonts, c
     item_set(&items[ITEM_LINE], 0, 17, line, line);
     items[ITEM_LINE].removed = ((data->removed & CHANNEL_PANEL_LINE) != 0);
 
-    item_set(&items[ITEM_POSITION], 0, 20, 26, 26);
-    items[ITEM_POSITION].drop = CHANNEL_PANEL_RECENT + 1; // before the zone, after the callers
-    items[ITEM_POSITION].removed = (data->fm_position == NULL) || ((data->removed & CHANNEL_PANEL_POSITION) != 0);
+    // 20 px, 17 px when the rest is at its smallest: before the callers are left out (#681)
+    item_set(&items[ITEM_POSITION], 0, 20, OWN_POSITION_ROW_H, OWN_POSITION_ROW_H);
+    item_set(&items[ITEM_POSITION], 1, 17, OWN_POSITION_ROW_SMALL, OWN_POSITION_ROW_SMALL);
+    items[ITEM_POSITION].drop = CHANNEL_PANEL_RECENT + 1; // left out after the callers, before the zone
+    items[ITEM_POSITION].removed = !data->own_position || ((data->removed & CHANNEL_PANEL_POSITION) != 0);
 
     for (int i = 0; i < CHANNEL_PANEL_RECENT; i++) {
         layout_item_t *r = &items[ITEM_RECENT + i];
@@ -309,16 +311,8 @@ void channel_panel_draw(const channel_panel_data_t *data)
                       &font_roboto17);
     }
 
-    if (data->fm_position && layout_item_shown(position) &&
-        fb_window_rows(position->y - 2, position->y + position->height + 2)) {
-        // the fix: 20 px bold, centred, in the warning colour; a status (no fix / off) or a very long value: 17 px bold
-        const font_t *font = (data->fm_position_fix &&
-                              (font_text_width(&font_roboto20_bold, data->fm_position) <= CHIPS_WIDTH))
-                                 ? &font_roboto20_bold
-                                 : &font_roboto17_bold;
-
-        draw_text(FB_WIDTH / 2, position->y + ((position->height - font->line_height) / 2), data->fm_position, font,
-                  FONT_ALIGN_CENTER, THEME_COLOUR_WARNING);
+    if (layout_item_shown(position)) {
+        own_position_draw(position->y, position->height, (position->level == 0) ? &font_roboto20 : &font_roboto17);
     }
 
     // The last heard callers: the chips above are the channel's TX contact, not the caller's talk group, so each row
@@ -353,5 +347,4 @@ void channel_panel_draw(const channel_panel_data_t *data)
             draw_text(FB_WIDTH - WIDGET_SAFE, y + 3, when, &font_roboto14, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_DIM);
         }
     }
-
 }

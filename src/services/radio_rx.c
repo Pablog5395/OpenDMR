@@ -38,7 +38,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include "sstv_tx.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include "hw.h"
@@ -57,6 +56,9 @@
 #include "nxdn_radio.h"
 #include "aprs_radio.h"
 #include "aprs.h"
+#include "aprs_path.h"
+#include "systime.h"
+#include "voice_play.h"
 #include "m17_radio.h"
 #include "ysf_radio.h"
 #include "hotspot.h"
@@ -237,7 +239,8 @@ static void RAM_CODE audio_amp(bool on)
 static volatile uint8_t aprs_rx_asked; // RADIO_APRS_RX_* bits
 static bool aprs_rx_channel;           // the channel's APRS configuration beacons on it
 static uint8_t aprs_rx_config;         // the configuration last read, its beacon frequency (a satellite's Doppler
-static uint32_t aprs_rx_config_freq;   // retunes every few seconds: the codeplug not read each time)
+static uint32_t aprs_rx_config_freq;   // retunes every few seconds: the codeplug not read each time
+static bool aprs_bg_active;            // tuned to the APRS listening frequency in the background (muted)
 
 void radio_aprs_receive(uint8_t who, bool on)
 {
@@ -250,8 +253,18 @@ void radio_aprs_receive(uint8_t who, bool on)
 static bool aprs_rx_rule(const codeplug_channel_t *c)
 {
     static codeplug_aprs_config_t config; // not on the radio task's stack
+    uint32_t listening;
 
-    if ((c->mode != CODEPLUG_MODE_FM) || (c->aprs_config_index == 0)) {
+    if (c->mode != CODEPLUG_MODE_FM) {
+        return false;
+    }
+    // The APRS listening frequency set in APRS options (aprs_path.c): an FM channel or VFO on it receives APRS
+    // even without an APRS configuration in the codeplug
+    listening = aprs_path_rx_freq();
+    if ((listening != 0) && (listening == c->rx_freq)) {
+        return true;
+    }
+    if (c->aprs_config_index == 0) {
         return false;
     }
     if (c->aprs_config_index != aprs_rx_config) {
@@ -313,13 +326,19 @@ void vApplicationIdleHook(void)
     }
 }
 
-// Started or stopped as the channel and the requests want it (the radio task: set up, each receive tick)
+// Started or stopped as the channel and the requests want it (the radio task: set up, each receive tick). The APRS
+// options' "RX APRS" off (EXTRA_OPTION_APRS_RX_OFF) stops the channel's own reception (battery) but not an explicit
+// request (the satellite screen, the cable): those still decode
 void aprs_rx_update(void)
 {
-    // Not in a scan, but in the dual watch when it stays on the path (the 135 ms between paths too short for it)
-    bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held);
-    bool want = is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
-                (aprs_rx_asked || aprs_rx_channel) && !sstv_tx_running(); // the SSTV sender's: its overlay RAM
+    // The rule is read again each tick: the listening frequency in APRS options can change without a channel change
+    aprs_rx_channel = rs.has_channel && is_fm() && aprs_rx_rule(&rs.channel);
+
+    // Not in a scan, but in the dual watch when it stays on the path (the 135 ms between paths too short for it), or
+    // on the APRS listening frequency in the background
+    bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held) || radio_aprs_bg_active();
+    bool want = aprs_is_active() && is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
+                (aprs_rx_asked || (aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF)));
 
     if (rs.aprs_running && aprs_radio_denoise_changed()) { // the option changed: again with it
         aprs_rx_stop();
@@ -332,7 +351,9 @@ void aprs_rx_update(void)
         aprs_rx_stop();
         return;
     }
-    rs.aprs_running = aprs_radio_start(!rs.broadcast_needs_amp && !audio_sw_broadcast);
+    // The background APRS window decodes silently: no speaker playback (the channel's sound stays off; the APRS
+    // receiver records the baseband without playing it)
+    rs.aprs_running = aprs_radio_start(!aprs_bg_active && !rs.broadcast_needs_amp && !audio_sw_broadcast);
     if (rs.aprs_running) {
         bool amp = rs.audio_needs_amp; // the squelch open: its sound stops while the switch moves
 
@@ -365,6 +386,137 @@ void aprs_rx_stop(void)
             vTaskDelay(pdMS_TO_TICKS(APRS_PATH_SETTLE_MS)); // on again by the squelch, unless the caller closes it
         }
     }
+}
+
+/* Background APRS listening (aprs_path.c RX freq): on a channel that is not FM at the listening frequency, the radio
+   tunes to it for a frame every so often and returns to the user's channel. One receiver: the channel gets a dwell
+   (3 s) between APRS windows (1 s), long enough for a digital call to sync and start playing; a call heard on the
+   channel (digital voice/audio, DMR busy, a carrier, the squelch) holds it there until it ends and for a 3 s hang,
+   then the APRS window resumes. Any request (a channel change, PTT, scan, dual watch, APRS beacon / data burst) gives
+   the channel back at once. */
+#define APRS_BG_LISTEN_MS  1000
+#define APRS_BG_CHANNEL_MS 3000 // on the channel between APRS windows: enough for a digital call to sync/start
+#define APRS_BG_HANG_MS    3000 // after a call / transmission on the channel: stay on it before the next APRS window
+
+static bool aprs_bg_waiting; // back on the channel, the short dwell before the next window
+static bool aprs_bg_hold;    // a call, carrier or transmission on the channel holds the APRS window (hang)
+static uint32_t aprs_bg_ms;  // when the phase started
+static uint32_t aprs_bg_freq;
+static codeplug_channel_t aprs_bg_saved; // the user's channel while tuned away
+
+bool radio_aprs_bg_active(void)
+{
+    return aprs_bg_active;
+}
+
+// A plain scan (not the dual watch) or the dual watch receiving / checking a call: no background APRS window
+static bool aprs_bg_blocked(void)
+{
+    return (rs.is_scanning && !rs.dual_watch) || (rs.dual_watch && rs.dual_watch_held);
+}
+
+static bool aprs_bg_same_fm(const codeplug_channel_t *c, uint32_t frequency)
+{
+    return (c->mode == CODEPLUG_MODE_FM) && (c->rx_freq == frequency);
+}
+
+// Before the machine's pass: a request that must not find the radio on the APRS frequency
+void aprs_bg_abort_requests(void)
+{
+    if (!aprs_bg_active) {
+        return;
+    }
+    if (rs.has_new_channel) { // the machine applies the new channel itself (tune_channel)
+        aprs_bg_active = false;
+        aprs_bg_waiting = false;
+        return;
+    }
+    if (rs.ptt_down || rs.is_transmitting || aprs_bg_blocked() || rs.broadcast_needs_amp ||
+        hotspot_active() || aprs_pending() || data_pending() || !rs.has_requested || !aprs_is_active() ||
+        extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF)) {
+        aprs_bg_active = false;
+        aprs_bg_waiting = false;
+        tune_channel(&aprs_bg_saved, true);
+    }
+}
+
+// Each receive tick: start / end the APRS windows
+void aprs_bg_update(void)
+{
+    static codeplug_channel_t listen; // not on the radio task's stack
+    uint32_t now = systime_get_ms();
+    uint32_t frequency = aprs_path_rx_freq();
+    bool wanted;
+
+    if (aprs_bg_active && (frequency != aprs_bg_freq)) { // the option changed: back to the channel
+        aprs_bg_active = false;
+        aprs_bg_waiting = false;
+        tune_channel(&aprs_bg_saved, true);
+        return;
+    }
+    wanted = (frequency != 0) && aprs_is_active() && rs.has_requested && rs.has_channel &&
+             !aprs_bg_same_fm(&rs.requested, frequency) &&
+             !extra_option(EXTRA_OPTION_APRS_RX_OFF) && !extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF) &&
+             !aprs_bg_blocked() && !rs.is_transmitting &&
+             !rs.ptt_down && !rs.monitor && !rs.broadcast_needs_amp && !hotspot_active() && !aprs_tuned_away() &&
+             !aprs_pending() && !data_pending() && !rs.p25_follow_pending;
+    if (aprs_bg_active) {
+        if (!wanted) {
+            aprs_bg_active = false;
+            aprs_bg_waiting = false;
+            tune_channel(&aprs_bg_saved, true);
+            return;
+        }
+        if ((uint32_t)(now - aprs_bg_ms) >= APRS_BG_LISTEN_MS) {
+            aprs_bg_active = false;
+            aprs_bg_waiting = true;
+            aprs_bg_ms = now;
+            tune_channel(&aprs_bg_saved, true);
+        }
+        return;
+    }
+    // A call / transmission on the channel holds it: after it ends keep listening there for the hang time before
+    // the next APRS window
+    if ((frequency != 0) && aprs_is_active() &&
+        (rs.ptt_down || rs.is_transmitting || rs.audio_needs_amp || voice_play_call_active() || rs.has_carrier ||
+         rs.speaker_open || (rs.dmr_running && dmr_channel_busy()))) {
+        aprs_bg_hold = true;
+        aprs_bg_ms = now;
+    }
+    if (!wanted) {
+        aprs_bg_waiting = false;
+        return;
+    }
+    if (!aprs_bg_waiting) {
+        aprs_bg_waiting = true;
+        aprs_bg_ms = now;
+        return;
+    }
+    if (aprs_bg_hold) {
+        if ((uint32_t)(now - aprs_bg_ms) < APRS_BG_HANG_MS) {
+            return;
+        }
+        aprs_bg_hold = false;
+        aprs_bg_ms = now;
+    }
+    if ((uint32_t)(now - aprs_bg_ms) < APRS_BG_CHANNEL_MS) {
+        return;
+    }
+    memcpy(&aprs_bg_saved, &rs.channel, sizeof(aprs_bg_saved));
+    memcpy(&listen, &rs.channel, sizeof(listen));
+    listen.mode = CODEPLUG_MODE_FM;
+    listen.rx_freq = frequency;
+    listen.tx_freq = frequency;
+    listen.rx_tone = CODEPLUG_CSS_NONE;
+    listen.tx_tone = CODEPLUG_CSS_NONE;
+    listen.flag4 = (uint8_t)(listen.flag4 & ~(FLAG4_VOX | FLAG4_WIDE));
+    listen.sql = 0; // the radio's default squelch
+    aprs_bg_active = true;
+    aprs_bg_waiting = false;
+    aprs_bg_freq = frequency;
+    aprs_bg_ms = now;
+    squelch_close();
+    tune_channel(&listen, true);
 }
 
 /* Receive */
@@ -709,11 +861,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         }
         // YSF: the same, C4FM as P25's (ysf_radio.c)
         if (rs.channel.mode == CODEPLUG_MODE_YSF) {
-            if (hotspot_active()) {
-                ysf_radio_hotspot_start();
-            } else {
-                ysf_radio_start();
-            }
+            ysf_radio_start();
             rs.ysf_running = true;
         }
         // D-STAR: the same, GMSK (dstar_radio.c)
@@ -1025,6 +1173,15 @@ void squelch_check(void)
     uint8_t signal;
     uint8_t noise;
     bool fm = is_fm();
+
+    // Background APRS listening (simple mode with a DMR channel, or a dual watch window): decode without opening the
+    // speaker or the amplifier, so a beacon makes no packet sound on the channel's audio
+    if (aprs_bg_active) {
+        if (rs.has_carrier || rs.speaker_open) {
+            squelch_close();
+        }
+        return;
+    }
     // AM by the noise as FM: its gain follows the signal (trx_am_gain_step()), the RSSI stays near one reading
     bool by_noise = fm || (rs.channel.mode == CODEPLUG_MODE_AM);
     uint8_t am_cut = trx_am_gain_step(); // dB the AM gain took off (0 outside AM)
@@ -1239,6 +1396,11 @@ int radio_signal_dbm(void)
 uint8_t radio_signal_raw(void)
 {
     return signal_raw;
+}
+
+uint32_t radio_current_frequency(void)
+{
+    return rs.channel.rx_freq;
 }
 
 uint8_t radio_scan_peak(uint16_t *samples)

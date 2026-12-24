@@ -91,8 +91,11 @@
 #include "quick_keys.h"
 #include "tx_target.h"
 #include "ysf_hash.h"
+#include "ysf_wiresx.h"
+#include "ysf_wiresx_screen.h"
 #include "number_entry.h"
 #include "fm_radio.h"
+#include "freq_copy_screen.h"
 #include "scan.h"
 #include "scan_view.h"
 #include "dual_watch.h"
@@ -743,7 +746,7 @@ static void toggle_mode(void)
 
     uint8_t old_mode = v->mode;
 
-    v->mode = codeplug_mode_step(v->mode, 1);
+    v->mode = codeplug_mode_step_for_frequency(v->rx_freq, v->mode, 1);
     vfo_screen_step_mode_changed(v, old_mode);
     ui_key_beep((v->mode == CODEPLUG_MODE_FM) ? SOUND_KEY_FIRST_ITEM : SOUND_KEY);
     changed();
@@ -949,6 +952,15 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);
             return false;
+        case KEYMAP_WIRESX:
+            if (vfo()->mode != CODEPLUG_MODE_YSF) {
+                return false;
+            }
+            ui_push(&ysf_wiresx_screen, NULL);
+            return false;
+        case KEYMAP_FREQ_COPY:
+            ui_push(&freq_copy_screen, NULL);
+            return true;
         case KEYMAP_LOCK:
             lock_screen_lock(true, lock_screen_is_ptt_locked());
             return true;
@@ -1529,7 +1541,7 @@ static void draw_scan_page(const codeplug_channel_t *v)
         page.stop = v->rx_freq;
         page.frequency = v->rx_freq;
         page.dbm = radio_signal_dbm();
-        if (qso_panel_summary(v->mode, &summary)) {
+        if (qso_panel_summary(v->mode, codeplug_colour_code(v), &summary)) {
             page.info_title = summary.title;
             page.info_text = summary.text[0] ? summary.text : NULL;
             page.info_line = summary.line[0] ? summary.line : NULL;
@@ -1566,7 +1578,7 @@ static void draw(void)
 
     if ((v->mode == CODEPLUG_MODE_DMR) && !digit_entry_active(&entry) && frame_dmr_call(&call)) {
         snprintf(buffer, sizeof(buffer), "VFO %c", (vfo_screen_current() == 0) ? 'A' : 'B');
-        qso_panel_draw(&call, buffer, power_text(v));
+        qso_panel_draw(&call, buffer, codeplug_colour_code(v), power_text(v));
         return;
     }
     if ((v->mode == CODEPLUG_MODE_P25) && !digit_entry_active(&entry) && frame_p25_call(&p25) && p25.src_known) {

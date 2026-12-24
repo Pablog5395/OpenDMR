@@ -160,6 +160,8 @@ void broadcast_check(void);
 void squelch_check(void);
 void aprs_rx_update(void);
 void aprs_rx_stop(void);
+void aprs_bg_update(void);
+void aprs_bg_abort_requests(void);
 void dmr_signal(void);
 bool scan_sampling(void);
 bool scan_blocks_tx(void); // scanning: no beacon or burst (but the dual watch held for a beacon on its selected path)

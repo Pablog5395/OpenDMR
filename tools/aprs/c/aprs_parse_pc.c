@@ -6,10 +6,8 @@
 
 #include "aprs_parse.h"
 
-int main(int argc, char **argv)
+int main(void)
 {
-    int messages = (argc > 1) && !strcmp(argv[1], "-m");
-
     char line[2048];
 
     while (fgets(line, sizeof(line), stdin)) {
@@ -19,17 +17,6 @@ int main(int argc, char **argv)
 
         for (char *p = line; (sscanf(p, "%2x", &v) == 1) && (n < (int)sizeof(frame)); p += 2) {
             frame[n++] = (uint8_t)v;
-        }
-        if (messages) {
-            aprs_message_t m;
-
-            if (aprs_parse_message(frame, n, &m)) {
-                printf("%s|%s|%d|%s|%s\n", m.from, m.to, m.kind, m.id, m.text);
-            } else {
-                printf("-\n");
-            }
-            fflush(stdout);
-            continue;
         }
         aprs_packet_t a;
 

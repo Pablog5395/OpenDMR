@@ -39,11 +39,11 @@
 #include "custom_data.h"
 #include "keymap.h"
 
-#define KEYMAP_VERSION   12 // 2: KEYMAP_FM_RADIO, 3: KEYMAP_SCAN, 4: KEYMAP_SCAN_DOWN, 5: the APRS keys, 7: SK1 + 3,
+#define KEYMAP_VERSION   13 // 2: KEYMAP_FM_RADIO, 3: KEYMAP_SCAN, 4: KEYMAP_SCAN_DOWN, 5: the APRS keys, 7: SK1 + 3,
                             // 8: KEYMAP_LOCK, 9: KEYMAP_LOCK on SK1 held (SK2 held is a modifier: "Delete", "Close"),
                             // 10: KEYMAP_LOCK on SK1 + #, KEYMAP_UNLOCK, no side key held alone,
                             // 11: KEYMAP_DUAL_WATCH (SK2 + the right key), 12: KEYMAP_FREQ_COPY (SK1 + 4) and
-                            // KEYMAP_WIRESX in the fork's slots after the upstream ones
+                            // KEYMAP_WIRESX in the fork's slots after the upstream ones, 13: KEYMAP_IDENTIFY before them
 #define KEYMAP_SLOTS     32 // room for more actions: a block keeps its size
 #define SIDE_KEYS        (UI_MODIFIER_SK1 | UI_MODIFIER_SK2)
 #define NO_KEY           {UI_KEY_COUNT, 0, 0, 0}
@@ -91,6 +91,7 @@ static const action_t actions[KEYMAP_ACTIONS] = {
     // the keys that already turned the dual watch off (dual_watch.c), now also on
     [KEYMAP_DUAL_WATCH] = {TEXT_DUAL_WATCH, BOTH, false, {UI_KEY_RED, SK2, 0, 0}},
     [KEYMAP_TG_LIST] = {TEXT_KEY_TG_LIST, BOTH, false, NO_KEY}, // no keys: no new version (as the monitor)
+    [KEYMAP_IDENTIFY] = {TEXT_IDENTIFY, KEYMAP_SCREEN_VFO, false, NO_KEY}, // the same
     [KEYMAP_FREQ_COPY] = {TEXT_FREQ_COPY, BOTH, false, {UI_KEY_4, SK1, 0, 0}},
     [KEYMAP_WIRESX] = {TEXT_KEY_YSF_MENU, BOTH, false, NO_KEY},
 };
@@ -225,6 +226,13 @@ void keymap_load(void)
             // The frequency copier came after v11: give it SK1 + 4 unless another action took them
             (void)keymap_set(KEYMAP_FREQ_COPY, actions[KEYMAP_FREQ_COPY].binding);
         }
+    }
+    if (stored.version == 12) {
+        // The fork's version 12 had KEYMAP_FREQ_COPY at 29 and KEYMAP_WIRESX at 30; upstream's KEYMAP_IDENTIFY
+        // comes before them now
+        stored.bindings[31] = stored.bindings[30];
+        stored.bindings[30] = stored.bindings[29];
+        stored.bindings[29] = (keymap_binding_t)NO_KEY;
     }
     stored.version = KEYMAP_VERSION;
 }

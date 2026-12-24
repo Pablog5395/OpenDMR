@@ -41,6 +41,7 @@
 #include "flash.h"
 #include "codeplug.h"
 #include "power.h"
+#include "settings.h"
 #include "tones.h"
 
 #define FLASH_PART_OFFSET (128 * 1024)
@@ -282,6 +283,76 @@ static bool zone_write(const codeplug_zone_t *zone)
         data[CODEPLUG_NAME_LENGTH + (2 * i) + 1] = (uint8_t)(number >> 8);
     }
     return flash_write(ADDR_ZONE_LIST + ((uint32_t)zone->index * size), data, (uint32_t)size);
+}
+
+static bool zone_in_use(int slot)
+{
+    return (slot >= 0) && (slot < ZONES_MAX) && (((zones_in_use[slot / 8] >> (slot % 8)) & 1) != 0);
+}
+
+// The first free zone after the last one used when there is room, so the zones already shown keep their numbers (a
+// hole before it is taken only once nothing is left after). Its name, 0xFF filled as the CPS, and no channels.
+int codeplug_zone_create(const char *name)
+{
+    static codeplug_zone_t zone; // 176 bytes: not on the UI task stack
+    int last = -1;
+    int slot = -1;
+
+    if ((name == NULL) || (name[0] == '\0')) {
+        return -1;
+    }
+    for (int i = 0; i < ZONES_MAX; i++) {
+        if (zone_in_use(i)) {
+            last = i;
+        }
+    }
+    for (int i = last + 1; (i < ZONES_MAX) && (slot < 0); i++) {
+        if (!zone_in_use(i)) {
+            slot = i;
+        }
+    }
+    for (int i = 0; (i < last) && (slot < 0); i++) {
+        if (!zone_in_use(i)) {
+            slot = i;
+        }
+    }
+    if (slot < 0) {
+        return -1;
+    }
+
+    memset(&zone, 0, sizeof(zone));
+    memset(zone.name, 0xFF, sizeof(zone.name));
+    for (int i = 0; (i < CODEPLUG_NAME_LENGTH) && name[i]; i++) {
+        zone.name[i] = name[i];
+    }
+    zone.index = slot;
+
+    zones_in_use[slot / 8] |= (uint8_t)(1 << (slot % 8));
+    if (!zone_write(&zone) || !flash_write(ADDR_ZONE_IN_USE, zones_in_use, sizeof(zones_in_use))) {
+        zones_in_use[slot / 8] &= (uint8_t)~(1 << (slot % 8));
+        return -1;
+    }
+
+    int number = 0;
+
+    for (int i = 0; i < slot; i++) {
+        number += zone_in_use(i) ? 1 : 0;
+    }
+    return number;
+}
+
+bool codeplug_zone_rename(int zone_number, const char *name)
+{
+    static codeplug_zone_t zone; // 176 bytes: not on the UI task stack
+
+    if ((name == NULL) || (name[0] == '\0') || !codeplug_get_zone(zone_number, &zone) || (zone.index < 0)) {
+        return false;
+    }
+    memset(zone.name, 0xFF, sizeof(zone.name));
+    for (int i = 0; (i < CODEPLUG_NAME_LENGTH) && name[i]; i++) {
+        zone.name[i] = name[i];
+    }
+    return zone_write(&zone);
 }
 
 bool codeplug_add_channel_to_zone(int zone_number, int channel)
@@ -528,44 +599,99 @@ static void power_off_save(void)
  * codeplugSetVFO_ChannelData(). flash_write() erases a sector only when its data change.
  */
 
-// RADIO_HARDWARE_FREQUENCY_BANDS (trx.c, not the datasheet ranges): VHF, 220 MHz, UHF, in 10 Hz; and around them
-// receive only all the FD6818 tunes to (#585, measured with a HackRF): it locks 15.9 - 629.9 MHz (not 630 - 760;
-// above, its "lock" is at half the frequency: not offered). The front end is made for the TX bands: 99 - 200 MHz as
-// sensitive as 2 m, under 88 MHz and over 470 MHz 30 - 90 dB less, under 60 and over 560 MHz nothing heard; open for
-// those who change the hardware
-static const struct {
-    uint32_t min;
-    uint32_t max;
-    bool tx;
-} bands[] = {
-    {1600000, 13699750, false},
-    {13700000, 18000000, true},
-    {18000250, 19999750, false},
-    {20000000, 27997500, true},
-    {28000000, 52000000, true},
-    {52000250, 62800000, false},
+// RADIO_HARDWARE_FREQUENCY_BANDS (trx.c, not the datasheet ranges): VHF, 220 MHz, UHF, in 10 Hz; and below VHF the
+// aviation band, receive only (the FD6818 tunes there, the front end is not made for it: less sensitive). The
+// extended bands are receive only, off by default, and out of the front end's filters: 180 - 200 MHz and 520 -
+// 999,99999 MHz (the driver's top band row already covers >= 740 MHz; 740 - 999,99999 is experimental: no PLL
+// lock or sensitivity measurements yet). The 8-digit display and BCD storage need no change: 999,99999 fits.
+static const codeplug_band_t bands[] = {
+    {1600000, 13699750, false, false},  // 16 - 137 MHz, receive only (aviation included)
+    {13700000, 18000000, true, false},  // VHF
+    {18000001, 19999999, false, true},  // 180 - 200 MHz
+    {20000000, 27997500, true, false},  // 220 MHz
+    {28000000, 52000000, true, false},  // UHF
+    {52000001, 99999999, false, true},  // 520 - 999,99999 MHz (extended RX)
 };
 
-static int band_index(uint32_t frequency)
+static bool extended_rx(void)
+{
+    return (settings.bitfield_options & SETTINGS_BIT_EXTENDED_RX) != 0;
+}
+
+// all: the extended bands too, whether the option is on or not
+static int band_index(uint32_t frequency, bool all)
 {
     for (int i = 0; i < (int)(sizeof(bands) / sizeof(bands[0])); i++) {
-        if ((frequency >= bands[i].min) && (frequency <= bands[i].max)) {
+        if ((!bands[i].extended || all || extended_rx()) && (frequency >= bands[i].min) &&
+            (frequency <= bands[i].max)) {
             return i;
         }
     }
     return -1;
 }
 
+static bool frequency_is_known(uint32_t frequency)
+{
+    return band_index(frequency, true) >= 0;
+}
+
+int codeplug_band_count(void)
+{
+    int count = 0;
+
+    for (int i = 0; i < (int)(sizeof(bands) / sizeof(bands[0])); i++) {
+        if (!bands[i].extended || extended_rx()) {
+            count++;
+        }
+    }
+    return count;
+}
+
+const codeplug_band_t *codeplug_band(int index)
+{
+    for (int i = 0; i < (int)(sizeof(bands) / sizeof(bands[0])); i++) {
+        if ((!bands[i].extended || extended_rx()) && (index-- == 0)) {
+            return &bands[i];
+        }
+    }
+    return NULL;
+}
+
 bool codeplug_frequency_is_valid(uint32_t frequency)
 {
-    return band_index(frequency) >= 0;
+    return band_index(frequency, false) >= 0;
 }
 
 bool codeplug_frequency_can_transmit(uint32_t frequency)
 {
-    int i = band_index(frequency);
+    int i = band_index(frequency, false);
 
     return (i >= 0) && bands[i].tx;
+}
+
+bool codeplug_frequency_is_extended(uint32_t frequency)
+{
+    int i = band_index(frequency, true);
+
+    return (i >= 0) && bands[i].extended;
+}
+
+bool codeplug_frequency_supports_mode(uint32_t frequency, uint8_t mode)
+{
+    return !codeplug_frequency_is_extended(frequency) || codeplug_mode_is_analog(mode);
+}
+
+uint8_t codeplug_mode_step_for_frequency(uint32_t frequency, uint8_t mode, int direction)
+{
+    uint8_t next = mode;
+
+    for (int i = 0; i < CODEPLUG_MODES; i++) {
+        next = codeplug_mode_step(next, direction);
+        if (codeplug_frequency_supports_mode(frequency, next)) {
+            return next;
+        }
+    }
+    return mode;
 }
 
 bool codeplug_write_channel(int number, const codeplug_channel_t *channel)
@@ -619,7 +745,7 @@ bool codeplug_read_vfo(int vfo, codeplug_channel_t *channel)
 
     channel_from_codeplug(channel);
     channel->not_in_codeplug_flag = ((vfo == CODEPLUG_VFO_A) ? 0x01 : 0x03);
-    if (!ok || !codeplug_frequency_is_valid(channel->rx_freq) || !codeplug_frequency_is_valid(channel->tx_freq)) {
+    if (!ok || !frequency_is_known(channel->rx_freq) || !frequency_is_known(channel->tx_freq)) {
         channel->mode = CODEPLUG_MODE_FM;
         channel->rx_freq = channel->tx_freq = VFO_DEFAULT_FREQUENCY;
         channel->rx_tone = channel->tx_tone = CODEPLUG_CSS_NONE;

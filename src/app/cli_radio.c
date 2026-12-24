@@ -30,9 +30,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "sstv_rx.h"
-#include "sstv_store.h"
-#include "sstv_tx.h"
 #include "codeplug.h"
 #include "radio.h"
 #include "radio_hooks.h"
@@ -113,36 +110,11 @@ static void state_ysf(cli_out_t *out)
     cli_put(out, "ysf_lon", "%ld", (long)call.longitude_e5);
 }
 
-// "sstv": the receiver (wanted, its state, the image's mode, frames decoded / stored of all, sync %, offset Hz, images
-// begun, frames dropped), the sender (its state, the last result, frames sent / late), the slots (valid, mode,
-// frames written, end mark)
-static void state_sstv(cli_out_t *out)
-{
-    sstv_rx_status_t rx;
-    sstv_tx_status_t tx;
-    sstv_slot_info slot;
-
-    sstv_rx_status(&rx);
-    sstv_tx_status(&tx);
-    cli_put(out, "sstv_rx", "%d %d %d %u/%u/%u %u %d %lu %lu", sstv_rx_wanted() ? 1 : 0, (int)rx.state, (int)rx.mode,
-            (unsigned)rx.decoded, (unsigned)rx.stored, (unsigned)rx.frames, (unsigned)rx.sync, (int)rx.offset,
-            (unsigned long)rx.images, (unsigned long)rx.dropped);
-    cli_put(out, "sstv_tx", "%d %d %d %u/%u %lu %lu", (int)tx.state, (int)tx.result, (int)tx.mode, (unsigned)tx.sent,
-            (unsigned)tx.frames, (unsigned long)tx.late, (unsigned long)tx.sendings);
-    for (int i = 0; i < SSTV_SLOTS; i++) {
-        bool ok = sstv_store_info(i, &slot) && slot.valid;
-        cli_put(out, (i == SSTV_SLOT_RX) ? "sstv_slot_rx" : "sstv_slot_tx", "%d %d %u/%u %u", ok ? 1 : 0,
-                ok ? (int)slot.mode : -1, ok ? (unsigned)slot.written : 0u, ok ? (unsigned)slot.frames : 0u,
-                ok ? (unsigned)slot.end : 0xFFu);
-    }
-}
-
 const cli_state_t cli_radio_states[] = {
     {"radio", state_radio},
     {"aprs", state_aprs},
     {"sms", state_sms},
     {"ysf", state_ysf},
-    {"sstv", state_sstv},
     {NULL, NULL},
 };
 

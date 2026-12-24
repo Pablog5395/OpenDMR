@@ -49,7 +49,6 @@
 #include "gps_screen.h"
 #include "game_tetris.h"
 #include "satellite_screen.h"
-#include "sstv_screen.h"
 #include "calibration.h"
 #include "freq_cal_screen.h"
 #include "lock_screen.h"
@@ -315,21 +314,38 @@ static const ui_custom_t recent_callers = {
     .is_bool = true,
 };
 
-// Own GPS position (degrees, minutes, seconds) on the FM channel screen
-static void fm_gps_format(char *buffer, size_t size)
+static void show_distance_format(char *buffer, size_t size)
 {
-    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_FM_GPS_OFF) ? TEXT_OFF : TEXT_ON));
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_SHOW_CHANNEL_DIST) ? TEXT_ON : TEXT_OFF));
 }
 
-static void fm_gps_change(int direction, uint8_t modifiers)
+static void show_distance_change(int direction, uint8_t modifiers)
 {
     (void)modifiers;
-    extra_option_set(EXTRA_OPTION_FM_GPS_OFF, direction < 0); // LEFT: off, RIGHT: on
+    extra_option_set(EXTRA_OPTION_SHOW_CHANNEL_DIST, direction > 0);
 }
 
-static const ui_custom_t fm_gps = {
-    .format = fm_gps_format,
-    .change = fm_gps_change,
+static const ui_custom_t show_distance = {
+    .format = show_distance_format,
+    .change = show_distance_change,
+    .is_bool = true,
+};
+
+// The radio's own GPS position (degrees, minutes, seconds) on the home screens and while transmitting
+static void own_position_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_OWN_POSITION) ? TEXT_ON : TEXT_OFF));
+}
+
+static void own_position_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_option_set(EXTRA_OPTION_OWN_POSITION, direction > 0);
+}
+
+static const ui_custom_t own_position = {
+    .format = own_position_format,
+    .change = own_position_change,
     .is_bool = true,
 };
 
@@ -403,7 +419,8 @@ static const ui_item_t display_options_items[] = {
     {TEXT_CALLER_PLACE, ICONS_COUNT, UI_ITEM_CUSTOM, &caller_place, NULL},
     {TEXT_P25_ID_LOOKUP, ICONS_COUNT, UI_ITEM_CUSTOM, &p25_lookup, NULL},
     {TEXT_SHOW_RECENT_CALLERS, ICONS_COUNT, UI_ITEM_CUSTOM, &recent_callers, NULL},
-    {TEXT_FM_GPS, ICONS_COUNT, UI_ITEM_CUSTOM, &fm_gps, NULL},
+    {TEXT_SHOW_DISTANCE, ICONS_COUNT, UI_ITEM_CUSTOM, &show_distance, NULL},
+    {TEXT_OWN_POSITION, ICONS_COUNT, UI_ITEM_CUSTOM, &own_position, NULL},
     {TEXT_HIDE_FREQUENCY, ICONS_COUNT, UI_ITEM_CUSTOM, &hide_frequency, NULL},
     {TEXT_STYLE, ICONS_COUNT, UI_ITEM_CUSTOM, &style, NULL},
     {TEXT_FONT_SIZE, ICONS_COUNT, UI_ITEM_CUSTOM, &font_size, NULL},
@@ -490,6 +507,24 @@ static bool main_menu_keys(const ui_event_t *ev)
     }
     return false;
 }
+
+enum {
+    MAIN_ZONE,
+    MAIN_CONTACTS,
+    MAIN_RSSI,
+    MAIN_FM_RADIO,
+    MAIN_FIRMWARE_INFO,
+    MAIN_SMS,
+    MAIN_OPTIONS,
+    MAIN_LAST_HEARD,
+    MAIN_RADIO_INFO,
+    MAIN_SATELLITE,
+    MAIN_GPS,
+    MAIN_APRS,
+    MAIN_GAME,
+    MAIN_SCAN_LOCKOUTS,
+    MAIN_FREQ_COPY,
+};
 
 static const ui_item_t main_menu_items[] = {
     {TEXT_ZONE, ICONS_ZONE, UI_ITEM_SCREEN, &pick_list_screen, (void *)&zone_list},
