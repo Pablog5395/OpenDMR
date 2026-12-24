@@ -120,7 +120,6 @@ void bars_draw_status(const bars_status_t *data)
 
     snprintf(buffer, sizeof(buffer), "%d%%", percent);
     int32_t percent_width = font_text_width(&font_roboto17, buffer) + 8;
-    // both items when the room is there (or made by the percentage), else the first alone ("SSTV" beside the badges
     // and the GPS pin)
     int32_t item1_width =
         data->item1 ? font_text_width((data->item1_bold ? &font_roboto17_bold : &font_roboto17), data->item1) : 0;

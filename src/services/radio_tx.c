@@ -208,10 +208,10 @@ bool radio_ssb_test(const struct ssb_tx_test *test)
     return ssb_tx_start(&run);
 }
 
-/* FM from the baseband's TX RAM (SSTV, sstv_tx.c): the FD6818 modulated by the baseband instead of the mic, the
-   channel's CTCSS / DCS kept, the power as it is; false: not transmitting FM (or the SSB test runs). From the sender's
-   task while the radio task idles (FM sent); off: back to the mic (transmit_off() does it too) */
-
+// FM baseband transmit: the FD6818 modulated by the baseband instead of the mic;
+// channel's CTCSS / DCS kept, the power as it is; false: not transmitting FM
+// (or the SSB test runs). From the sender's task while the radio task idles;
+// off: back to the mic (transmit_off() does it too)
 bool radio_fm_baseband(bool on)
 {
     if (!on) {

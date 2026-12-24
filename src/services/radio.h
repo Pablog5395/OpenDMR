@@ -51,7 +51,6 @@ void radio_retune(void); // the channel tuned again (a new frequency correction,
 uint32_t radio_rx_frequency(void);                   // 0: no channel
 uint32_t radio_tx_frequency(void); // transmitting: the frequency on the air (10 Hz); 0: not transmitting
 // Transmitting FM: the carrier moved to frequency (10 Hz) without ending the transmission (a satellite's uplink
-// Doppler while an SSTV image goes; the channel itself can't change until the transmission ends). Within
 // RADIO_TX_RETUNE_MAX of the channel's; done by the radio task, the carrier drops some 0.35 ms
 #define RADIO_TX_RETUNE_MAX 5000 // 50 kHz
 void radio_tx_retune(uint32_t frequency);
@@ -79,7 +78,6 @@ radio_tx_check_t radio_tx_check(void); // can the channel given transmit (the tr
 void radio_transmit(bool on);
 struct ssb_tx_test;
 bool radio_ssb_test(const struct ssb_tx_test *test); // ssb_tx.h: an FM transmission goes on as SSB; NULL: back to FM
-// FM transmitting: the baseband's TX RAM modulates instead of the mic (sstv_tx.c); false: not transmitting FM
 bool radio_fm_baseband(bool on);
 void radio_transmit_plain(void); // FM without the start / end tones and MDC1200 (DTMF); radio_transmit(false) ends
 // FM transmitting: a tone (1750 Hz) or DTMF instead of the mic; 0, 0: the mic again
@@ -113,7 +111,6 @@ radio_request_t radio_aprs_send(const uint8_t *bits, uint16_t bit_count, bool ba
 // The APRS receiver (#366, aprs_radio.c) runs on an FM channel whose APRS configuration beacons on the channel itself
 // (its frequency 0 or the channel's receive frequency), and on any FM channel while asked here: who
 // RADIO_APRS_RX_CABLE (the cable's "aprs rx on", in RAM), RADIO_APRS_RX_SATELLITE (the satellite screen: a
-// configuration named as the satellite), RADIO_APRS_RX_SSTV (the SSTV receiver asked, sstv_rx.h). Not while
 // transmitting or scanning. The speaker gets the audio through the baseband meanwhile.
 #define RADIO_APRS_RX_CABLE     0x01
 #define RADIO_APRS_RX_SATELLITE 0x02

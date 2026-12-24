@@ -231,7 +231,6 @@ static void RAM_CODE audio_amp(bool on)
 /* The APRS receiver (#366): the FD6818's audio through the baseband (the switch low) into the modem's recording,
    aprs_radio.c decoding it. On the channels radio.h names: the channel's rule worked out when it is set up.
    The switch low the whole time it runs, the speaker's FM audio through the baseband too: a switch moved only when a
-   signal came cut the sound of an open squelch each time (#394, a satellite's SSTV lost). The CPU's whine on that
    line kept low by the recording read every 1 ms and the idle task's flash reads (vApplicationIdleHook()); the speaker
    plays the receiver's samples, what whine is left taken out (aprs_radio.c). The broadcast receiver playing has the
    switch high (radio_broadcast_amp()): no packets meanwhile */
