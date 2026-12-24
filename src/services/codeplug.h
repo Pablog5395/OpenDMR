@@ -44,7 +44,8 @@
 // The codeplug knows FM (0) and DMR (1). AM, USB and LSB (receive only) are stored as an analog channel (0, what the
 // CPS shows) with the mode in the byte the OpenGD77 format leaves unused (opendmr_mode: 0xA1 AM, 0xA2 USB, 0xA3 LSB,
 // anything else FM); P25 as a digital one (1: the CPS shows DMR) with opendmr_mode 0xA4, NXDN (NXDN48, receive only)
-// the same with 0xA5, M17 with 0xA6, YSF (System Fusion, V/D mode 2) with 0xA7
+// the same with 0xA5, M17 with 0xA6, YSF (System Fusion, V/D mode 2) with 0xA7, D-STAR with 0xA8, TETRA (the
+// downlink's cell, receive only, #669) with 0xA9
 typedef enum {
     CODEPLUG_MODE_FM = 0,
     CODEPLUG_MODE_DMR = 1,
@@ -56,16 +57,18 @@ typedef enum {
     CODEPLUG_MODE_M17 = 7,
     CODEPLUG_MODE_YSF = 8,
     CODEPLUG_MODE_DSTAR = 9,
+    CODEPLUG_MODE_TETRA = 10,
     CODEPLUG_MODES
 } codeplug_mode_t;
 
 static inline bool codeplug_mode_is_analog(uint8_t mode)
 {
     return (mode != CODEPLUG_MODE_DMR) && (mode != CODEPLUG_MODE_P25) && (mode != CODEPLUG_MODE_NXDN) &&
-           (mode != CODEPLUG_MODE_M17) && (mode != CODEPLUG_MODE_YSF) && (mode != CODEPLUG_MODE_DSTAR);
+           (mode != CODEPLUG_MODE_M17) && (mode != CODEPLUG_MODE_YSF) && (mode != CODEPLUG_MODE_DSTAR) &&
+           (mode != CODEPLUG_MODE_TETRA);
 }
 
-// DMR, P25, NXDN, M17, YSF and D-STAR: the FD6818 set up as for DMR (the HR_C7000 demodulates 4FSK; the software
+// DMR, P25, NXDN, M17, YSF, D-STAR and TETRA: the FD6818 set up as for DMR (the HR_C7000 demodulates 4FSK; the software
 // receivers: it records the discriminator)
 static inline bool codeplug_mode_is_digital(uint8_t mode)
 {
@@ -77,7 +80,8 @@ static inline bool codeplug_mode_is_ssb(uint8_t mode)
     return (mode == CODEPLUG_MODE_USB) || (mode == CODEPLUG_MODE_LSB);
 }
 
-// AM, USB and LSB are receive only: the FD6818 modulates FM only
+// AM, USB and LSB are receive only: the FD6818 modulates FM only; TETRA too (pi/4-DQPSK, and a cell's terminals
+// registered)
 static inline bool codeplug_mode_can_transmit(uint8_t mode)
 {
     return (mode == CODEPLUG_MODE_FM) || (mode == CODEPLUG_MODE_DMR) || (mode == CODEPLUG_MODE_P25) ||
@@ -85,8 +89,9 @@ static inline bool codeplug_mode_can_transmit(uint8_t mode)
            (mode == CODEPLUG_MODE_DSTAR) || codeplug_mode_is_ssb(mode); // SSB: a test (ssb_tx.c)
 }
 
-const char *codeplug_mode_name(uint8_t mode); // "FM", "DMR", "AM", "USB", "LSB", "P25", "NXDN", "M17", "YSF", "D-STAR"
-// the mode key's order: FM, AM, USB, LSB, DMR, P25, NXDN, M17, YSF, D-STAR
+// "FM", "DMR", "AM", "USB", "LSB", "P25", "NXDN", "M17", "YSF", "D-STAR", "TETRA"
+const char *codeplug_mode_name(uint8_t mode);
+// the mode key's order: FM, AM, USB, LSB, DMR, P25, NXDN, M17, YSF, D-STAR, TETRA
 uint8_t codeplug_mode_step(uint8_t mode, int direction);
 
 // A channel as stored (56 bytes), then two values worked out when it is read
@@ -122,9 +127,12 @@ typedef struct {
     uint16_t vfo_offset_freq;
     uint8_t vfo_flag5;
     uint8_t sql;
-    uint8_t not_in_codeplug_flag; // 0x01: a VFO
+    uint8_t not_in_codeplug_flag; // 0x01: a VFO; CODEPLUG_IDENTIFY
     int not_in_codeplug_distance_x10;
 } codeplug_channel_t;
+
+// not_in_codeplug_flag: the channel only received to tell its digital mode (ident_radio.c, mode DMR for the RF set-up)
+#define CODEPLUG_IDENTIFY 0x80
 
 // P25 channels (and VFOs): the NAC, 12 bits, in the bytes DMR's colour code and the unused one hold (P25 has no colour
 // code): low 8 bits in tx_colour, high 4 in unused2 with 0xA0 over them (0x00 / 0xFF from the CPS: not set, 293)
@@ -279,11 +287,6 @@ bool codeplug_get_zone(int number, codeplug_zone_t *zone);
 // a full or invalid zone, the channel already there / not in use, or a flash error. Never reorders: the last-used
 // positions of the zone keep meaning the same thing.
 bool codeplug_add_channel_to_zone(int zone_number, int channel);
-// A new zone in the first free place (after the last one used when there is room), with its name and no channels: the
-// place it shows at in the zone list (0 ..), -1: no room, an empty name or the flash write
-int codeplug_zone_create(const char *name);
-// The name of a zone of the list (as codeplug_get_zone()); false: "all channels", an empty name or the flash write
-bool codeplug_zone_rename(int zone_number, const char *name);
 
 // The channel last used in a zone: its position in the zone (0 ..); in "all channels" (index -1) its number (1 ..)
 int codeplug_get_last_used_channel(int zone_index);
@@ -418,42 +421,18 @@ bool codeplug_write_channel(int number, const codeplug_channel_t *channel);
 // A new channel in the first free number, marked in use (not added to a zone); its number, 0: none free / error
 int codeplug_write_new_channel(const codeplug_channel_t *channel);
 
-// The VFOs are stored as channels after the "EEPROM" channels. A VFO out of the bands (the extended ones included) is
-// read as 144 MHz FM (the main firmware's settingsVFOSanityCheck()). A VFO in an extended band is kept when the option
-// is off, and can be used again when it is turned on.
+// The VFOs are stored as channels after the "EEPROM" channels. A VFO out of the bands is read as 144 MHz FM (the main
+// firmware's settingsVFOSanityCheck()).
 bool codeplug_read_vfo(int vfo, codeplug_channel_t *channel);
 bool codeplug_write_vfo(int vfo, const codeplug_channel_t *channel);
 
 // The power (libre_dmr_power: 1 - 10) into every channel in use and both VFOs; the channel count, -1: error
 int codeplug_set_all_power(uint8_t power);
 
-// A band of the radio, in 10 Hz: the receive and transmit bands of the hardware, and the receive only ones the
-// "Extended RX" option opens (extended; never transmit)
-typedef struct {
-    uint32_t min;
-    uint32_t max;
-    bool tx;
-    bool extended;
-} codeplug_band_t;
-
-// The bands in use now (the extended ones only with the option on), in ascending frequency
-int codeplug_band_count(void);
-const codeplug_band_t *codeplug_band(int index);
-
 // The frequency (10 Hz) is in one of the bands of the radio (RADIO_HARDWARE_FREQUENCY_BANDS of the main firmware)
 bool codeplug_frequency_is_valid(uint32_t frequency);
 
-// ... and the radio may transmit there (not in the receive only aviation band, 108 - 137 MHz, nor in an extended one)
+// ... and the radio may transmit there (not in the receive only aviation band, 108 - 137 MHz)
 bool codeplug_frequency_can_transmit(uint32_t frequency);
-
-// The frequency is in an extended band, whether the option is on or not (a stored channel or VFO is not lost when it
-// is turned off)
-bool codeplug_frequency_is_extended(uint32_t frequency);
-
-// The mode may be used on the frequency: the extended bands are analog only (FM, AM, USB, LSB)
-bool codeplug_frequency_supports_mode(uint32_t frequency, uint8_t mode);
-
-// codeplug_mode_step() skipping the modes the frequency does not take
-uint8_t codeplug_mode_step_for_frequency(uint32_t frequency, uint8_t mode, int direction);
 
 #endif

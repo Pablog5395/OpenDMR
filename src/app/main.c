@@ -53,6 +53,8 @@
 #include "aprs_path.h"
 #include "aprs_msg.h"
 #include "rx_capture.h"
+#include "sstv_rx.h"
+#include "sstv_tx.h"
 #include "sound.h"
 #include "flash.h"
 #include "systime.h"
@@ -76,6 +78,7 @@
 #include "cps_screen.h"
 #include "security.h"
 #include "extra_options.h"
+#include "scan_zones.h"
 #include "freq_cal.h"
 #include "pin_screen.h"
 #include "lock_screen.h"
@@ -84,7 +87,9 @@
 #include "cli.h"
 #include "sms.h"
 #include "sms_screen.h"
+#include "aprs_station.h"
 #include "p25_lockouts.h"
+#include "fwdata.h"
 
 volatile unsigned long freertos_assert_line = 0;
 
@@ -113,6 +118,7 @@ int main(void)
     leds_init();
 
     flash_init();
+    fwdata_check(); // the overlays and the accented letters in the data flash: this build's?
     debug_log_init();
     security_load();
     extra_options_load();
@@ -152,11 +158,14 @@ int main(void)
     radio_start();
     gps_start();
     rx_capture_start(); // debug: the received AMBE frames to the flash
+    sstv_rx_init();     // the SSTV receiver's flash writer
+    sstv_tx_init();     // the SSTV sender
     sound_start();
     sound_play_boot();
     display_theme_apply(); // the settings and the clock read
     ui_set_event_hook(screen_hooks);
     sms_screen_init();
+    aprs_station_init();
     // the power-on PIN first, else the lock screen (the lock PIN), else the FM radio if it was on
     const ui_screen_t *on_top = security_boot_locked()
                                     ? &pin_screen

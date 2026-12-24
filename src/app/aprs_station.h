@@ -40,4 +40,7 @@ void aprs_station_open(const char *callsign);
 // the channel screen for APRS_HEARD_STATION_MS, then returns (a new station replaces it and starts the time over)
 bool aprs_station_hook(const ui_event_t *ev);
 
+// The APRS banner's action (ui_set_banner_action()): the menu key on it opens the station's page
+void aprs_station_init(void);
+
 #endif

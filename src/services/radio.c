@@ -264,7 +264,7 @@ static void fsm_pass(void)
     uint16_t id;
 
     // 1. what was asked
-    rfsm_scan(&fsm, rs.is_scanning);
+    rfsm_scan(&fsm, scan_blocks_tx()); // the dual watch held for a beacon (aprs.c): it goes, on the selected path
     if (aprs_take_request(&id)) {
         rfsm_event(&fsm, RFSM_BEACON_REQ, id);
     }
@@ -319,6 +319,21 @@ static void radio_task(void *arg)
             rfsm_event(&fsm, RFSM_CHANNEL, 0);
         } else if (rs.p25_follow_pending) {
             p25_follow_apply();
+        }
+        uint32_t retune = rs.tx_retune;
+
+        if (retune != 0) {
+            rs.tx_retune = 0;
+            transmit_retune(retune);
+        }
+
+        // The spectrum: a point at every wake, the machine waiting (radio_sweep.c)
+        if (radio_sweep_work(applied)) {
+            continue;
+        }
+        // Frequency detection: hunting at every wake, the machine waiting (radio_detect.c)
+        if (radio_detect_work(applied)) {
+            continue;
         }
 
         // The spectrum: a point at every wake, the machine waiting (radio_sweep.c)
@@ -488,6 +503,17 @@ bool RAM_CODE radio_is_transmitting(void) // also from the systick interrupt (ba
 uint32_t radio_rx_frequency(void)
 {
     return rs.has_requested ? rs.requested.rx_freq : 0;
+}
+
+void radio_tx_retune(uint32_t frequency)
+{
+    rs.tx_retune = frequency;
+    radio_wake();
+}
+
+uint32_t radio_tx_frequency(void)
+{
+    return rs.is_transmitting ? rs.channel.tx_freq : 0;
 }
 
 bool radio_get_channel(codeplug_channel_t *out)

@@ -27,8 +27,8 @@
  */
 
 // Text messages (sms.c), the modes' common part: the inbox and the outbox in the flash (the CPS reads and writes
-// them: SMS_FLASH_BASE), sending on the channel's mode (DMR: dmr_sms.h; M17), the messages received from the
-// receivers, the preset phrases (written by the CPS).
+// them: SMS_FLASH_BASE), sending on the channel's mode (DMR: dmr_sms.h; M17; APRS on an FM channel: aprs.h, #663),
+// the messages received from the receivers, the preset phrases (written by the CPS).
 #ifndef DM32_SMS_H
 #define DM32_SMS_H
 
@@ -36,6 +36,7 @@
 #include <stdint.h>
 
 #include "dmr_data.h"
+#include "aprs_parse.h"
 
 // The flash (window addresses, flash.h): a header sector (SMS_MAGIC, the presets), then the inbox and the outbox,
 // SMS_BOX records of SMS_RECORD octets each (sms_t). Free: 0xFF; the CPS may erase or rewrite any of it
@@ -51,6 +52,7 @@
 #define SMS_RECORD       512
 #define SMS_TEXT_MAX     463        // UTF-8 octets kept of a message
 #define SMS_CHARS        140        // characters (UTF-16 units) of a message sent at most
+#define SMS_APRS_OCTETS  67         // APRS: octets of a message sent at most (APRS 1.0.1)
 
 enum { SMS_INBOX = 0, SMS_OUTBOX = 1 };
 enum { SMS_MODE_DMR = 0, SMS_MODE_M17 = 1, SMS_MODE_APRS = 2 };
@@ -68,9 +70,9 @@ typedef struct {
     uint32_t src, dst; // DMR: IDs (dst a talk group with group)
     uint8_t group;
     uint8_t format;   // DMR: dmr_sms.h DMR_SMS_xxx
-    uint8_t tms_seq;  // DMR: TMS's sequence number (the outbox: the one sent)
+    uint8_t tms_seq;  // DMR: TMS's sequence number (the outbox: the one sent); APRS: the outbox's message id
     uint8_t reserved;
-    char peer[24];    // M17: the other end's callsign (NUL terminated)
+    char peer[24];    // M17, APRS: the other end's callsign (NUL terminated; APRS with its SSID)
     char text[SMS_TEXT_MAX + 1];
 } sms_t;
 
@@ -81,9 +83,16 @@ bool sms_delete(int box, int index);
 void sms_mark_read(int index);    // the inbox
 int sms_unread(void);
 
+// The mode a message goes in on the channel now (sms_send()), -1: none (not DMR, M17 or an FM channel with APRS)
+int sms_channel_mode(void);
+// A text's length as the mode counts it (DMR, M17: UTF-16 units; APRS: octets), and the most it may have
+int sms_units(int mode, const char *text);
+int sms_units_max(int mode);
+
 // A message on the channel now (DMR: to dst, a radio or with group a talk group, in the format of the options; M17:
-// to the callsign m17_dst, "" for all); false: not a DMR / M17 channel, empty, too long, or the last still going
-bool sms_send(uint32_t dst, bool group, const char *m17_dst, const char *text);
+// to the callsign call, "" for all; APRS: to the callsign call, sent again every 30 s until acknowledged, 5 times at
+// most); false: no such channel, empty, too long, no callsign (APRS), or the last still going
+bool sms_send(uint32_t dst, bool group, const char *call, const char *text);
 int sms_sending_state(void);      // the last sent: SMS_SENDING .. SMS_FAILED
 uint8_t sms_dmr_format(void);     // the DMR format sent (the options), DMR_SMS_xxx
 void sms_set_dmr_format(uint8_t format);

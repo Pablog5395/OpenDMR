@@ -67,6 +67,7 @@ typedef struct {
     bool move_now;  // locked out with *, UP / DOWN or the knob: on at once, whatever the signal does
     bool stopped;   // stop mode stopped it on a signal: its card stays, UP / DOWN / the knob scan again
     uint8_t view;   // what its card showed last (scan_view_changed())
+    bool threshold; // the VFO scan's: a signal under scan_threshold() is not one (the channel scan takes any, #649)
 } scan_t;
 
 // Nuisance delete: the channels (their numbers) and VFO frequencies skipped with * while a scan stood on them; left

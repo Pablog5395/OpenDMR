@@ -36,6 +36,7 @@
 #include "hw.h"
 #include "trx_spi.h"
 #include "trx_driver.h"
+#include "codeplug.h"
 
 #define LOCK_CHECK_FREQUENCY 14500000 // 145 MHz (10 Hz units): in band on every DM-32
 #define LOCK_CHECK_MS        80
@@ -210,6 +211,13 @@ void trx_tune(uint32_t frequency)
     drv->tune(corrected(frequency));
 }
 
+void trx_tune_tx(uint32_t frequency)
+{
+    if (drv->tune_tx != NULL) {
+        drv->tune_tx(corrected(frequency));
+    }
+}
+
 void trx_receive(bool wide)
 {
     drv->idle();
@@ -303,6 +311,11 @@ void trx_tx_baseband(bool on)
 void trx_ssb_baseband(void)
 {
     drv->ssb_baseband();
+}
+
+void trx_wide_baseband(bool on)
+{
+    drv->wide_baseband(on);
 }
 
 void trx_rf_gain(uint16_t gains)

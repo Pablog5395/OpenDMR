@@ -46,5 +46,5 @@ for name, size, weight, extra in SAIRA_FONTS:
 
 # The grid's tiles (grid_view.c): Atkinson Hyperlegible, drawn anti-aliased (font.c), Latin only (Han: Roboto 17 px)
 ATKINSON = os.path.join(HERE, 'ttf', 'AtkinsonHyperlegible-Regular.ttf')
-subprocess.check_call([sys.executable, MKFONT, ATKINSON, '15', 'font_atkinson15', '--latin-ext',
+subprocess.check_call([sys.executable, MKFONT, ATKINSON, '15', 'font_atkinson15', '--latin-ext', '--ext-from', '0xA0',
                        '--licence', 'OFL-AtkinsonHyperlegible.txt'])

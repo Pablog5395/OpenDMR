@@ -37,8 +37,6 @@
  * are for now: never written, gone with another channel, the VFO, the channel details or power off (temp); only the
  * channel details change the channel. The screen doesn't tune the radio: it gives its channel (radio_channel()) when
  * the UI task asks, after each event (ui_tune()), also while screens without their own channel (the menus) are over it.
- * An FM channel shows the radio's own GPS position in degrees, minutes and seconds under the chips (the display option
- * "FM GPS", on by default; a timer refreshes it once a second).
  */
 
 #include <math.h>
@@ -49,6 +47,7 @@
 #include "codeplug_text.h"
 #include "settings.h"
 #include "extra_options.h"
+#include "position.h"
 #include "codeplug.h"
 #include "battery.h"
 #include "datetime.h"
@@ -80,17 +79,12 @@
 #include "tx_target.h"
 #include "number_entry.h"
 #include "ysf_hash.h"
-#include "ysf_wiresx.h"
-#include "ysf_wiresx_screen.h"
 #include "fm_radio.h"
-#include "freq_copy_screen.h"
 #include "contacts.h"
 #include "aprs.h"
-#include "gps.h"
-#include "position.h"
+#include "scan_zones.h"
 
 #define S_METER_Y 250 // the compact one over the bottom bar, as on the VFO screen
-#define GPS_REFRESH_MS 1000 // the FM channel's own GPS position row
 
 #define POWER_LEVEL_MAX      8 // 10 W; 9 is the user power ("+W-")
 #define POWER_USER           9
@@ -116,7 +110,6 @@ static int zone_number = 0;
 static bool zone_changed = false; // a channel was added to the zone from a menu: read it again on entry
 static int position = 0;
 static bool green_down = false; // the left / right key went down on this screen: a release from a list isn't ours
-static bool target_restored; // the saved channel TG restored after boot (tx_target_restore())
 static bool red_down = false;
 static bool reversed = false;      // RX and TX frequencies swapped (reverse repeater)
 static int direct_channel = 0;     // a channel number being typed
@@ -240,6 +233,34 @@ static int32_t channel_distance(int number, int order)
     return NO_LOCATION_DISTANCE + order;
 }
 
+// The channel's location (sign 23, degrees 22:15, 1/10000 in 14:0) in 1/100000 degree
+static int32_t fixed24_e5(uint8_t b0, uint8_t b1, uint8_t b2)
+{
+    uint32_t f = b0 | ((uint32_t)b1 << 8) | ((uint32_t)b2 << 16);
+    int32_t value = (int32_t)(((f & 0x7FFFFF) >> 15) * 100000UL + ((f & 0x7FFF) * 10UL));
+
+    return (f & 0x800000) ? -value : value;
+}
+
+// "12.3km NE": the channel's location from ours (position.c, as the callers'); false: either not known
+static bool format_channel_distance(const codeplug_channel_t *c, char *out, size_t size)
+{
+    uint32_t lat = c->location_lat0 | ((uint32_t)c->location_lat1 << 8) | ((uint32_t)c->location_lat2 << 16);
+    uint32_t lon = c->location_lon0 | ((uint32_t)c->location_lon1 << 8) | ((uint32_t)c->location_lon2 << 16);
+    uint32_t metres;
+    uint16_t bearing;
+    char distance[12];
+
+    if (!(c->libre_dmr_flag1 & FLAG1_USE_LOCATION) || (lat == 0) || (lon == 0) ||
+        !position_from_own(fixed24_e5(c->location_lat0, c->location_lat1, c->location_lat2),
+                           fixed24_e5(c->location_lon0, c->location_lon1, c->location_lon2), &metres, &bearing)) {
+        return false;
+    }
+    position_format_metres(distance, sizeof(distance), metres, true);
+    snprintf(out, size, "%s %s", distance, position_direction(bearing));
+    return true;
+}
+
 static void sort_by_distance(void)
 {
     static int32_t distances[CODEPLUG_ZONE_CHANNELS];
@@ -358,14 +379,8 @@ static void load(void)
         strcpy(channel.name, "--");
     }
     if (number != temp.number) {
-        if ((number != 0) && !target_restored) {
-            target_restored = true;
-            tx_target_restore(); // the last TG picked on this channel before power off
-            temp.number = number;
-        } else {
-            channel_screen_forget_changes();
-            temp.number = number;
-        }
+        channel_screen_forget_changes();
+        temp.number = number;
         return;
     }
     if (temp.what & TEMP_SQL) {
@@ -410,12 +425,41 @@ static uint32_t scan_dwell(void)
     return scan_dwell_ms(scan_kind());
 }
 
+// The "all channels" scan with zones chosen (scan_zones.c, #586): the channels of those zones, by number - 1
+static uint8_t scan_members[CODEPLUG_CHANNELS_MAX / 8];
+static bool scan_members_on;
+
+static void scan_members_build(void)
+{
+    static codeplug_zone_t z; // 176 bytes: not on the UI task's stack
+
+    scan_members_on = (zone.index < 0) && (scan_zones_count() > 0);
+    if (!scan_members_on) {
+        return;
+    }
+    memset(scan_members, 0, sizeof(scan_members));
+    for (int i = 0; i < (codeplug_zone_count() - 1); i++) { // the last one is "all channels"
+        if (!codeplug_get_zone(i, &z) || !scan_zones_has(z.index)) {
+            continue;
+        }
+        for (int k = 0; k < z.channel_count; k++) {
+            int n = z.channels[k];
+
+            if ((n >= 1) && (n <= CODEPLUG_CHANNELS_MAX)) {
+                scan_members[(n - 1) / 8] |= (uint8_t)(1u << ((n - 1) % 8));
+            }
+        }
+    }
+}
+
 static bool scan_skipped(int at)
 {
     int number = zone_channel(at);
     codeplug_channel_t c;
 
-    if ((number == 0) || !codeplug_get_channel(number, &c) ||
+    if ((number == 0) ||
+        (scan_members_on && !((scan_members[(number - 1) / 8] >> ((number - 1) % 8)) & 1)) || // not a chosen zone's
+        !codeplug_get_channel(number, &c) ||
         (c.flag4 & ((zone.index >= 0) ? FLAG4_ZONE_SKIP : FLAG4_ALL_SKIP))) {
         return true;
     }
@@ -446,6 +490,7 @@ static void scan_begin(int direction)
         return;
     }
     scan.direction = (int8_t)direction;
+    scan_members_build();
     at = scan_next();
     if (at < 0) {
         ui_key_beep(SOUND_ERROR);
@@ -496,7 +541,6 @@ static void format_names(char *zone_text, size_t zone_size_bytes, char *name, si
 
 // At the start, and back from the menus: the zone of the settings (the zone list may have changed it)
 static int position_of(int number);
-static bool fm_gps_refresh(void);
 
 static void enter(void *arg)
 {
@@ -505,9 +549,6 @@ static void enter(void *arg)
     int current = (settings_valid() && (settings.current_zone >= 0)) ? settings.current_zone : 0;
 
     (void)arg;
-    /* Al entrar (también al volver de otra pantalla: Wires-X, last heard...) se
-       dibuja el cuadro entero para no dejar fantasmas de la pantalla anterior. */
-    fb_invalidate();
     ysf_hash_cancel();
     green_down = false;
     red_down = false;
@@ -530,9 +571,6 @@ static void enter(void *arg)
         }
     }
     load(); // the channel may have been written (channel details, VFO --> channel) or the zone changed (zone list)
-    if (fm_gps_refresh()) {
-        ui_timer_start(GPS_REFRESH_MS);
-    }
     scan_on_boot_enter(dual_watch_show()); // dual watch on: shown over this screen, its selected path this channel
 }
 
@@ -544,17 +582,6 @@ void channel_screen_zone_changed(void)
 static void leave(void)
 {
     scan_stop(&scan); // a screen over it: the scan ends
-}
-
-// The FM channel screen shows the radio's own GPS position in degrees, minutes and seconds
-static bool fm_gps_shown(void)
-{
-    return has_channel && (channel.mode == CODEPLUG_MODE_FM) && !extra_option(EXTRA_OPTION_FM_GPS_OFF);
-}
-
-static bool fm_gps_refresh(void)
-{
-    return fm_gps_shown() && (settings.gps >= GPS_MODE_ON);
 }
 
 static void channel_changed(int new_position)
@@ -776,7 +803,7 @@ static bool do_action(keymap_action_t action)
             }
             break;
         case KEYMAP_MODE: // FM, AM, USB, LSB, DMR
-            channel.mode = codeplug_mode_step_for_frequency(channel.rx_freq, channel.mode, 1);
+            channel.mode = codeplug_mode_step(channel.mode, 1);
             keep(TEMP_MODE);
             ui_key_beep((channel.mode == CODEPLUG_MODE_FM) ? SOUND_KEY_FIRST_ITEM : SOUND_KEY);
             break;
@@ -805,17 +832,8 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_TG_FROM_CALL:
             reply_to_call();
             break;
-        case KEYMAP_WIRESX:
-            if (channel.mode != CODEPLUG_MODE_YSF) {
-                return false;
-            }
-            ui_push(&ysf_wiresx_screen, NULL);
-            break;
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);
-            break;
-        case KEYMAP_FREQ_COPY:
-            ui_push(&freq_copy_screen, NULL);
             break;
         case KEYMAP_SCAN:
         case KEYMAP_SCAN_DOWN:
@@ -1001,7 +1019,7 @@ static bool handle_key(const ui_event_t *ev)
     }
 }
 
-static bool handle_event(const ui_event_t *ev)
+static bool handle(const ui_event_t *ev)
 {
     scan_on_boot_input(ev);
     if (lock_screen_filter(ev)) {
@@ -1024,7 +1042,6 @@ static bool handle_event(const ui_event_t *ev)
             return true;
         }
     }
-    // El menu WIRES-X se abre con la tecla # (ciclo DG-ID -> DTMF -> Wires-X), no con *.
 
     switch (ev->type) {
         case UI_EVENT_ROTARY:
@@ -1063,12 +1080,7 @@ static bool handle_event(const ui_event_t *ev)
                 redraw = scan_view_changed(&scan) || redraw;
                 if (scan.active) {
                     ui_timer_start(SCAN_TICK_MS);
-                } else if (fm_gps_refresh()) {
-                    ui_timer_start(GPS_REFRESH_MS);
                 }
-            } else if (fm_gps_refresh()) {
-                ui_timer_start(GPS_REFRESH_MS);
-                redraw = true;
             }
             return redraw;
         }
@@ -1087,19 +1099,6 @@ static bool handle_event(const ui_event_t *ev)
         default:
             return false;
     }
-}
-
-static bool handle(const ui_event_t *ev)
-{
-    bool redraw = handle_event(ev);
-
-    bool key = (ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT) ||
-               (ev->type == UI_EVENT_KEY_LONG) || (ev->type == UI_EVENT_KEY_RELEASE) || (ev->type == UI_EVENT_ROTARY);
-
-    if (redraw && key && fm_gps_refresh() && !scan.active) {
-        ui_timer_start(GPS_REFRESH_MS); // the mode or channel may have changed: keep the GPS row current
-    }
-    return redraw;
 }
 
 // The power of the bottom bar: the channel's, else the settings'; "Rx only" when it can't transmit
@@ -1126,8 +1125,8 @@ static void draw(void)
     char line[24];
     char cc_text[20];
     char detail[24];
+    char dist_text[16];
     char squelch[24];
-    char fm_position[40];
     scan_card_t scan_card;
     char scan_title[32];
     char scan_right[24];
@@ -1139,10 +1138,11 @@ static void draw(void)
     ysf_call_t ysf;
     dstar_call_t dstar;
     mdc_rx_call_t mdc;
+    tetra_result_t tetra;
 
     if ((channel.mode == CODEPLUG_MODE_DMR) && frame_dmr_call(&call)) {
         format_names(zone_text, sizeof(zone_text), name, sizeof(name));
-        qso_panel_draw(&call, name, codeplug_colour_code(&channel), power_text());
+        qso_panel_draw(&call, name, power_text());
         return;
     }
     if ((channel.mode == CODEPLUG_MODE_P25) && frame_p25_call(&p25) && p25.src_known) {
@@ -1168,6 +1168,11 @@ static void draw(void)
     if ((channel.mode == CODEPLUG_MODE_DSTAR) && frame_dstar_call(&dstar)) {
         format_names(zone_text, sizeof(zone_text), name, sizeof(name));
         qso_panel_draw_dstar(&dstar, name, power_text());
+        return;
+    }
+    if ((channel.mode == CODEPLUG_MODE_TETRA) && frame_tetra_cell(&tetra)) {
+        format_names(zone_text, sizeof(zone_text), name, sizeof(name));
+        qso_panel_draw_tetra(&tetra, name);
         return;
     }
     if ((channel.mode == CODEPLUG_MODE_FM) && frame_mdc_call(&mdc)) {
@@ -1198,29 +1203,14 @@ static void draw(void)
     // 5 decimals as the VFO's (the large ones: the last two small, freq_text.h); "MHz": channel_panel.c
     snprintf(freq, sizeof(freq), "%lu.%05lu", (unsigned long)(radio_ch.rx_freq / 100000),
              (unsigned long)(radio_ch.rx_freq % 100000));
-    if (codeplug_channel_rx_only(&radio_ch)) {
-        snprintf(tx_freq, sizeof(tx_freq), "--");
-    } else {
-        snprintf(tx_freq, sizeof(tx_freq), "%lu.%05lu", (unsigned long)(radio_ch.tx_freq / 100000),
-                 (unsigned long)(radio_ch.tx_freq % 100000));
-    }
+    snprintf(tx_freq, sizeof(tx_freq), "%lu.%05lu", (unsigned long)(radio_ch.tx_freq / 100000),
+             (unsigned long)(radio_ch.tx_freq % 100000));
     panel.zone = zone_text;
     panel.name = name;
     panel.frequency = freq;
-    panel.tx_frequency = tx_freq;
-    if (fm_gps_shown()) {
-        int32_t latitude, longitude;
-
-        if (gps_position(&latitude, &longitude)) {
-            position_format_dms(fm_position, sizeof(fm_position), latitude * 10, longitude * 10); // 1/10000 -> 1/100000 deg
-            panel.fm_position_fix = true;
-        } else if (settings.gps >= GPS_MODE_ON) {
-            snprintf(fm_position, sizeof(fm_position), "%s --", text(TEXT_GPS));
-        } else {
-            snprintf(fm_position, sizeof(fm_position), "%s %s", text(TEXT_GPS), text(TEXT_OFF));
-        }
-        panel.fm_position = fm_position;
-    }
+    // receive only: no TX row, its room to the callers or the name (#648); the bottom bar says "Rx only"
+    panel.tx_frequency = codeplug_channel_rx_only(&radio_ch) ? NULL : tx_freq;
+    panel.own_position = extra_option(EXTRA_OPTION_OWN_POSITION); // the own GPS position, over the callers
     // rows hidden by the display options: their room goes to the name (channel_panel.c)
     if (extra_option(EXTRA_OPTION_HIDE_FREQUENCY)) {
         panel.removed |= CHANNEL_PANEL_FREQUENCIES;
@@ -1305,6 +1295,11 @@ static void draw(void)
         panel.line_text = text(TEXT_ALL);
         bottom.mode = "D-STAR";
         bottom.item2 = "12.5K";
+    } else if (channel.mode == CODEPLUG_MODE_TETRA) {
+        // receive only: no cell followed yet (the cell's panel once there is, qso_panel_draw_tetra())
+        panel.line_text = text(TEXT_TETRA_SEARCHING);
+        bottom.mode = "TETRA";
+        bottom.item2 = "25K";
     } else {
         uint16_t tone = (channel.rx_tone != CODEPLUG_CSS_NONE) ? channel.rx_tone : channel.tx_tone;
 
@@ -1373,6 +1368,10 @@ static void draw(void)
             panel.recent_when[i] = recent_when[i];
         }
         panel.recent_count = recent_found;
+    }
+
+    if (extra_option(EXTRA_OPTION_SHOW_CHANNEL_DIST) && format_channel_distance(&channel, dist_text, sizeof(dist_text))) {
+        panel.line_distance = dist_text;
     }
 
     bottom.item1 = power_text();

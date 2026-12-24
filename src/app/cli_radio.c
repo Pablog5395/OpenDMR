@@ -28,7 +28,11 @@
  */
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include "sstv_rx.h"
+#include "sstv_store.h"
+#include "sstv_tx.h"
 #include "codeplug.h"
 #include "radio.h"
 #include "radio_hooks.h"
@@ -82,10 +86,16 @@ static void state_aprs(cli_out_t *out)
     cli_put(out, "aprs_lon", "%ld", (long)lon);
 }
 
-// "sms": the DMR text messages' format (dmr_sms.h DMR_SMS_x), to read before a test changes it
+// "sms": the DMR text messages' format (dmr_sms.h DMR_SMS_x), to read before a test changes it; the mode the channel
+// sends in (-1 none), the last message's state (SMS_SENDING ..), the boxes
 static void state_sms(cli_out_t *out)
 {
     cli_put(out, "sms_format", "%u", (unsigned)sms_dmr_format());
+    cli_put(out, "sms_mode", "%d", sms_channel_mode());
+    cli_put(out, "sms_state", "%d", sms_sending_state());
+    cli_put(out, "sms_inbox", "%d", sms_count(SMS_INBOX));
+    cli_put(out, "sms_outbox", "%d", sms_count(SMS_OUTBOX));
+    cli_put(out, "sms_unread", "%d", sms_unread());
 }
 
 // "ysf": the last YSF call (the fields stay after it ends), its position from the DT fields
@@ -103,11 +113,36 @@ static void state_ysf(cli_out_t *out)
     cli_put(out, "ysf_lon", "%ld", (long)call.longitude_e5);
 }
 
+// "sstv": the receiver (wanted, its state, the image's mode, frames decoded / stored of all, sync %, offset Hz, images
+// begun, frames dropped), the sender (its state, the last result, frames sent / late), the slots (valid, mode,
+// frames written, end mark)
+static void state_sstv(cli_out_t *out)
+{
+    sstv_rx_status_t rx;
+    sstv_tx_status_t tx;
+    sstv_slot_info slot;
+
+    sstv_rx_status(&rx);
+    sstv_tx_status(&tx);
+    cli_put(out, "sstv_rx", "%d %d %d %u/%u/%u %u %d %lu %lu", sstv_rx_wanted() ? 1 : 0, (int)rx.state, (int)rx.mode,
+            (unsigned)rx.decoded, (unsigned)rx.stored, (unsigned)rx.frames, (unsigned)rx.sync, (int)rx.offset,
+            (unsigned long)rx.images, (unsigned long)rx.dropped);
+    cli_put(out, "sstv_tx", "%d %d %d %u/%u %lu %lu", (int)tx.state, (int)tx.result, (int)tx.mode, (unsigned)tx.sent,
+            (unsigned)tx.frames, (unsigned long)tx.late, (unsigned long)tx.sendings);
+    for (int i = 0; i < SSTV_SLOTS; i++) {
+        bool ok = sstv_store_info(i, &slot) && slot.valid;
+        cli_put(out, (i == SSTV_SLOT_RX) ? "sstv_slot_rx" : "sstv_slot_tx", "%d %d %u/%u %u", ok ? 1 : 0,
+                ok ? (int)slot.mode : -1, ok ? (unsigned)slot.written : 0u, ok ? (unsigned)slot.frames : 0u,
+                ok ? (unsigned)slot.end : 0xFFu);
+    }
+}
+
 const cli_state_t cli_radio_states[] = {
     {"radio", state_radio},
     {"aprs", state_aprs},
     {"sms", state_sms},
     {"ysf", state_ysf},
+    {"sstv", state_sstv},
     {NULL, NULL},
 };
 
@@ -296,6 +331,26 @@ static void run_sms_send(cli_args_t *args, cli_out_t *out)
     reply_accepted(out, sms_send((uint32_t)id, strcmp(args->word[1], "group") == 0, "", text));
 }
 
+// sms call CALL TEXT...: a text message to a callsign (M17: "-" for all; APRS on an FM channel, #663)
+static void run_sms_call(cli_args_t *args, cli_out_t *out)
+{
+    char text[200];
+    size_t n = 0;
+
+    if (args->count < 2) {
+        cli_error(out, "args");
+        return;
+    }
+    text[0] = '\0';
+    for (int i = 1; i < args->count; i++) {
+        n += (size_t)snprintf(&text[n], sizeof(text) - n, "%s%s", (i > 1) ? " " : "", args->word[i]);
+        if (n >= sizeof(text)) {
+            break;
+        }
+    }
+    reply_accepted(out, sms_send(0, false, strcmp(args->word[0], "-") ? args->word[0] : "", text));
+}
+
 /* ---- SSB (test) ---- */
 
 // ssb tone HZ1 HZ2 usb|lsb PEAK: while transmitting FM (ptt on) it goes on as SSB of one tone (HZ2 0) or two, the
@@ -456,6 +511,7 @@ const cli_command_t cli_radio_commands[] = {
     {"aprs rx", "", run_aprs_rx},
     {"sms format", "", run_sms_format},
     {"sms send", "", run_sms_send},
+    {"sms call", "", run_sms_call},
     {"data", "", run_data},
     {"ssb tone", "", run_ssb_tone},
     {"ssb env", "", run_ssb_env},

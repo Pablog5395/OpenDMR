@@ -36,7 +36,8 @@
  * - reading: who as the title, the mode, the call and when under it, the text wrapped (UP / DOWN scroll); the left key
  *   replies (the inbox: writing to the same) or sends it again (the outbox: as it was, to the same, on the channel
  *   now), SK2 + the left key deletes (asked first)
- * - writing: the To row (DMR: the ID typed, # a talk group or a radio; M17: the callsign typed, empty: all) and the
+ * - writing: the To row (DMR: the ID typed, # a talk group or a radio; M17: the callsign typed, empty: all; APRS on
+ *   an FM channel with APRS, #663: the callsign with its SSID, capitals first, needed) and the
  *   text (text_entry.c's keys; # the quick texts); UP / DOWN between the two; the left key sends on the channel's mode
  *   (sms.c), the result as a notice; the title counts the characters (SMS_CHARS)
  * - the quick texts (written by the CPS): picked into the text, or from the menu into a new message
@@ -76,13 +77,10 @@ static sms_t msg; // the message shown (512 octets: not on the UI task's stack)
 
 /* ---- shared ---- */
 
-// A message not taken: on a DMR or M17 channel the PTT's reason (tx_screen.c), else no such channel
+// A message not taken: on a channel that sends messages the PTT's reason (tx_screen.c), else no such channel
 static void refused(void)
 {
-    codeplug_channel_t channel;
-    bool digital =
-        radio_get_channel(&channel) && ((channel.mode == CODEPLUG_MODE_DMR) || (channel.mode == CODEPLUG_MODE_M17));
-    radio_tx_check_t why = digital ? radio_tx_check() : RADIO_TX_NO_CHANNEL;
+    radio_tx_check_t why = (sms_channel_mode() >= 0) ? radio_tx_check() : RADIO_TX_NO_CHANNEL;
 
     ui_key_beep(SOUND_ERROR);
     ui_notify(TEXT_SMS,
@@ -90,6 +88,7 @@ static void refused(void)
               : (why == RADIO_TX_OUT_OF_BAND) ? TEXT_OUT_OF_BAND
               : (why == RADIO_TX_RF_NO_LOCK)  ? TEXT_RF_NO_LOCK
               : (why == RADIO_TX_NO_CALLSIGN) ? TEXT_NO_CALLSIGN
+              : (why == RADIO_TX_NO_FWDATA)   ? TEXT_NO_FWDATA
                                               : TEXT_SMS_NO_CHANNEL,
               UI_NOTICE_ERROR, 3000);
 }
@@ -136,6 +135,12 @@ static void ago(uint32_t when, char *out, int size)
     } else {
         snprintf(out, (size_t)size, "%lud", (unsigned long)(s / 86400));
     }
+}
+
+// The mode's name as the chips and the rows show it
+static const char *mode_name(uint8_t mode)
+{
+    return (mode == SMS_MODE_M17) ? "M17" : (mode == SMS_MODE_APRS) ? "APRS" : "DMR";
 }
 
 static const text_id_t status_text[] = {TEXT_SMS_SENDING, TEXT_SMS_SENT, TEXT_SMS_DELIVERED, TEXT_SMS_FAILED};
@@ -315,8 +320,9 @@ static void box_draw(void)
         } else {
             ago(msg.time, when, sizeof(when));
         }
-        // the text's start, one line; the mode before it (M17)
-        snprintf(sub, sizeof(sub), "%s%.56s", (msg.mode == SMS_MODE_M17) ? "M17  " : "", msg.text);
+        // the text's start, one line; the mode before it (M17, APRS)
+        snprintf(sub, sizeof(sub), "%s%s%.56s", (msg.mode != SMS_MODE_DMR) ? mode_name(msg.mode) : "",
+                 (msg.mode != SMS_MODE_DMR) ? "  " : "", msg.text);
         for (char *c = sub; *c; c++) {
             if (*c == '\n') {
                 *c = ' ';
@@ -510,6 +516,7 @@ static text_entry_t entry_to, entry_text;
 static char to_text[24];
 static int focus; // 0 the To row, 1 the text
 static bool compose_dmr;
+static uint8_t compose_mode; // SMS_MODE_xxx the channel sends in
 static const ui_pick_list_t presets_pick;
 static bool presets_aprs; // the quick texts opened from an APRS message: the built-in queries first
 
@@ -540,6 +547,9 @@ static void compose_enter(void *arg)
         mode = SMS_MODE_DMR;
     }
     if (arg != (void *)&compose) { // a new message: to the channel's own (DMR: its TG or private call; M17: all)
+        static char draft[sizeof(compose.text)]; // Write message: the text not sent yet back (#370)
+
+        memcpy(draft, compose.text, sizeof(draft));
         memset(&compose, 0, sizeof(compose));
         compose.mode = (uint8_t)mode;
         if (have && (compose.mode == SMS_MODE_DMR)) {
@@ -562,6 +572,10 @@ static void compose_enter(void *arg)
         snprintf(to_text, sizeof(to_text), "%s", compose.peer);
     }
     text_entry_start(&entry_to, to_text, compose_dmr ? 8 : 9, compose_dmr);
+    if (compose_mode == SMS_MODE_APRS) { // a callsign: capitals first, * to the digits ("-9": key 1, then 123)
+        text_entry_letter_sets(&entry_to);
+        entry_to.set = TEXT_ENTRY_UPPER;
+    }
     text_entry_start(&entry_text, compose.text, ENTRY_MAX, false);
     bool has_to = compose_dmr ? (compose.id != 0) : ((compose.mode == SMS_MODE_APRS) ? (compose.peer[0] != 0) : true);
     focus = (compose.text[0] || has_to) ? 1 : 0;
@@ -601,7 +615,9 @@ static void send(void)
 static void insert(const char *s)
 {
     size_t n = strlen(s), len = strlen(compose.text);
-    if ((len + n) > ENTRY_MAX) {
+    if (((len + n) > ENTRY_MAX) ||
+        ((sms_units(compose_mode, compose.text) + sms_units(compose_mode, s)) > sms_units_max(compose_mode))) {
+        ui_key_beep(SOUND_ERROR); // too long for a message
         return;
     }
     text_entry_commit(&entry_text);
@@ -686,7 +702,7 @@ static void compose_draw(void)
     } else if ((compose.mode == SMS_MODE_APRS) && (to_text[0] == 0)) {
         to[0] = 0; // APRS: the callsign is required, no "all"
     } else {
-        snprintf(to, sizeof(to), "%s", to_text[0] ? to_text : text(TEXT_SMS_ALL));
+        snprintf(to, sizeof(to), "%s", (to_text[0] || (compose_mode == SMS_MODE_APRS)) ? to_text : text(TEXT_SMS_ALL));
     }
     list_view_row_t row = {.icon = ICONS_COUNT, .name = text(TEXT_SMS_TO), .value = to, .selected = (focus == 0)};
     if (focus == 0) {

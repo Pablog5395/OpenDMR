@@ -124,14 +124,24 @@ static struct {
 #define DTMF_STAR 14
 #define DTMF_HASH 15
 
-void tx_screen_open(const char *label, const char *title, const codeplug_channel_t *channel)
+void tx_screen_open_to(const char *label, const char *title, const codeplug_channel_t *channel,
+                       const tx_target_t *target)
 {
     ui_tune(); // the channel of the screen the PTT was pressed on, now: enter() checks it, then it transmits on it
     snprintf(tx.label, sizeof(tx.label), "%s", label ? label : "");
     snprintf(tx.title, sizeof(tx.title), "%s", title ? title : "");
     memcpy(&tx.channel, channel, sizeof(tx.channel));
-    tx_target_get(&tx.channel, &tx.target); // from the screen the PTT was pressed on
+    if (target) {
+        memcpy(&tx.target, target, sizeof(tx.target));
+    } else {
+        tx_target_get(&tx.channel, &tx.target); // from the screen the PTT was pressed on
+    }
     ui_push(&tx_screen, (void *)&tx);
+}
+
+void tx_screen_open(const char *label, const char *title, const codeplug_channel_t *channel)
+{
+    tx_screen_open_to(label, title, channel, NULL);
 }
 
 static uint32_t elapsed_s(void)
@@ -553,6 +563,9 @@ static void draw_refused(void)
     } else if (tx.refused == RADIO_TX_NO_CALLSIGN) {
         snprintf(big, sizeof(big), "%s", text(TEXT_NO_CALLSIGN));
         hint = text(TEXT_UI_NO_CALLSIGN_HINT);
+    } else if (tx.refused == RADIO_TX_NO_FWDATA) {
+        snprintf(big, sizeof(big), "%s", text(TEXT_NO_FWDATA));
+        hint = text(TEXT_UI_NO_FWDATA_HINT);
     } else {
         snprintf(big, sizeof(big), "%s", text(TEXT_OUT_OF_BAND));
         hint = text(TEXT_UI_OUT_OF_BAND_HINT);

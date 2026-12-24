@@ -141,6 +141,7 @@ static uint16_t nxdn_src; // our NXDN ID, read with the paths (nxdn_id_get() rea
 static int current = 0;
 static state_t state = STATE_WATCHING;
 static uint32_t state_ms;  // when the path was tuned, or the state started
+static uint32_t tuned_ms;  // when the path was tuned
 static uint32_t signal_ms; // the last time the signal was there
 static uint32_t redraw_ms;
 static bool opening = false;     // turned on: the home screen's channel or VFO becomes the selected path, on top
@@ -392,6 +393,7 @@ static void tune_path(int i, uint32_t now)
 {
     current = i;
     state_ms = now;
+    tuned_ms = now;
     path_target(i);
 }
 
@@ -574,6 +576,7 @@ static void enter(void *arg)
 static void leave(void)
 {
     radio_set_dual_watch_held(false);
+    radio_set_dual_watch_on_selected(false);
     radio_set_dual_watch(false);
     radio_set_scanning(false);
 }
@@ -782,7 +785,8 @@ static void group_name(uint32_t tg, char *out, size_t size)
 }
 
 // Who is calling on a path being received, for its panel: the callsign of an ID found in the ID list (*id the ID, shown
-// too), or the ID itself (*id 0); a callsign mode's callsign (M17, YSF, D-STAR); a P25 call with no identity: Unknown.
+// too), or the ID itself (*id 0); a callsign mode's callsign (M17, YSF, D-STAR); FM's MDC1200 unit ID; a P25 call with
+// no identity: Unknown.
 // false: not known yet (DMR before its LC, P25 before its LDU1, a late entry ...)
 static bool path_caller(const codeplug_channel_t *ch, char *who, size_t size, uint32_t *id)
 {
@@ -792,6 +796,7 @@ static bool path_caller(const codeplug_channel_t *ch, char *who, size_t size, ui
     m17_call_t m17;
     ysf_call_t ysf;
     dstar_call_t dstar;
+    mdc_rx_call_t mdc;
     uint32_t number;
 
     *id = 0;
@@ -838,6 +843,12 @@ static bool path_caller(const codeplug_channel_t *ch, char *who, size_t size, ui
                 return false;
             }
             snprintf(who, size, "%s", dstar.my1);
+            return true;
+        case CODEPLUG_MODE_FM: // an MDC1200 caller: its contact's name, else the 4 hex digits (as the call panel, #472)
+            if (!frame_mdc_call(&mdc)) {
+                return false;
+            }
+            mdc_rx_caller_text(mdc.unit_id, who, (int)size);
             return true;
         default:
             return false;

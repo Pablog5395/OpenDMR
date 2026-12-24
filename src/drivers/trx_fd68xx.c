@@ -72,20 +72,14 @@
 #define AM_HOLD_TICKS 12     // about 300 ms (25 ms ticks) after a cut or near the target before the gain goes up
 
 // The gains of index 3 for AM, least first, each stage only going down along it (the PGA first, then the mixer, the
-// LNA, the LNA short): the BK4819 manual's dB (REG_10: LNA short 9:8, LNA 7:5, mixer 4:3, PGA 2:0), 0 to -93 dB.
-// Table adapted from the Quansheng UV-K5/K6 "AM fix" (egzumer/uv-k5-firmware-custom, am_fix.c): one entry per 1-2 dB
-// so the front-end gain can be trimmed finely to keep the AM demodulator from saturating on strong signals while still
-// offering full gain on weak ones. REG_AGC_3 (0x13) word values are the BK4819 REG_10 gain word.
+// LNA, the LNA short): the BK4819 manual's dB (REG_10: LNA short 9:8, LNA 7:5, mixer 4:3, PGA 2:0), 0 to -84 dB
 static const struct {
     uint16_t word;
     uint8_t db; // taken off
 } am_gains[] = {
-    {0x0000, 93}, {0x0008, 91}, {0x0010, 88}, {0x0001, 87}, {0x0009, 85}, {0x0011, 82}, {0x0002, 81}, {0x000A, 79},
-    {0x0012, 76}, {0x0003, 75}, {0x000B, 73}, {0x0013, 70}, {0x0004, 69}, {0x000C, 67}, {0x000D, 64}, {0x001C, 61},
-    {0x001D, 58}, {0x001E, 55}, {0x001F, 52}, {0x003E, 50}, {0x003F, 47}, {0x005E, 45}, {0x005F, 42}, {0x007E, 40},
-    {0x007F, 37}, {0x009F, 34}, {0x00BF, 32}, {0x00DF, 30}, {0x00FF, 28}, {0x01DF, 26}, {0x01FF, 24}, {0x02BF, 23},
-    {0x02DF, 21}, {0x02FF, 19}, {0x035E, 17}, {0x035F, 14}, {0x037E, 12}, {0x037F, 9},  {0x038F, 6},  {0x03BF, 4},
-    {0x03DF, 2},  {0x03FF, 0},
+    {0x0000, 84}, {0x0100, 81}, {0x0200, 76}, {0x0300, 65}, {0x0320, 60}, {0x0340, 55}, {0x0360, 50}, {0x0380, 47},
+    {0x03A0, 45}, {0x03C0, 43}, {0x03E0, 41}, {0x03E8, 39}, {0x03F0, 36}, {0x03F8, 33}, {0x03F9, 27}, {0x03FA, 21},
+    {0x03FB, 15}, {0x03FC, 9},  {0x03FD, 6},  {0x03FE, 3},  {0x03FF, 0},
 };
 #define AM_GAINS ((int)(sizeof(am_gains) / sizeof(am_gains[0])))
 
@@ -173,6 +167,15 @@ void fd68xx_tune(uint32_t frequency)
     fd68xx_set_frequency(frequency);
     trx_spi_write(REG_CONTROL, CONTROL_RX & (uint16_t)~CONTROL_VCO_CALIBRATION);
     trx_spi_write(REG_CONTROL, CONTROL_RX);
+}
+
+// The same transmitting (the FD6818, 2026-12-05 with a HackRF: the frequency alone not taken; with the toggle the
+// carrier drops some 0.35 ms, then 0.2 ms unsettled, whatever the step)
+void fd68xx_tune_tx(uint32_t frequency)
+{
+    fd68xx_set_frequency(frequency);
+    trx_spi_write(REG_CONTROL, CONTROL_TX & (uint16_t)~CONTROL_VCO_CALIBRATION);
+    trx_spi_write(REG_CONTROL, CONTROL_TX);
 }
 
 uint16_t fd68xx_read_id(void)
@@ -401,6 +404,32 @@ void fd68xx_ssb_baseband(void)
     trx_spi_write(REG_IF, 0);
     trx_spi_write(REG_BANDWIDTH, BANDWIDTH_SSB);
     trx_spi_write(REG_AF, (uint16_t)((AF_SSB << 8) | 0x40));
+}
+
+// TETRA through the baseband (tetra_radio.c, the DMR settings otherwise; #669, measured 2026-12-22 at 38.4 kHz): the
+// filters at their widest (0x43 |= 0x7E20) and 0x47 0x6140: the discriminator flat to 4 kHz, -6 dB at 8, -10.5 at 10,
+// -20 at 12, 6 dB lower overall (DMR's 0x4048: nothing above 7 kHz). Off: both as they were
+#define BANDWIDTH_WIDEST 0x7E20
+#define AF_WIDE          0x6140
+
+void fd68xx_wide_baseband(bool on)
+{
+    static uint16_t bandwidth, af;
+    static bool saved;
+
+    if (on) {
+        if (!saved) {
+            bandwidth = trx_spi_read(REG_BANDWIDTH);
+            af = trx_spi_read(REG_AF);
+            saved = true;
+        }
+        trx_spi_write(REG_BANDWIDTH, (uint16_t)(bandwidth | BANDWIDTH_WIDEST));
+        trx_spi_write(REG_AF, AF_WIDE);
+    } else if (saved) {
+        trx_spi_write(REG_BANDWIDTH, bandwidth);
+        trx_spi_write(REG_AF, af);
+        saved = false;
+    }
 }
 
 // The RF gain set by the caller: the AGC fixed at index 3 (0x7E bit 15 fixed, 14:12 the index) and that index's
@@ -660,6 +689,89 @@ void fd68xx_set_tx_tone(uint16_t tone)
 }
 
 // 0x0C: bit 10 CTCSS, bit 14 DCS, bit 15 inverted DCS (the stock firmware, 0x300EE06 / 0x300EE10)
+/* Frequency detection: the BK4819's frequency scan and CTCSS / DCS scan (the UV-K5 firmwares' scanner: egzumer
+   app/scanner.c, driver/bk4819.c), the same on the FD6818 (#685, measured 2026-12-23: a transmitter nearby read to
+   100 Hz in 0.22 - 0.29 s on any frequency tuned; nothing there: a frequency of the noise). The CTCSS / DCS scan
+   needs the receiver on the transmitter's frequency. */
+
+#define REG_FREQ_SCAN      0x32   // bit 0: the scan on; 15:14 its time (0: 0.2 s); the rest as the reset left them
+#define REG_FREQ_SCAN_HIGH 0x0D   // bit 15: busy; 10:0 the frequency's top bits (10 Hz)
+#define REG_FREQ_SCAN_LOW  0x0E
+#define REG_CTCSS_SCAN     0x68   // bit 15: none; 12:0 the tone (x 0.4843: 0.1 Hz)
+#define REG_DCS_SCAN_HIGH  0x69   // bit 15: none (not always); 11:0 the 23 bit word's top 12 bits (as received: turned)
+#define REG_DCS_SCAN_LOW   0x6A   // 11:0 its low 12 bits
+#define CSS_SCAN_MODE      0x0300 // REG_CSS_MODE: no tone squelch, DCS 23 bit, the automatic bandwidths off
+#define DCS_WORD_BITS      23
+
+void fd68xx_freq_count(bool on)
+{
+    uint16_t value = trx_spi_read(REG_FREQ_SCAN) & (uint16_t)~0xC001; // the shortest time
+
+    trx_spi_write(REG_FREQ_SCAN, value | (on ? 1 : 0));
+}
+
+bool fd68xx_freq_count_read(uint32_t *frequency)
+{
+    uint16_t high = trx_spi_read(REG_FREQ_SCAN_HIGH);
+
+    if (high & 0x8000) {
+        return false;
+    }
+    *frequency = ((uint32_t)(high & 0x7FF) << 16) | trx_spi_read(REG_FREQ_SCAN_LOW);
+    return true;
+}
+
+void fd68xx_css_scan(bool on)
+{
+    trx_spi_write(REG_CSS_MODE, on ? CSS_SCAN_MODE : 0x0000);
+}
+
+// A received DCS word (any of its 23 turns, maybe inverted) to the tone (TONES_DCS ...); CODEPLUG_CSS_NONE: none.
+// An inverted code is another's normal one (D754I is D116N on the air): the normal one is taken
+static uint16_t dcs_of_word(uint32_t word)
+{
+    const uint32_t mask = (1UL << DCS_WORD_BITS) - 1;
+
+    for (int inverted = 0; inverted < 2; inverted++) {
+        uint32_t w = inverted ? (~word & mask) : (word & mask);
+
+        for (int turn = 0; turn < DCS_WORD_BITS; turn++) {
+            uint16_t code = (uint16_t)(w & 0x1FF);
+
+            if ((((w >> 9) & 0x7) == 0x4) && (dcs_word(code) == w)) {
+                uint16_t digits = (uint16_t)((((code >> 6) & 0x7) << 8) | (((code >> 3) & 0x7) << 4) | (code & 0x7));
+
+                return (uint16_t)(TONES_DCS | (inverted ? TONES_DCS_INVERTED : 0) | digits);
+            }
+            w = ((w >> 1) | ((w & 1) << (DCS_WORD_BITS - 1))) & mask;
+        }
+    }
+    return CODEPLUG_CSS_NONE;
+}
+
+// What the scan heard: a DCS code (TONES_DCS ...), a CTCSS tone in 0.1 Hz (not rounded to the standard ones), or
+// CODEPLUG_CSS_NONE
+uint16_t fd68xx_css_scan_read(void)
+{
+    uint16_t high = trx_spi_read(REG_DCS_SCAN_HIGH);
+
+    // the FD6818 hearing a CTCSS tone gives 0x4AAA here (bit 15 clear too): a DCS code only when its word checks
+    if (!(high & 0x8000)) {
+        uint32_t word = ((uint32_t)(high & 0xFFF) << 12) | (trx_spi_read(REG_DCS_SCAN_LOW) & 0xFFF);
+        uint16_t dcs = dcs_of_word(word);
+
+        if (dcs != CODEPLUG_CSS_NONE) {
+            return dcs;
+        }
+    }
+    uint16_t ctcss = trx_spi_read(REG_CTCSS_SCAN);
+
+    if (ctcss & 0x8000) {
+        return CODEPLUG_CSS_NONE;
+    }
+    return (uint16_t)(((uint32_t)(ctcss & 0x1FFF) * 4843) / 10000);
+}
+
 bool fd68xx_rx_tone_detected(uint16_t tone)
 {
     uint16_t flags;

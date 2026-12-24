@@ -43,11 +43,13 @@
 #include "contacts.h"
 #include "channel_details.h"
 #include "rssi_screen.h"
+#include "detect_screen.h"
 #include "fm_radio.h"
 #include "freq_copy_screen.h"
 #include "gps_screen.h"
 #include "game_tetris.h"
 #include "satellite_screen.h"
+#include "sstv_screen.h"
 #include "calibration.h"
 #include "freq_cal_screen.h"
 #include "lock_screen.h"
@@ -524,11 +526,23 @@ static const struct {
     uint8_t menu;
     const ui_item_t *item;
 } quick_menus[] = {
-    {1, &main_menu_items[1]},  {2, &main_menu_items[0]},  {3, &main_menu_items[8]},  {4, &main_menu_items[2]},
-    {5, &main_menu_items[7]},  {6, &main_menu_items[6]},  {7, &options_items[0]},    {8, &options_items[1]},
-    {9, &options_items[2]},    {10, &options_items[3]},   {11, &main_menu_items[9]}, {12, &main_menu_items[10]},
-    {19, &options_items[6]},   {23, &channel_details_item}, {24, &main_menu_items[4]},
-    {25, &options_items[8]},   {26, &main_menu_items[3]}, // 20, the theme: not here (the design's colours)
+    {1, &main_menu_items[MAIN_CONTACTS]},
+    {2, &main_menu_items[MAIN_ZONE]},
+    {3, &main_menu_items[MAIN_RADIO_INFO]},
+    {4, &main_menu_items[MAIN_RSSI]},
+    {5, &main_menu_items[MAIN_LAST_HEARD]},
+    {6, &main_menu_items[MAIN_OPTIONS]},
+    {7, &options_items[0]},
+    {8, &options_items[1]},
+    {9, &options_items[2]},
+    {10, &options_items[3]},
+    {11, &main_menu_items[MAIN_SATELLITE]},
+    {12, &main_menu_items[MAIN_GPS]},
+    {19, &options_items[6]},
+    {23, &channel_details_item},
+    {24, &main_menu_items[MAIN_FIRMWARE_INFO]},
+    {25, &aprs_menu_items[APRS_MENU_OPTIONS]}, // "APRS options", in the APRS menu since #684
+    {26, &main_menu_items[MAIN_FM_RADIO]}, // 20, the theme: not here (the design's colours)
 };
 
 const ui_item_t *menus_quick_item(int menu)
