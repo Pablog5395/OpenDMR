@@ -453,8 +453,6 @@ static const ui_item_t options_items[] = {
     {TEXT_LANGUAGE_MENU, ICONS_LANGUAGE, UI_ITEM_CUSTOM, &language, NULL}, // "Language" in every language
     {TEXT_CALIBRATION, ICONS_WRENCH, UI_ITEM_SCREEN, &calibration_screen, NULL},
     {TEXT_FREQ_CAL, ICONS_WRENCH, UI_ITEM_SCREEN, &freq_cal_screen, (void *)1},
-    {TEXT_APRS_OPTIONS, ICONS_LOCATION, UI_ITEM_LIST, &aprs_options, NULL},
-    {TEXT_APRS_SATELLITE, ICONS_LOCATION, UI_ITEM_LIST, &aprs_satellite_options, NULL},
 };
 
 static const ui_list_t options = {
@@ -505,6 +503,7 @@ static const ui_item_t main_menu_items[] = {
     {TEXT_RADIO_INFO, ICONS_RADIO_INFO, UI_ITEM_SCREEN, &radio_info_screen, NULL},
     {TEXT_SATELLITE, ICONS_SATELLITE, UI_ITEM_SCREEN, &satellite_screen, NULL},
     {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
+    {TEXT_APRS, ICONS_APRS, UI_ITEM_LIST, &aprs_menu, NULL},
     {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_LIST, &games, NULL},
     {TEXT_SCAN_LOCKOUTS, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen, (void *)&lockouts_list},
     {TEXT_FREQ_COPY, ICONS_SCAN, UI_ITEM_SCREEN, &freq_copy_screen, NULL},
