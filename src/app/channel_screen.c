@@ -87,6 +87,8 @@
 #include "aprs.h"
 #include "gps.h"
 #include "scan_zones.h"
+#include "dstar_your.h"
+#include "dstar_radio.h"
 
 #define S_METER_Y 250 // the compact one over the bottom bar, as on the VFO screen
 
@@ -827,7 +829,7 @@ static bool do_action(keymap_action_t action)
             if (channel.mode == CODEPLUG_MODE_YSF) {
                 number_entry_open_dgid(codeplug_ysf_dgid(&channel), set_dgid); // YSF has no TG: its DG-ID
             } else if (channel.mode == CODEPLUG_MODE_DSTAR) {
-                // D-STAR: no TG; YOUR is in the D-STAR settings (the CPS)
+                ui_push(&pick_list_screen, (void *)&dstar_your_list); // D-STAR has no TG: YOUR (#524)
             } else {
                 ui_push(&number_entry_screen, analog ? NUMBER_ENTRY_DTMF : NUMBER_ENTRY_TX_TARGET);
             }
@@ -1361,9 +1363,10 @@ static void draw(void)
         bottom.mode = "YSF";
         bottom.item2 = "12.5K";
     } else if (channel.mode == CODEPLUG_MODE_DSTAR) {
-        // D-STAR: every call received (dstar_radio.h)
+        // D-STAR: every call received (dstar_radio.h), YOUR as sent beside
         panel.line_icon = ICONS_TALKGROUP;
         panel.line_text = text(TEXT_ALL);
+        panel.line_right = dstar_radio_your();
         bottom.mode = "D-STAR";
         bottom.item2 = "12.5K";
     } else if (channel.mode == CODEPLUG_MODE_TETRA) {
