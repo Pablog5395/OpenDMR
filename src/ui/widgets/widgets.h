@@ -253,7 +253,7 @@ typedef struct {
 
 void channel_panel_draw(const channel_panel_data_t *data);
 
-// The own GPS position (Display options -> My position, #681) as the home and transmit screens show it: degrees,
+// The own GPS position (Display options -> My position, #681) as the FM home and transmit screens show it: degrees,
 // minutes and seconds ("34°36'13\"S 58°22'54\"W", true), else "GPS --" (no fix) or "GPS Off" (false); drawn centred
 // on the row y .. y + h in the warning colour, in font (17 px when too wide)
 #define OWN_POSITION_ROW_H     26 // 20 px

@@ -68,8 +68,8 @@
 // channel with an APRS configuration, receives APRS)
 #define EXTRA_OPTION_APRS_RX_AUTO_OFF    (1UL << 28)
 #define EXTRA_OPTION_SHOW_CHANNEL_DIST   (1UL << 29) // the channel screen: the distance to the channel (#675)
-#define EXTRA_OPTION_OWN_POSITION        (1UL << 31) // the own GPS position in degrees, minutes and seconds on the
-                                                    // home screens and the transmit screen (#681; off: hidden)
+#define EXTRA_OPTION_OWN_POSITION        (1UL << 31) // the own GPS position in degrees, minutes and seconds on FM
+                                                    // channels / VFO and while transmitting in FM (#681; off: hidden)
 
 // Bits 16 - 23: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
 #define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 16

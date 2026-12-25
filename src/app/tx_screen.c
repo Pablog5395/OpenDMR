@@ -675,8 +675,8 @@ static void draw(void)
         chip_add(ICONS_COUNT, cc, THEME_COLOUR_TEXT_DIM, false);
     }
     draw_timer();
-    if (extra_option(EXTRA_OPTION_OWN_POSITION)) {
-        own_position_draw(POSITION_Y, OWN_POSITION_ROW_H, &font_roboto20); // the own GPS position, to read it out (#681)
+    if (extra_option(EXTRA_OPTION_OWN_POSITION) && (tx.channel.mode == CODEPLUG_MODE_FM)) {
+        own_position_draw(POSITION_Y, OWN_POSITION_ROW_H, &font_roboto20); // the own GPS position, FM only, to read it out
     }
     draw_bottom();
 }
