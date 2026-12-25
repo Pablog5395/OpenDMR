@@ -147,9 +147,6 @@ void overlay_use(int which)
         overlay = OVERLAY_IDENT; // the same: the mode identification receiver's
     } else if (which == OVERLAY_TETRA) {
         overlay = OVERLAY_TETRA; // the same: the TETRA receiver's
-    } else if (which == OVERLAY_YSF_VW) {
-        overlay_load(__p25_ram_start, __p25_load_end, __p25_codec_bss_end, __p25_flash_start);
-        overlay = OVERLAY_YSF_VW;
     }
 }
 

@@ -466,7 +466,7 @@ void qso_panel_draw_ysf(const ysf_call_t *call, const char *channel_name, const 
         position = location;
     }
     snprintf(dgid, sizeof(dgid), "DG-ID %u", (unsigned)call->dgid);
-    draw_callsign_call("YSF", call->src, to, call->muted ? "DATA" : (call->vw ? "VW" : NULL), dgid,
+    draw_callsign_call("YSF", call->src, to, call->muted ? "DATA" : NULL, dgid,
                        dmr_country_of_callsign(call->src), position, channel_name, power, "12.5K");
 }
 

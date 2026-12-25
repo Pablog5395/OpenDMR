@@ -32,16 +32,14 @@
 #include <stdint.h>
 
 // The YSF (System Fusion) receiver and transmitter (ysf/README.md): the HR_C7000's recording of the discriminator
-// (8 kHz) demodulated in software (p25_demod.c with YSF's sync: the same C4FM at 4800 symbols/s), the dibits into
-// ysf_core.c, the V/D mode 2 ("DN") AMBE+2 frames through our vocoder, Voice FR ("VW") IMBE frames through P25's IMBE
-// decoder, to the speaker through the prompt FIFO. Transmits DN, or VW on a VW channel (codeplug_channel_ysf_vw()),
-// from the radio's callsign to ALL. Started by radio.c on a YSF channel, once the RF and the modem are set up as for
-// DMR.
+// (19.2 kHz) demodulated in software (p25_demod.c with YSF's sync: the same C4FM at 4800 symbols/s), the dibits into
+// ysf_core.c, the V/D mode 2 ("DN") AMBE+2 frames through our vocoder to the speaker through the prompt FIFO.
+// Transmits V/D mode 2 from the radio's callsign to ALL. Started by radio.c on a YSF channel, once the RF and the
+// modem are set up as for DMR.
 
 typedef struct {
     bool active;   // a call is being received
     bool muted;    // not voice (data FR): not played
-    bool vw;       // Voice FR (IMBE), else V/D mode 1 or 2
     char src[11];  // the caller ("" not known yet: late entry before its FN 1 frame)
     char dst[11];
     uint8_t dgid;  // its DG-ID (the FICH's squelch code)
@@ -54,9 +52,8 @@ void ysf_radio_start(void);
 void ysf_radio_stop(void);
 bool ysf_radio_call(ysf_call_t *out);     // the call now (false: none)
 bool ysf_radio_heard_within(uint32_t ms); // a frame decoded in the last ms (the scan)
-// The channel's DG-ID and voice mode (tx_target_apply()): transmitted, VW (Voice FR) or DN; any DG-ID and DN or VW
-// received (the call's shown)
-void ysf_radio_set_channel(uint8_t dgid, bool vw);
+// The channel's DG-ID (tx_target_apply()): transmitted; any received (the call's shown)
+void ysf_radio_set_dgid(uint8_t dgid);
 // Our position in the DN calls (the DT1/DT2 fields): on when the option and APRS are on (radio_tx.c). The
 // position itself is read at each transmission from position_own().
 void ysf_radio_set_gps(bool on);

@@ -337,7 +337,7 @@ static void digital_defaults(void)
         break;
     case CODEPLUG_MODE_YSF:
         codeplug_set_ysf_dgid(&channel, 0);
-        ysf_radio_set_channel(0, false);
+        ysf_radio_set_dgid(0);
         break;
     case CODEPLUG_MODE_DSTAR:
         codeplug_set_dstar_via_repeater(&channel, false);
