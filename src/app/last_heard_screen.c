@@ -91,11 +91,35 @@ static void view_rows(void)
     }
     rows_total = last_heard_count();
     rows_count = 0;
-    for (int i = 0; i < LIST_VIEW_ROWS2; i++) {
-        if (!last_heard_get(first + i, &rows[i])) {
-            break;
+    if (!only_aprs) {
+        for (int i = 0; i < LIST_VIEW_ROWS2; i++) {
+            if (!last_heard_get(first + i, &rows[i])) {
+                break;
+            }
+            rows_count++;
         }
-        rows_count++;
+    } else {
+        /* Copy the APRS stations only, starting at aprs-first (an index among
+           APRS entries, not among all entries). */
+        int aprs_i = 0;        /* index among APRS entries */
+        int aprs_first = first; /* the APRS entry to start showing */
+        for (int i = 0; i < rows_total; i++) {
+            if (!last_heard_get(i, &entry)) {
+                break;
+            }
+            if (entry.timeslot != LAST_HEARD_TS_APRS) {
+                continue;
+            }
+            if (aprs_i < aprs_first) {
+                aprs_i++;
+                continue;
+            }
+            if (rows_count >= LIST_VIEW_ROWS2) {
+                break;
+            }
+            rows[rows_count++] = entry;
+            aprs_i++;
+        }
     }
     rows_frame = frame;
     rows_ok = true;
@@ -220,6 +244,24 @@ static void select_for_tx(int32_t selected, bool private_call)
     ui_home();
 }
 
+/* The index in the full store of the aprs_index-th APRS entry, or -1. */
+static int aprs_store_index(int aprs_index)
+{
+    int found = -1;
+    for (int i = 0; i < last_heard_count(); i++) {
+        if (!last_heard_get(i, &entry)) {
+            break;
+        }
+        if (entry.timeslot == LAST_HEARD_TS_APRS) {
+            found++;
+            if (found == aprs_index) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
 static bool handle(const ui_event_t *ev)
 {
     int32_t *selected = ui_state();
@@ -260,9 +302,9 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
         if ((ev->key == UI_KEY_GREEN) && (ev->type == UI_EVENT_KEY_PRESS)) {
-            if (last_heard_get(*selected, &entry) && (entry.timeslot == LAST_HEARD_TS_APRS)) {
+            if (row_get(*selected, &entry)) {
                 if (sk2) { // SK2 + the left key: delete this station (asked first)
-                    ask_delete((int)*selected);
+                    ask_delete(aprs_store_index((int)*selected));
                     return false;
                 }
                 aprs_station_open(entry.text); // its details
@@ -337,14 +379,15 @@ static void draw(void)
     uint32_t now = ui_frame_ms();
     char position[24];
     static last_heard_entry_t selected_entry;
-    bool aprs_selected = last_heard_get(selected, &selected_entry) && (selected_entry.timeslot == LAST_HEARD_TS_APRS);
+    bool aprs_selected = row_get(selected, &selected_entry) && (selected_entry.timeslot == LAST_HEARD_TS_APRS);
 
     view_rows();
-    snprintf(position, sizeof(position), "%d/%d", (int)(selected + 1), rows_total);
-    bars_draw_title(text(TEXT_LAST_HEARD), ((rows_total > 0) ? position : NULL));
+    int total = only_aprs ? row_count() : rows_total;
+    snprintf(position, sizeof(position), "%d/%d", (int)(selected + 1), total);
+    bars_draw_title(text(TEXT_LAST_HEARD), ((total > 0) ? position : NULL));
     bars_draw_keys(text((sk2_held && aprs_selected) ? TEXT_UI_DELETE : TEXT_UI_OK), text(TEXT_UI_BACK));
 
-    if (rows_total == 0) {
+    if (total == 0) {
         list_view_row_t row = {.icon = ICONS_COUNT, .name = text(TEXT_LIST_EMPTY), .dimmed = true};
 
         list_view_draw_row(0, &row);
