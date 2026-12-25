@@ -67,6 +67,11 @@ const wx_favorite_t *ysf_wiresx_favorite(int index);
 int ysf_wiresx_favorite_find(const uint8_t room_id[WX_ROOM_ID_LEN]); // -1: not saved
 int ysf_wiresx_favorite_toggle(const uint8_t room_id[WX_ROOM_ID_LEN], const char *name); // 1 added, 0 removed, -1 full
 bool ysf_wiresx_favorite_remove(int index);
+/* Bit i set when entry i of the list (up to WX_LIST_PER_PAGE) is a saved favorite.
+   Reads flash once: the screen caches it per list instead of a lookup per row. */
+uint32_t ysf_wiresx_favorite_mask(const wx_host_t *list, int count);
+/* Copy up to max saved favorites from first into out (contiguous flash read): how many. */
+int ysf_wiresx_favorites_read(int first, wx_favorite_t *out, int max);
 
 void ysf_wiresx_init(void);
 bool ysf_wiresx_active(void);

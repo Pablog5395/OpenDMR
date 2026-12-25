@@ -42,6 +42,12 @@ static uint32_t snap_frame;
 static bool snap_ok;
 static bool send_failed;  /* the last command could not be sent (PTT busy ...) */
 
+/* Saved-favorite bits of the current list, cached across frames: the lookup
+   reads flash, so doing it per row on every draw pass made the list slow. */
+static uint32_t fav_mask;
+static uint32_t fav_sig;
+static bool fav_mask_ok;
+
 /* Search by name substring IN THE GATEWAY (SEARCH command): one query returns
    the matches (20 per page). */
 static bool     search_entry;          /* typing the query */
@@ -88,12 +94,54 @@ static const wx_snapshot_t *view(void)
     return &snap;
 }
 
-/* A fresh copy for the event handlers (the frame may not have changed yet). */
-static void refresh_snapshot(void)
+/* A fresh copy for the event handlers (the frame may not have changed yet).
+   Returns true when what is drawn changed, so the timer only redraws then. */
+static bool refresh_snapshot(void)
 {
-    ysf_wiresx_snapshot(&snap);
+    wx_snapshot_t next;
+    bool changed;
+
+    ysf_wiresx_snapshot(&next);
+    changed = !snap_ok || (memcmp(&snap, &next, sizeof(next)) != 0);
+    snap = next;
     snap_frame = ui_frame();
     snap_ok = true;
+    return changed;
+}
+
+static void favorites_invalidate(void)
+{
+    fav_mask_ok = false;
+}
+
+static uint32_t list_signature(const wx_snapshot_t *v)
+{
+    uint32_t h = 2166136261u;
+
+    h = (h ^ (uint32_t)v->list_count) * 16777619u;
+    for (int i = 0; i < v->list_count; i++) {
+        for (int j = 0; j < WX_ROOM_ID_LEN; j++) {
+            h = (h ^ (uint32_t)v->list[i].id[j]) * 16777619u;
+        }
+    }
+    return h;
+}
+
+static uint32_t favorite_mask(const wx_snapshot_t *v)
+{
+    uint32_t sig = list_signature(v);
+
+    if (!fav_mask_ok || (fav_sig != sig)) {
+        fav_mask = ysf_wiresx_favorite_mask(v->list, v->list_count);
+        fav_sig = sig;
+        fav_mask_ok = true;
+    }
+    return fav_mask;
+}
+
+static bool favorite_at(const wx_snapshot_t *v, int index)
+{
+    return (index >= 0) && (index < WX_LIST_PER_PAGE) && ((favorite_mask(v) & (1UL << index)) != 0);
 }
 
 static int page_count(uint16_t total)
@@ -135,6 +183,7 @@ static void favorite_toggle_id(const uint8_t id[WX_ROOM_ID_LEN], const char *nam
 {
     int added = ysf_wiresx_favorite_toggle(id, name);
 
+    favorites_invalidate();
     ui_key_beep((added == 1) ? SOUND_ACK : ((added == 0) ? SOUND_KEY : SOUND_NACK));
 }
 
@@ -172,6 +221,7 @@ static void remove_favorite(void)
         return;
     }
     if (ysf_wiresx_favorite_remove((int)favorite_selected)) {
+        favorites_invalidate();
         count = ysf_wiresx_favorites_count();
         if ((count > 0) && (favorite_selected >= count)) {
             favorite_selected = count - 1;
@@ -446,6 +496,7 @@ static void enter(void *arg)
     confirm_unlink = false;
     confirm_for_search = false;
     search_reset();
+    favorites_invalidate();
     refresh_snapshot();
     /* Ask the gateway which room it is really on (DX): after a power cycle or
        a change made elsewhere the local state may be stale. */
@@ -528,31 +579,37 @@ static void action(void)
     }
 }
 
-/* A list request that waited for the room to be dropped (green on a room). */
-static void list_after_unlink_step(void)
+/* A list request that waited for the room to be dropped (green on a room).
+   Returns true when the pending step ran (the snapshot must be refreshed). */
+static bool list_after_unlink_step(void)
 {
     wx_state_t st;
 
     if (!list_after_unlink) {
-        return;
+        return false;
     }
     st = ysf_wiresx_state();
     if (unlink_pending(st)) {
         if ((systime_get_ms() - list_unlink_ms) < WX_PAGE_TIMEOUT_MS) {
-            return; /* still dropping the room */
+            return false; /* still dropping the room */
         }
         list_after_unlink = false;
         send_failed = true; /* still in a room: do not ask the list into it */
-        return;
+        return true;
     }
     list_after_unlink = false;
     send_failed = !ysf_wiresx_list_request();
+    return true;
 }
 
 static bool handle(const ui_event_t *ev)
 {
-    refresh_snapshot();
-    list_after_unlink_step();
+    bool changed = refresh_snapshot();
+
+    if (list_after_unlink_step()) {
+        (void)refresh_snapshot();
+        changed = true;
+    }
     if (action_after_check && (ysf_wiresx_state() != WX_CHECKING)) {
         action_after_check = false;
         action();
@@ -562,14 +619,33 @@ static bool handle(const ui_event_t *ev)
     }
 
     if (ev->type == UI_EVENT_TIMER) {
+        bool repaint = changed;
+        bool scan_was = search_scan;
+        bool done_was = search_done;
+        bool failed_was = search_failed;
+        bool wait_was = search_waiting;
+        bool after_was = search_after_unlink;
+        bool entry_was = search_entry;
+        uint8_t page_was = search_page;
+        uint16_t total_was = search_total;
+        int32_t sel_was = search_selected;
+
         if (search_entry) {
-            text_entry_handle(&search_te, ev);
+            repaint |= text_entry_handle(&search_te, ev);
         }
         if (search_scan) {
             search_step();
         }
+        if ((entry_was != search_entry) || (scan_was != search_scan) || (done_was != search_done) ||
+            (failed_was != search_failed) || (wait_was != search_waiting) || (after_was != search_after_unlink) ||
+            (page_was != search_page) || (total_was != search_total) || (sel_was != search_selected)) {
+            repaint = true;
+        }
+        if ((scan_was || search_scan) && refresh_snapshot()) {
+            repaint = true;
+        }
         ui_timer_start(WX_REFRESH_MS);
-        return true;
+        return repaint;
     }
 
     /* "Disconnect this room?": Green / 1 yes, Red / 3 no. The keys are
@@ -756,7 +832,7 @@ static const char *action_label(const wx_snapshot_t *v)
 static void draw_rows(const wx_snapshot_t *v, int32_t selected)
 {
     for (int row = 0; row < WX_ROWS; row++) {
-        int index = list_row_index(row, selected, v->list_count);
+        int index = list_row_index_n(row, selected, v->list_count, WX_ROWS);
         list_view_row_t data;
         char name[WX_ROOM_NAME_LEN + 1];
         char sub[40];
@@ -771,7 +847,7 @@ static void draw_rows(const wx_snapshot_t *v, int32_t selected)
         snprintf(sub, sizeof(sub), text(TEXT_YSF_ID_ACTIVE), WX_ROOM_ID_LEN,
                  (const char *)v->list[index].id, act);
         char marked[WX_ROOM_NAME_LEN + 4];
-        if (ysf_wiresx_favorite_find((const uint8_t *)v->list[index].id) >= 0) {
+        if (favorite_at(v, index)) {
             snprintf(marked, sizeof(marked), "* %s", name);
         } else {
             snprintf(marked, sizeof(marked), "%s", name);
@@ -860,7 +936,7 @@ static void draw_search_results(const wx_snapshot_t *v)
         return;
     }
     for (int row = 0; row < WX_ROWS; row++) {
-        int index = list_row_index(row, search_selected, count);
+        int index = list_row_index_n(row, search_selected, count, WX_ROWS);
         list_view_row_t data;
         char name[WX_ROOM_NAME_LEN + 1];
         char sub[40];
@@ -875,7 +951,7 @@ static void draw_search_results(const wx_snapshot_t *v)
         snprintf(sub, sizeof(sub), text(TEXT_YSF_ID_ACTIVE), WX_ROOM_ID_LEN,
                  (const char *)v->list[index].id, act);
         char marked[WX_ROOM_NAME_LEN + 4];
-        if (ysf_wiresx_favorite_find((const uint8_t *)v->list[index].id) >= 0) {
+        if (favorite_at(v, index)) {
             snprintf(marked, sizeof(marked), "* %s", name);
         } else {
             snprintf(marked, sizeof(marked), "%s", name);
@@ -918,18 +994,17 @@ static void draw_favorites(void)
                             THEME_COLOUR_TEXT_LABEL);
         return;
     }
-    for (int row = 0; row < WX_ROWS; row++) {
-        int index = list_row_index(row, favorite_selected, count);
-        const wx_favorite_t *f;
+    int first = list_row_index_n(0, favorite_selected, count, WX_ROWS);
+    wx_favorite_t favs[WX_ROWS];
+    int got = ysf_wiresx_favorites_read(first, favs, WX_ROWS);
+
+    for (int row = 0; (row < WX_ROWS) && (row < got); row++) {
+        const wx_favorite_t *f = &favs[row];
         list_view_row_t data;
         char name[WX_ROOM_NAME_LEN + 1];
         char sub[24];
 
-        if (index < 0) {
-            break;
-        }
-        f = ysf_wiresx_favorite(index);
-        if (!f) {
+        if (first < 0) {
             break;
         }
         room_label(f->name, f->id, name, sizeof(name));
@@ -938,7 +1013,7 @@ static void draw_favorites(void)
         data.icon = ICONS_TALKGROUP;
         data.name = name;
         data.sub = sub;
-        data.selected = (index == favorite_selected);
+        data.selected = ((first + row) == favorite_selected);
         list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
     }
     draw_text(WIDGET_SAFE, FOOTER_Y, text(TEXT_YSF_FAV_REMOVE), &font_roboto14, FONT_ALIGN_LEFT,

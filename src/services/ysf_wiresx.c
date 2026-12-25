@@ -99,18 +99,33 @@ static uint32_t favorites_address(uint32_t *length)
     return custom_data_find(CUSTOM_DATA_TYPE_WX_FAVORITES, length);
 }
 
-static int favorites_count_raw(void)
+/* Find the favorites block once and validate its header: the callers avoid
+   walking the custom-data chain twice (which made the list sluggish). */
+static bool favorites_open(uint32_t *address, int *count)
 {
     uint32_t length = 0;
-    uint32_t address = favorites_address(&length);
+    uint32_t addr = favorites_address(&length);
     uint8_t head[2];
 
-    if ((address == 0) || (length != sizeof(wx_favorites_store_t)) ||
-        !flash_read(address, head, sizeof(head)) || (head[0] != WX_FAVORITES_VERSION) ||
+    if ((addr == 0) || (length != sizeof(wx_favorites_store_t)) ||
+        !flash_read(addr, head, sizeof(head)) || (head[0] != WX_FAVORITES_VERSION) ||
         (head[1] > WX_FAVORITES_MAX)) {
-        return 0;
+        return false;
     }
-    return head[1];
+    if (address) {
+        *address = addr;
+    }
+    if (count) {
+        *count = head[1];
+    }
+    return true;
+}
+
+static int favorites_count_raw(void)
+{
+    int count;
+
+    return favorites_open(NULL, &count) ? count : 0;
 }
 
 static bool favorites_read_store(wx_favorites_store_t *store)
@@ -139,16 +154,13 @@ int ysf_wiresx_favorites_count(void)
 
 const wx_favorite_t *ysf_wiresx_favorite(int index)
 {
-    int count = favorites_count_raw();
-    uint32_t length = 0;
     uint32_t address;
+    int count;
 
-    if ((index < 0) || (index >= count)) {
+    if ((index < 0) || !favorites_open(&address, &count) || (index >= count)) {
         return NULL;
     }
-    address = favorites_address(&length);
-    if ((address == 0) || (length != sizeof(wx_favorites_store_t)) ||
-        !flash_read(address + 2U + ((uint32_t)index * sizeof(wx_favorite_t)), (uint8_t *)&favorite_read,
+    if (!flash_read(address + 2U + ((uint32_t)index * sizeof(wx_favorite_t)), (uint8_t *)&favorite_read,
                     sizeof(favorite_read))) {
         return NULL;
     }
@@ -159,26 +171,76 @@ const wx_favorite_t *ysf_wiresx_favorite(int index)
 
 int ysf_wiresx_favorite_find(const uint8_t room_id[WX_ROOM_ID_LEN])
 {
-    int count;
-    uint32_t length = 0;
     uint32_t address;
-    uint8_t id[WX_ROOM_ID_LEN];
+    int count;
 
-    if (!room_id) {
-        return -1;
-    }
-    count = favorites_count_raw();
-    address = favorites_address(&length);
-    if ((count <= 0) || (address == 0) || (length != sizeof(wx_favorites_store_t))) {
+    if (!room_id || !favorites_open(&address, &count) || (count <= 0)) {
         return -1;
     }
     for (int i = 0; i < count; i++) {
+        uint8_t id[WX_ROOM_ID_LEN];
+
         if (flash_read(address + 2U + ((uint32_t)i * sizeof(wx_favorite_t)), id, sizeof(id)) &&
             (memcmp(id, room_id, WX_ROOM_ID_LEN) == 0)) {
             return i;
         }
     }
     return -1;
+}
+
+uint32_t ysf_wiresx_favorite_mask(const wx_host_t *list, int count)
+{
+    uint32_t address;
+    int total;
+    uint32_t mask = 0;
+
+    if (!list || (count <= 0)) {
+        return 0;
+    }
+    if (count > WX_LIST_PER_PAGE) {
+        count = WX_LIST_PER_PAGE;
+    }
+    if (!favorites_open(&address, &total) || (total <= 0)) {
+        return 0;
+    }
+    for (int i = 0; i < total; i++) {
+        uint8_t id[WX_ROOM_ID_LEN];
+
+        if (!flash_read(address + 2U + ((uint32_t)i * sizeof(wx_favorite_t)), id, sizeof(id))) {
+            continue;
+        }
+        for (int j = 0; j < count; j++) {
+            if (memcmp(id, list[j].id, WX_ROOM_ID_LEN) == 0) {
+                mask |= (1UL << j);
+                break;
+            }
+        }
+    }
+    return mask;
+}
+
+int ysf_wiresx_favorites_read(int first, wx_favorite_t *out, int max)
+{
+    uint32_t address;
+    int count;
+    int n;
+
+    if (!out || (max <= 0) || (first < 0) || !favorites_open(&address, &count) || (first >= count)) {
+        return 0;
+    }
+    n = count - first;
+    if (n > max) {
+        n = max;
+    }
+    if (!flash_read(address + 2U + ((uint32_t)first * sizeof(wx_favorite_t)), (uint8_t *)out,
+                    (uint32_t)n * sizeof(wx_favorite_t))) {
+        return 0;
+    }
+    for (int i = 0; i < n; i++) {
+        out[i].id[WX_ROOM_ID_LEN] = '\0';
+        out[i].name[WX_ROOM_NAME_LEN] = '\0';
+    }
+    return n;
 }
 
 int ysf_wiresx_favorite_toggle(const uint8_t room_id[WX_ROOM_ID_LEN], const char *name)
@@ -575,6 +637,7 @@ void ysf_wiresx_snapshot(wx_snapshot_t *out)
     if (!out) {
         return;
     }
+    memset(out, 0, sizeof(*out)); /* no indeterminate padding for the screen's change check */
     lock();
     wx_timeout_locked(); /* the screen's timer only snapshots: the timeout shows here too */
     out->state = shared.view.state;

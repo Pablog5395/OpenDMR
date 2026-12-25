@@ -271,7 +271,16 @@ static uint32_t handle_read(void)
         memset(&radio_info, 0, sizeof(radio_info));
         radio_info.struct_version = 0x03;
         radio_info.radio_type = CPS_RADIO_TYPE_DM32;
-        snprintf(radio_info.git_revision, sizeof(radio_info.git_revision), "%s", PEPERINA_CPS_NAME);
+        {
+            /* The field is 16 bytes read as a fixed-width string by the CPS: a
+               full 16-character name fills it without the NUL. */
+            size_t n = strlen(PEPERINA_CPS_NAME);
+
+            if (n > sizeof(radio_info.git_revision)) {
+                n = sizeof(radio_info.git_revision);
+            }
+            memcpy(radio_info.git_revision, PEPERINA_CPS_NAME, n);
+        }
         build_date_time(radio_info.build_date_time, sizeof(radio_info.build_date_time));
         radio_info.flash_id = flash_part_id();
         length = sizeof(radio_info);

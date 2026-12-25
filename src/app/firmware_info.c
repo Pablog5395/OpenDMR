@@ -69,8 +69,8 @@ static void draw(void)
 
     bars_draw_title(text(TEXT_FIRMWARE_INFO), NULL);
 
-    row.name = PEPERINA_NAME;
-    row.value = PEPERINA_BASE_VERSION;
+    row.name = PEPERINA_VERSION;
+    row.value = NULL;
     list_view_draw_row(0, &row);
 
     format_built(built, sizeof(built));
