@@ -569,7 +569,7 @@ static bool rx_heard(void)
 
 static bool standby(void)
 {
-    return extra_option(EXTRA_OPTION_STANDBY_LED) && !rx_heard() && !rs.is_transmitting;
+    return extra_option(EXTRA_OPTION_STANDBY_LED) && !rx_heard() && !rs.is_transmitting && !rs.asleep;
 }
 
 void standby_led_pass(void)
@@ -625,7 +625,7 @@ void apply_channel(void)
 
     taskENTER_CRITICAL();
     memcpy(&next, &rs.requested, sizeof(next));
-    valid = rs.has_requested;
+    valid = rs.has_requested && !rs.asleep; // asleep: the receiver off (trx_idle()), the channel tuned at the wake
     rs.has_new_channel = false;
     taskEXIT_CRITICAL();
     tune_channel(&next, valid);
