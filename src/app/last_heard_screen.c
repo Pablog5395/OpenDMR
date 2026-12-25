@@ -192,7 +192,7 @@ static void ask_delete(int position)
 
 static void enter(void *arg)
 {
-    (void)arg;
+    only_aprs = (arg == LAST_HEARD_SCREEN_APRS); // the APRS menu asks for APRS stations only
     sk2_held = false;
     own_id = codeplug_get_dmr_id();
     aprs_heard_seen(); // the new APRS stations looked at: the status bar's count goes
