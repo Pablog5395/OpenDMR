@@ -439,12 +439,12 @@ static const afrx_ops_t ops = {
     },
 };
 
-static bool play_on; // the speaker's FM played from here while running (aprs_radio_start(), aprs_radio_play())
+static bool play_on; static bool nr_on; // the speaker's FM played from here while running (aprs_radio_start(), aprs_radio_play())
 
-bool aprs_radio_start(bool speaker)
+bool aprs_radio_start(bool speaker, bool frames)
 {
     aprs_radio_tap_arm = 0;
-    play_on = aprs_radio_denoise_wanted();
+    nr_on = aprs_radio_denoise_wanted(); play_on = nr_on;;
     if (!afrx_start(&ops)) {
         return false;
     }

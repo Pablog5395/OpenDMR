@@ -713,6 +713,10 @@ typedef enum {
     TEXT_FREQ_COPY_BACK,
     TEXT_FREQ_COPY_NONE,
     TEXT_FM_GPS,
+    TEXT_AUTO_POWER_OFF,
+    TEXT_APO_WITH_RF,
+    TEXT_SCAN_FOUND,
+    TEXT_SCAN_ANALOG,
     TEXT_COUNT
 } text_id_t;
 
