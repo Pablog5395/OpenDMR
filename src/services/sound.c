@@ -397,6 +397,14 @@ void sound_start(void)
                              SOUND_TASK_PRIORITY, task_stack, &task_tcb);
 }
 
+const int16_t *sound_tx_start(bool dmr_beep, bool digital)
+{
+    if (dmr_beep) {
+        return SOUND_DMR_TX_START;
+    }
+    return NULL;
+}
+
 void sound_play_dtmf(uint16_t low, uint16_t high)
 {
     taskENTER_CRITICAL();
