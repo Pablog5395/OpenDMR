@@ -147,12 +147,6 @@ static const ui_bit_t boot_screen = {
     .mask = SETTINGS_BIT_BOOT_SCREEN,
 };
 
-// The receive only bands of codeplug.c (16 - 65, 180 - 200, 520 - 740 MHz): off by default
-static const ui_bit_t extended_rx = {
-    .word = &settings.bitfield_options,
-    .mask = SETTINGS_BIT_EXTENDED_RX,
-};
-
 /* Default squelch of the three bands, in percent */
 
 static void squelch_format(int band, char *buffer, size_t size)
@@ -458,8 +452,25 @@ static const ui_custom_t scan_priority = {
     .change = scan_priority_change,
 };
 
+// DMR call alerts and radio checks answered (call_alert.c, #771)
+static void dmr_answer_format(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "%s", text(extra_options_dmr_auto_answer() ? TEXT_ON : TEXT_OFF));
+}
+
+static void dmr_answer_change(int direction, uint8_t modifiers)
+{
+    (void)modifiers;
+    extra_options_set_dmr_auto_answer(direction > 0);
+}
+
+static const ui_custom_t dmr_answer = {
+    .format = dmr_answer_format,
+    .change = dmr_answer_change,
+    .is_bool = true,
+};
+
 static const ui_item_t radio_options_items[] = {
-    {TEXT_EXTENDED_RX, ICONS_COUNT, UI_ITEM_BIT, &extended_rx, NULL},
     {TEXT_BAND_LIMITS, ICONS_COUNT, UI_ITEM_CUSTOM, &band_limits, NULL},
     {TEXT_DMR_FILTER_TIMEOUT, ICONS_COUNT, UI_ITEM_NUMBER, &capture_timeout, NULL},
     {TEXT_SCAN_DELAY, ICONS_COUNT, UI_ITEM_NUMBER, &options_scan_delay, NULL},
@@ -479,6 +490,7 @@ static const ui_item_t radio_options_items[] = {
     {TEXT_USER_POWER, ICONS_COUNT, UI_ITEM_CUSTOM, &user_power, NULL},
     {TEXT_DMR_CRC, ICONS_COUNT, UI_ITEM_BIT, &dmr_crc, NULL},
     {TEXT_SMS_FORMAT, ICONS_COUNT, UI_ITEM_CUSTOM, &sms_format_item, NULL},
+    {TEXT_DMR_AUTO_ANSWER, ICONS_COUNT, UI_ITEM_CUSTOM, &dmr_answer, NULL},
     {TEXT_P25_HANG, ICONS_COUNT, UI_ITEM_CUSTOM, &p25_hang, NULL},
     {TEXT_SSB_TX, ICONS_COUNT, UI_ITEM_CUSTOM, &ssb_tx_item, NULL},
 };

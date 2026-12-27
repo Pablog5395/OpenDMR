@@ -56,7 +56,13 @@
 #define TONE_SCALE   103244 // x 10000
 #define BANDWIDTH_25 0x3028
 #define BANDWIDTH_12 0x4008
-#define BANDWIDTH_DMR 0x4048 // DMR (always 12.5 kHz): with the FM value the repeater downlink wasn't decoded
+// The digital modes (12.5 kHz; with the FM value the DMR repeater downlink wasn't decoded). Bits 14:12 the RF filter,
+// 11:9 the one the chip changes to by itself on a weak signal: 0, the narrowest (1.7 kHz), as the stock firmware's DMR
+// has it, cuts into +-1.8 .. 2.7 kHz deviation. With 3 (3 kHz) the bits wrong at about -121 dBm: YSF 8.1 to 0.8 %, M17
+// 3.2 to 0.4, P25 1.7 to 0.8, DMR 1.7 to 0.7; as good beside a 34 dB stronger signal 12.5 kHz away. The narrow modes
+// (D-STAR, NXDN48) are better with 0: 1.2 % against 1.8, 3.0 against 3.5 (2026-12-26)
+#define BANDWIDTH_DIGITAL        0x4648
+#define BANDWIDTH_DIGITAL_NARROW 0x4048
 #define BANDWIDTH_SSB 0x3658 // 6.25 kHz mode, RF filter 3 kHz (BK4819_FILTER_BW_NARROWER of the UV-K5 firmware)
 #define BANDWIDTH_AM  0x0048 // AM: the narrowest RF filter (about 1.7 kHz), as the radio's own firmware has it
 
@@ -84,6 +90,7 @@ static const struct {
 #define AM_GAINS ((int)(sizeof(am_gains) / sizeof(am_gains[0])))
 
 static bool am_on;
+static uint16_t am_bandwidth = BANDWIDTH_AM; // fd68xx_am_wide()
 static uint16_t bandwidth_set = BANDWIDTH_12; // the channel's, back when AM ends
 static uint16_t am_4a_before;
 static struct {
@@ -241,6 +248,7 @@ void fd68xx_set_demod(trx_demod_t new_demod)
     if (am && !am_on) {
         am_4a_before = trx_spi_read(REG_AM_4A);
         trx_spi_write(REG_AM_4A, AM_4A);
+        am_bandwidth = BANDWIDTH_AM;
         trx_spi_write(REG_BANDWIDTH, BANDWIDTH_AM);
     } else if (!am && am_on) { // the AGC's gains (REG_AGC_3) from the FM / DMR table
         trx_spi_write(REG_AM_4A, am_4a_before);
@@ -248,6 +256,17 @@ void fd68xx_set_demod(trx_demod_t new_demod)
     }
     am_on = am;
     fd68xx_am_gain_reset();
+}
+
+// ACARS (#759): 1200 and 2400 Hz tones, which AM's narrowest filter bends: a bit's level depended on the bits beside it
+// by +-10 %, with this one by 2 % (measured 2026-12-26: 16.9 and 26 dB of a strong signal's bits over their spread, 11
+// and 12.4 dB of a weak one's)
+void fd68xx_am_wide(void)
+{
+    if (am_on) {
+        am_bandwidth = BANDWIDTH_SSB;
+        trx_spi_write(REG_BANDWIDTH, am_bandwidth);
+    }
 }
 
 // After fd68xx_set_demod(AM), the BK4829's AM (trx_fd6818b.c): the AM demodulator on (0x31 bit 0), the audio out FM's
@@ -312,11 +331,12 @@ void fd68xx_set_bandwidth(trx_bandwidth_t bandwidth)
         [TRX_BANDWIDTH_25] = BANDWIDTH_25,
         [TRX_BANDWIDTH_12_5] = BANDWIDTH_12,
         [TRX_BANDWIDTH_6_25] = BANDWIDTH_SSB,
-        [TRX_BANDWIDTH_DMR] = BANDWIDTH_DMR,
+        [TRX_BANDWIDTH_DIGITAL] = BANDWIDTH_DIGITAL,
+        [TRX_BANDWIDTH_DIGITAL_NARROW] = BANDWIDTH_DIGITAL_NARROW,
     };
 
     bandwidth_set = values[bandwidth];
-    trx_spi_write(REG_BANDWIDTH, am_on ? BANDWIDTH_AM : bandwidth_set);
+    trx_spi_write(REG_BANDWIDTH, am_on ? am_bandwidth : bandwidth_set);
 }
 
 void fd68xx_idle(void)

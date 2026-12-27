@@ -31,7 +31,8 @@
  * the caller ("callsign first name"), under it the talk group or the private call and the timeslot (M17, YSF, D-STAR:
  * the mode and the destination), on the right how long ago. A caller whose call carried a position shows the distance and direction from ours after the timeslot
  * (position.c). UP / DOWN move (with SK2: to the first / the last), the left key transmits to that talk group from now
- * on (with SK2: a private call to the caller; a callsign mode's caller: nothing), # held clears the list. Again once a minute (the times) and when the
+ * on (with SK2: a private call to the caller; a callsign mode's caller: nothing), held: a DMR caller's actions (call
+ * alert, radio check: #771, its position), the page of another caller with a position (aprs_station.h, #739), # held clears the list. Again once a minute (the times) and when the
  * list changes (UI_DATA_LAST_HEARD). Nothing is heard until the DMR receive comes: "List empty".
  * Opened from the APRS menu (arg LAST_HEARD_SCREEN_APRS): the APRS stations only, "Stations heard"; # held clears
  * nothing there (the list is shared with the calls).
@@ -48,9 +49,7 @@
 #include "contacts.h"
 #include "position.h"
 #include "last_heard_screen.h"
-#include "sound.h"
 #include "aprs_station.h"
-#include "message_box.h"
 
 #define REFRESH_MS      60000 // the times are in minutes
 #define CALLER_SIZE     48
@@ -60,6 +59,7 @@
 static last_heard_entry_t entry; // 80 bytes: not on the UI task stack
 static uint32_t own_id;
 static int first; // the entry on the top row
+static bool green_down; // the left key pressed on a caller with more to do: its release or its long press decides
 static bool only_aprs; // the APRS stations only (the rows: their places among them)
 // The caller selected with the keys (or on opening), found again when a call reorders the list (last_heard_find())
 static struct {
@@ -69,61 +69,6 @@ static struct {
     uint32_t id;
     char callsign[LAST_HEARD_TEXT_SIZE];
 } chosen;
-static bool sk2_held; // the left soft key says Delete on an APRS station while SK2 is held
-static int delete_index;
-static message_box_t delete_question;
-
-/* Las filas que se dibujan, copiadas una vez por cuadro: el framework dibuja
-   el mismo cuadro en varias pasadas (ui.c) y la lista puede cambiar mientras
-   tanto (llega una llamada), lo que dejaba medias filas viejas y nuevas. */
-static last_heard_entry_t rows[LIST_VIEW_ROWS2];
-static int rows_count;
-static int rows_total;
-static uint32_t rows_frame;
-static bool rows_ok;
-
-static void view_rows(void)
-{
-    uint32_t frame = ui_frame();
-
-    if (rows_ok && (rows_frame == frame)) {
-        return;
-    }
-    rows_total = last_heard_count();
-    rows_count = 0;
-    if (!only_aprs) {
-        for (int i = 0; i < LIST_VIEW_ROWS2; i++) {
-            if (!last_heard_get(first + i, &rows[i])) {
-                break;
-            }
-            rows_count++;
-        }
-    } else {
-        /* Copy the APRS stations only, starting at aprs-first (an index among
-           APRS entries, not among all entries). */
-        int aprs_i = 0;        /* index among APRS entries */
-        int aprs_first = first; /* the APRS entry to start showing */
-        for (int i = 0; i < rows_total; i++) {
-            if (!last_heard_get(i, &entry)) {
-                break;
-            }
-            if (entry.timeslot != LAST_HEARD_TS_APRS) {
-                continue;
-            }
-            if (aprs_i < aprs_first) {
-                aprs_i++;
-                continue;
-            }
-            if (rows_count >= LIST_VIEW_ROWS2) {
-                break;
-            }
-            rows[rows_count++] = entry;
-            aprs_i++;
-        }
-    }
-    rows_frame = frame;
-    rows_ok = true;
-}
 
 // The rows: the list's entries, or its APRS stations only
 static int row_count(void)
@@ -193,31 +138,10 @@ static void pick(int32_t *selected)
     memcpy(chosen.callsign, entry.text, sizeof(chosen.callsign));
 }
 
-// Deleting the selected APRS station (SK2 + the left key): asked first, as a message
-static void deleted(bool yes)
-{
-    if (yes) {
-        last_heard_delete(delete_index);
-        chosen.set = false;
-    }
-}
-
-static void ask_delete(int position)
-{
-    delete_index = position;
-    delete_question = (message_box_t){
-        .title = text(TEXT_LAST_HEARD),
-        .line1 = text(TEXT_LAST_HEARD_DELETE_QM),
-        .buttons = MESSAGE_BOX_YES_NO,
-        .answered = deleted,
-    };
-    ui_push(&message_box_screen, (void *)&delete_question);
-}
-
 static void enter(void *arg)
 {
-    only_aprs = (arg == LAST_HEARD_SCREEN_APRS); // the APRS menu asks for APRS stations only
-    sk2_held = false;
+    only_aprs = (arg == LAST_HEARD_SCREEN_APRS);
+    green_down = false;
     own_id = codeplug_get_dmr_id();
     aprs_heard_seen(); // the new APRS stations looked at: the status bar's count goes
     pick(ui_state());
@@ -226,14 +150,8 @@ static void enter(void *arg)
 
 static void select_for_tx(int32_t selected, bool private_call)
 {
-    if (!row_get(selected, &entry) || last_heard_is_callsign(&entry)) {
-        return;
-    }
-    if (entry.timeslot == LAST_HEARD_TS_YSF) {
-        // YSF rows are view-only: no DMR ID / transmit path from last heard.
-        // Just an info notice, no error beep: nothing is broken, YSF can't be
-        // redialled from this list.
-        ui_notify_text(TEXT_LAST_HEARD, text(TEXT_YSF_VIEW_ONLY), UI_NOTICE_INFO, 3000);
+    if (!row_get(selected, &entry) || last_heard_is_callsign(&entry) ||
+        (last_heard_mode(&entry) == CODEPLUG_MODE_TETRA)) { // its groups are no talk groups, and nothing is sent there
         return;
     }
 
@@ -244,23 +162,49 @@ static void select_for_tx(int32_t selected, bool private_call)
     ui_home();
 }
 
-/* The index in the full store of the aprs_index-th APRS entry, or -1. */
-static int aprs_store_index(int aprs_index)
+/* A DMR caller's actions (the left key held): call_alert.h, its position's page */
+
+enum { ACTION_ALERT, ACTION_CHECK, ACTION_POSITION };
+
+static uint32_t acted_id; // the caller (the list may move under it)
+static bool acted_position;
+
+static bool is_dmr(const last_heard_entry_t *e)
 {
-    int found = -1;
-    for (int i = 0; i < last_heard_count(); i++) {
-        if (!last_heard_get(i, &entry)) {
-            break;
-        }
-        if (entry.timeslot == LAST_HEARD_TS_APRS) {
-            found++;
-            if (found == aprs_index) {
-                return i;
-            }
-        }
-    }
-    return -1;
+    return last_heard_mode(e) == CODEPLUG_MODE_DMR;
 }
+
+static int actions_count(void)
+{
+    return acted_position ? (ACTION_POSITION + 1) : ACTION_POSITION;
+}
+
+static void actions_name(int index, char *buffer, size_t size)
+{
+    static const text_id_t names[] = {TEXT_CALL_ALERT, TEXT_RADIO_CHECK, TEXT_CALLER_POSITION};
+
+    snprintf(buffer, size, "%s", text(names[index]));
+}
+
+static void actions_pick(int index)
+{
+    if (index == ACTION_POSITION) {
+        if (last_heard_get(last_heard_find(acted_id, 0, NULL), &entry)) {
+            aprs_station_open(&entry);
+        }
+        return;
+    }
+    contacts_ask((index == ACTION_ALERT) ? DMR_CSBK_ALERT : DMR_CSBK_CHECK, acted_id);
+    ui_pop();
+}
+
+static const ui_pick_list_t actions_list = {
+    .title = TEXT_LAST_HEARD,
+    .icon = ICONS_COUNT,
+    .count = actions_count,
+    .name = actions_name,
+    .pick = actions_pick,
+};
 
 static bool handle(const ui_event_t *ev)
 {
@@ -268,10 +212,6 @@ static bool handle(const ui_event_t *ev)
     int count = row_count();
     bool sk2 = (ev->modifiers & UI_MODIFIER_SK2) != 0;
 
-    if ((ev->key == UI_KEY_SK2) && ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_RELEASE))) {
-        sk2_held = (ev->type == UI_EVENT_KEY_PRESS);
-        return true; // the soft key's text changes on an APRS station
-    }
     if (ev->type == UI_EVENT_TIMER) {
         ui_timer_start(REFRESH_MS);
         return true;
@@ -302,17 +242,33 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
         if ((ev->key == UI_KEY_GREEN) && (ev->type == UI_EVENT_KEY_PRESS)) {
-            if (row_get(*selected, &entry)) {
-                if (sk2) { // SK2 + the left key: delete this station (asked first)
-                    ask_delete(aprs_store_index((int)*selected));
-                    return false;
-                }
-                aprs_station_open(entry.text); // its details
+            if (row_get(*selected, &entry) && (entry.timeslot == LAST_HEARD_TS_APRS)) {
+                aprs_station_open(&entry); // its details
+                return false;
+            }
+            if (!sk2 && row_get(*selected, &entry) && (entry.has_location || is_dmr(&entry))) {
+                green_down = true;
                 return false;
             }
             select_for_tx(*selected, sk2);
             return false;
         }
+    }
+    if (green_down && (ev->key == UI_KEY_GREEN) &&
+        ((ev->type == UI_EVENT_KEY_LONG) || (ev->type == UI_EVENT_KEY_RELEASE))) {
+        green_down = false;
+        if (ev->type == UI_EVENT_KEY_RELEASE) {
+            select_for_tx(*selected, false);
+        } else if (row_get(*selected, &entry)) {
+            if (is_dmr(&entry)) {
+                acted_id = entry.id;
+                acted_position = entry.has_location;
+                ui_push(&pick_list_screen, (void *)&actions_list);
+            } else if (entry.has_location) {
+                aprs_station_open(&entry);
+            }
+        }
+        return false;
     }
     if ((ev->type == UI_EVENT_KEY_LONG) && (ev->key == UI_KEY_HASH) && !(ev->modifiers & UI_MODIFIER_SK1) && !sk2 &&
         !only_aprs) {
@@ -346,6 +302,12 @@ static void draw_row(int row, const last_heard_entry_t *e, bool selected, uint32
         } else {
             length = snprintf(sub, sizeof(sub), "%s %lu", text(TEXT_PRIVATE_CALL), (unsigned long)called);
         }
+    } else if (last_heard_mode(e) == CODEPLUG_MODE_TETRA) {
+        length = snprintf(sub, sizeof(sub), "TETRA%s", (e->timeslot == LAST_HEARD_TS_TETRA_DM) ? " DMO" : "");
+        if (called != 0) {
+            length += snprintf(&sub[length], sizeof(sub) - (size_t)length, "  %s %lu", text(TEXT_TG),
+                               (unsigned long)called);
+        }
     } else {
         length = snprintf(sub, sizeof(sub), "%s %lu", text(TEXT_TG), (unsigned long)called);
     }
@@ -376,25 +338,25 @@ static void draw_row(int row, const last_heard_entry_t *e, bool selected, uint32
 static void draw(void)
 {
     int32_t selected = *ui_state();
+    int count = row_count();
     uint32_t now = ui_frame_ms();
     char position[24];
-    static last_heard_entry_t selected_entry;
-    bool aprs_selected = row_get(selected, &selected_entry) && (selected_entry.timeslot == LAST_HEARD_TS_APRS);
 
-    view_rows();
-    int total = only_aprs ? row_count() : rows_total;
-    snprintf(position, sizeof(position), "%d/%d", (int)(selected + 1), total);
-    bars_draw_title(text(TEXT_LAST_HEARD), ((total > 0) ? position : NULL));
-    bars_draw_keys(text((sk2_held && aprs_selected) ? TEXT_UI_DELETE : TEXT_UI_OK), text(TEXT_UI_BACK));
+    snprintf(position, sizeof(position), "%d/%d", (int)(selected + 1), count);
+    bars_draw_title(text(only_aprs ? TEXT_APRS_STATIONS : TEXT_LAST_HEARD), ((count > 0) ? position : NULL));
+    bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_BACK));
 
-    if (total == 0) {
+    if (count == 0) {
         list_view_row_t row = {.icon = ICONS_COUNT, .name = text(TEXT_LIST_EMPTY), .dimmed = true};
 
         list_view_draw_row(0, &row);
         return;
     }
-    for (int row = 0; row < rows_count; row++) {
-        draw_row(row, &rows[row], ((first + row) == selected), now);
+    for (int row = 0; row < LIST_VIEW_ROWS2; row++) {
+        if (!row_get(first + row, &entry)) {
+            break;
+        }
+        draw_row(row, &entry, ((first + row) == selected), now);
     }
 }
 

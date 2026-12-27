@@ -30,6 +30,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "acars_radio.h"
+#include "acars_store.h"
+#include "sstv_rx.h"
+#include "sstv_store.h"
+#include "sstv_tx.h"
 #include "codeplug.h"
 #include "radio.h"
 #include "radio_hooks.h"
@@ -39,6 +44,7 @@
 #include "aprs.h"
 #include "aprs_dmr.h"
 #include "sms.h"
+#include "call_alert.h"
 #include "dmr.h"
 #include "ysf_radio.h"
 #include "systime.h"
@@ -110,11 +116,63 @@ static void state_ysf(cli_out_t *out)
     cli_put(out, "ysf_lon", "%ld", (long)call.longitude_e5);
 }
 
+// "acars": the receiver (running, its messages begun, good, of them corrected, damaged, lost before they were stored; the
+// CPU: halves of 6.67 ms, their microseconds, the longest), the messages kept, the newest one
+static void state_acars(cli_out_t *out)
+{
+    acars_radio_stats_t s;
+    acars_record_t r;
+
+    memcpy(&s, (const void *)&acars_radio_stats, sizeof(s));
+    cli_put(out, "acars_rx", "%d %lu %lu %lu %lu %lu", acars_radio_running() ? 1 : 0, (unsigned long)s.frames.syncs,
+            (unsigned long)s.frames.good, (unsigned long)s.frames.corrected, (unsigned long)s.frames.bad,
+            (unsigned long)s.dropped);
+    cli_put(out, "acars_cpu", "%lu %lu %lu %lu", (unsigned long)s.halves, (unsigned long)s.busy_us_sum,
+            (unsigned long)s.busy_us_max, (unsigned long)s.missed);
+    acars_store_open();
+    cli_put(out, "acars_kept", "%d", acars_store_count());
+    if (acars_store_get(0, &r)) {
+        cli_put(out, "acars_last", "%lu %lu %d %s %s %s %u", (unsigned long)r.seq, (unsigned long)r.frequency, (int)r.dbm,
+                r.message.reg, r.message.flight[0] ? r.message.flight : "-", r.message.label, (unsigned)r.message.length);
+    }
+}
+
+// "sstv": the receiver (wanted, its state, the image's mode, frames decoded / stored of all, sync %, offset Hz, images
+// begun, frames dropped), the sender (its state, the last result, frames sent / late), the images received that the
+// flash holds, the newest of them and the one to send (valid, mode, frames written, end mark)
+static void state_sstv(cli_out_t *out)
+{
+    sstv_rx_status_t rx;
+    sstv_tx_status_t tx;
+    sstv_slot_info slot;
+
+    sstv_rx_status(&rx);
+    sstv_tx_status(&tx);
+    cli_put(out, "sstv_rx", "%d %d %d %u/%u/%u %u %d %lu %lu", sstv_rx_wanted() ? 1 : 0, (int)rx.state, (int)rx.mode,
+            (unsigned)rx.decoded, (unsigned)rx.stored, (unsigned)rx.frames, (unsigned)rx.sync, (int)rx.offset,
+            (unsigned long)rx.images, (unsigned long)rx.dropped);
+    cli_put(out, "sstv_tx", "%d %d %d %u/%u %lu %lu", (int)tx.state, (int)tx.result, (int)tx.mode, (unsigned)tx.sent,
+            (unsigned)tx.frames, (unsigned long)tx.late, (unsigned long)tx.sendings);
+    uint32_t base[2] = {0, SSTV_STORE_TX};
+    cli_put(out, "sstv_images", "%d", sstv_store_newest(&base[0]));
+    for (int i = 0; i < 2; i++) {
+        bool ok = (base[i] != 0) && sstv_store_info(base[i], &slot);
+        cli_put(out, (i == 0) ? "sstv_slot_rx" : "sstv_slot_tx", "%d %d %u/%u %u", ok ? 1 : 0,
+                ok ? (int)slot.mode : -1, ok ? (unsigned)slot.written : 0u, ok ? (unsigned)slot.frames : 0u,
+                ok ? (unsigned)slot.end : 0xFFu);
+    }
+}
+
+static void state_call(cli_out_t *out);
+
 const cli_state_t cli_radio_states[] = {
     {"radio", state_radio},
     {"aprs", state_aprs},
     {"sms", state_sms},
+    {"call", state_call},
     {"ysf", state_ysf},
+    {"sstv", state_sstv},
+    {"acars", state_acars},
     {NULL, NULL},
 };
 
@@ -323,6 +381,58 @@ static void run_sms_call(cli_args_t *args, cli_out_t *out)
     reply_accepted(out, sms_send(0, false, strcmp(args->word[0], "-") ? args->word[0] : "", text));
 }
 
+/* ---- The DMR call alert and radio check (#771) ---- */
+
+// "call": the last one asked (call_alert.h CALL_ALERT_x, the radio, the tries), those received and answered, the last
+// alert's caller, the option
+static void state_call(cli_out_t *out)
+{
+    call_alert_status_t s;
+
+    call_alert_status(&s);
+    cli_put(out, "call_state", "%d", (int)s.state);
+    cli_put(out, "call_asked", "%lu %lu", (unsigned long)s.id, (unsigned long)s.tries);
+    cli_put(out, "call_received", "%lu %lu", (unsigned long)s.alerts, (unsigned long)s.checks);
+    cli_put(out, "call_answers", "%lu", (unsigned long)s.answers);
+    cli_put(out, "call_caller", "%lu", (unsigned long)s.caller);
+    cli_put(out, "call_auto_answer", "%d", extra_options_dmr_auto_answer() ? 1 : 0);
+}
+
+static void ask(cli_args_t *args, cli_out_t *out, dmr_csbk_kind_t kind)
+{
+    int32_t id;
+
+    if (args->count != 1) {
+        cli_error(out, "args");
+    } else if (cli_number(out, args->word[0], 1, 0xFFFFFF, &id)) {
+        reply_accepted(out, call_alert_ask(kind, (uint32_t)id));
+    }
+}
+
+// call alert ID, call check ID: on the DMR channel now; how it went: state call
+static void run_call_alert(cli_args_t *args, cli_out_t *out)
+{
+    ask(args, out, DMR_CSBK_ALERT);
+}
+
+static void run_call_check(cli_args_t *args, cli_out_t *out)
+{
+    ask(args, out, DMR_CSBK_CHECK);
+}
+
+// call answer on|off: the option DMR auto answer
+static void run_call_answer(cli_args_t *args, cli_out_t *out)
+{
+    bool on = (args->count == 1) && (strcmp(args->word[0], "on") == 0);
+
+    if ((args->count != 1) || (!on && (strcmp(args->word[0], "off") != 0))) {
+        cli_error(out, "args");
+        return;
+    }
+    extra_options_set_dmr_auto_answer(on);
+    cli_ok(out);
+}
+
 /* ---- SSB (test) ---- */
 
 // ssb tone HZ1 HZ2 usb|lsb PEAK: while transmitting FM (ptt on) it goes on as SSB of one tone (HZ2 0) or two, the
@@ -475,6 +585,65 @@ static void run_spectrum(cli_args_t *args, cli_out_t *out)
     reply_accepted(out, radio_sweep_start(&sweep, 0));
 }
 
+/* ---- SSTV (#662) ---- */
+
+// sstv rx on|off: the SSTV receiver on (any FM channel: the APRS receiver's recording) or off; in RAM
+static void run_sstv_rx(cli_args_t *args, cli_out_t *out)
+{
+    bool on = (args->count == 1) && (strcmp(args->word[0], "on") == 0);
+
+    if ((args->count != 1) || (!on && (strcmp(args->word[0], "off") != 0))) {
+        cli_error(out, "args");
+        return;
+    }
+    sstv_rx_want(SSTV_RX_WHO_CABLE, on);
+    cli_ok(out);
+}
+
+// sstv send rx|tx: the image received last or the one to send, sent on the FM channel now (keys up); sstv stop: the
+// sending ended
+static void run_sstv_send(cli_args_t *args, cli_out_t *out)
+{
+    bool rx = (args->count == 1) && (strcmp(args->word[0], "rx") == 0);
+
+    if ((args->count != 1) || (!rx && (strcmp(args->word[0], "tx") != 0))) {
+        cli_error(out, "args");
+        return;
+    }
+    uint32_t base = SSTV_STORE_TX;
+    if (rx && (sstv_store_newest(&base) == 0)) {
+        cli_error(out, "no image");
+        return;
+    }
+    reply_accepted(out, sstv_tx_send(base));
+}
+
+static void run_sstv_stop(cli_args_t *args, cli_out_t *out)
+{
+    (void)args;
+    sstv_tx_cancel();
+    cli_ok(out);
+}
+
+// sstv uplink FREQ: while sending, the carrier moved to FREQ (10 Hz), as the satellite page's Doppler does it
+static void run_sstv_uplink(cli_args_t *args, cli_out_t *out)
+{
+    char *end;
+    unsigned long freq;
+
+    if (args->count != 1) {
+        cli_error(out, "args");
+        return;
+    }
+    freq = strtoul(args->word[0], &end, 10);
+    if ((*end != '\0') || (freq == 0)) {
+        cli_error(out, args->word[0]);
+        return;
+    }
+    radio_tx_retune((uint32_t)freq);
+    cli_ok(out);
+}
+
 const cli_command_t cli_radio_commands[] = {
     {"aprs beacon", "", run_aprs_beacon},
     {"aprs position", "", run_aprs_position},
@@ -484,6 +653,9 @@ const cli_command_t cli_radio_commands[] = {
     {"sms format", "", run_sms_format},
     {"sms send", "", run_sms_send},
     {"sms call", "", run_sms_call},
+    {"call alert", "", run_call_alert},
+    {"call check", "", run_call_check},
+    {"call answer", "", run_call_answer},
     {"data", "", run_data},
     {"ssb tone", "", run_ssb_tone},
     {"ssb env", "", run_ssb_env},
@@ -491,5 +663,9 @@ const cli_command_t cli_radio_commands[] = {
     {"ssb fm", "", run_ssb_fm},
     {"ssb off", "", run_ssb_off},
     {"spectrum", "", run_spectrum},
+    {"sstv rx", "", run_sstv_rx},
+    {"sstv send", "", run_sstv_send},
+    {"sstv stop", "", run_sstv_stop},
+    {"sstv uplink", "", run_sstv_uplink},
     {NULL, NULL, NULL},
 };

@@ -45,10 +45,10 @@
 #include "rssi_screen.h"
 #include "detect_screen.h"
 #include "fm_radio.h"
-#include "freq_copy_screen.h"
 #include "gps_screen.h"
-#include "game_tetris.h"
 #include "satellite_screen.h"
+#include "sstv_screen.h"
+#include "acars_screen.h"
 #include "calibration.h"
 #include "freq_cal_screen.h"
 #include "lock_screen.h"
@@ -499,17 +499,6 @@ static const ui_list_t options = {
 
 /* Main menu */
 
-// The games, under the main menu's Game item (slim: Tetris only, Pac-Man and Snake removed)
-static const ui_item_t games_items[] = {
-    {TEXT_GAME_TETRIS, ICONS_CHANNEL, UI_ITEM_SCREEN, &game_tetris_screen, NULL},
-};
-
-static const ui_list_t games = {
-    .title = TEXT_GAME,
-    .items = games_items,
-    .count = sizeof(games_items) / sizeof(games_items[0]),
-};
-
 // * locks the keypad, # switches the PTT lock (menuDisplayMenuList.c)
 static bool main_menu_keys(const ui_event_t *ev)
 {
@@ -527,40 +516,44 @@ static bool main_menu_keys(const ui_event_t *ev)
     return false;
 }
 
+// The main menu, the ones used most first (a page: 7 rows); the quick keys find them by these names
 enum {
     MAIN_ZONE,
     MAIN_CONTACTS,
-    MAIN_RSSI,
-    MAIN_FM_RADIO,
-    MAIN_FIRMWARE_INFO,
+    MAIN_LAST_HEARD,
     MAIN_SMS,
     MAIN_OPTIONS,
-    MAIN_LAST_HEARD,
-    MAIN_RADIO_INFO,
-    MAIN_SATELLITE,
+    MAIN_RSSI,
+    MAIN_FREQ_DETECT,
+    MAIN_FM_RADIO,
     MAIN_GPS,
     MAIN_APRS,
-    MAIN_GAME,
+    MAIN_SATELLITE,
+    MAIN_SSTV,
+    MAIN_ACARS,
+    MAIN_RADIO_INFO,
+    MAIN_FIRMWARE_INFO,
     MAIN_SCAN_LOCKOUTS,
-    MAIN_FREQ_COPY,
+    MAIN_ITEMS
 };
 
-static const ui_item_t main_menu_items[] = {
-    {TEXT_ZONE, ICONS_ZONE, UI_ITEM_SCREEN, &pick_list_screen, (void *)&zone_list},
-    {TEXT_CONTACTS, ICONS_TALKGROUP, UI_ITEM_LIST, &contacts_menu, NULL},
-    {TEXT_RSSI, ICONS_SIGNAL, UI_ITEM_SCREEN, &rssi_screen, NULL},
-    {TEXT_FM_RADIO, ICONS_FM_RADIO, UI_ITEM_SCREEN, &fm_radio_screen, NULL},
-    {TEXT_FIRMWARE_INFO, ICONS_INFO, UI_ITEM_SCREEN, &firmware_info_screen, NULL},
-    {TEXT_SMS, ICONS_MAIL, UI_ITEM_CUSTOM, &sms_menu_entry, NULL},
-    {TEXT_OPTIONS, ICONS_SETTINGS, UI_ITEM_LIST, &options, NULL},
-    {TEXT_LAST_HEARD, ICONS_HISTORY, UI_ITEM_SCREEN, &last_heard_screen, NULL},
-    {TEXT_RADIO_INFO, ICONS_RADIO_INFO, UI_ITEM_SCREEN, &radio_info_screen, NULL},
-    {TEXT_SATELLITE, ICONS_SATELLITE, UI_ITEM_SCREEN, &satellite_screen, NULL},
-    {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
-    {TEXT_APRS, ICONS_APRS, UI_ITEM_LIST, &aprs_menu, NULL},
-    {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_LIST, &games, NULL},
-    {TEXT_SCAN_LOCKOUTS, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen, (void *)&lockouts_list},
-    {TEXT_FREQ_COPY, ICONS_SCAN, UI_ITEM_SCREEN, &freq_copy_screen, NULL},
+static const ui_item_t main_menu_items[MAIN_ITEMS] = {
+    [MAIN_ZONE] = {TEXT_ZONE, ICONS_ZONE, UI_ITEM_SCREEN, &pick_list_screen, (void *)&zone_list},
+    [MAIN_CONTACTS] = {TEXT_CONTACTS, ICONS_TALKGROUP, UI_ITEM_LIST, &contacts_menu, NULL},
+    [MAIN_LAST_HEARD] = {TEXT_LAST_HEARD, ICONS_HISTORY, UI_ITEM_SCREEN, &last_heard_screen, NULL},
+    [MAIN_SMS] = {TEXT_SMS, ICONS_MAIL, UI_ITEM_CUSTOM, &sms_menu_entry, NULL},
+    [MAIN_OPTIONS] = {TEXT_OPTIONS, ICONS_SETTINGS, UI_ITEM_LIST, &options, NULL},
+    [MAIN_RSSI] = {TEXT_RSSI, ICONS_SIGNAL, UI_ITEM_SCREEN, &rssi_screen, NULL},
+    [MAIN_FREQ_DETECT] = {TEXT_FREQ_DETECT, ICONS_SCAN, UI_ITEM_SCREEN, &detect_screen, (void *)1},
+    [MAIN_FM_RADIO] = {TEXT_FM_RADIO, ICONS_FM_RADIO, UI_ITEM_SCREEN, &fm_radio_screen, NULL},
+    [MAIN_GPS] = {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
+    [MAIN_APRS] = {TEXT_APRS, ICONS_APRS, UI_ITEM_LIST, &aprs_menu, NULL},
+    [MAIN_SATELLITE] = {TEXT_SATELLITE, ICONS_SATELLITE, UI_ITEM_SCREEN, &satellite_screen, NULL},
+    [MAIN_SSTV] = {TEXT_SSTV, ICONS_IMAGE, UI_ITEM_SCREEN, &sstv_screen, NULL},
+    [MAIN_ACARS] = {TEXT_ACARS, ICONS_TX, UI_ITEM_SCREEN, &acars_screen, NULL},
+    [MAIN_RADIO_INFO] = {TEXT_RADIO_INFO, ICONS_RADIO_INFO, UI_ITEM_SCREEN, &radio_info_screen, NULL},
+    [MAIN_FIRMWARE_INFO] = {TEXT_FIRMWARE_INFO, ICONS_INFO, UI_ITEM_SCREEN, &firmware_info_screen, NULL},
+    [MAIN_SCAN_LOCKOUTS] = {TEXT_SCAN_LOCKOUTS, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen, (void *)&lockouts_list},
 };
 
 const ui_list_t main_menu = {

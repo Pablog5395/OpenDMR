@@ -26,23 +26,62 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+<<<<<<<< HEAD:src/app/freq_entry.h
 #ifndef DM32_FREQ_ENTRY_H
 #define DM32_FREQ_ENTRY_H
+========
+// The SSTV sender (#662): an image of the flash (sstv_store.h: the one to send, or a received one) on the FM
+// channel, as plain FM (no start / end tones) with the channel's CTCSS / DCS, the audio from the baseband's TX
+// RAM (radio_fm_baseband()): sstv_txgen.c's samples by an 8 kHz interrupt, the frames' records read ahead from the
+// flash by a task of its own. Its state in the overlay RAM (OVERLAY_SSTV_TX): the APRS receiver waits meanwhile.
+#ifndef SSTV_TX_H
+#define SSTV_TX_H
+>>>>>>>> origin/develop:src/services/sstv_tx.h
 
 #include <stdbool.h>
 #include <stdint.h>
 #include "ui.h"
 #include "text.h"
 
+<<<<<<<< HEAD:src/app/freq_entry.h
 // A frequency typed on the keypad (#717: the scan's limits), as the VFO takes one: MHz, the digits not typed zeros.
 // The left key (or the last digit) gives it to set(): taken, the screen closes; refused (set() beeps), the last digit
 // is taken back. LEFT deletes a digit, the back key clears them, then closes; the left key with nothing typed closes.
+========
+#include "sstv_modes.h"
+
+typedef enum {
+    SSTV_TX_IDLE,
+    SSTV_TX_KEYING,  // the transmitter coming on
+    SSTV_TX_SENDING,
+} sstv_tx_state;
+
+typedef enum {
+    SSTV_TX_DONE,       // the whole image sent
+    SSTV_TX_CANCELLED,  // sstv_tx_cancel(), or the transmission ended by another (the PTT)
+    SSTV_TX_NO_IMAGE,   // none at the address
+    SSTV_TX_REFUSED,    // the channel can't (not FM, receive only, the band ...), or the radio didn't transmit
+} sstv_tx_result;
+
+>>>>>>>> origin/develop:src/services/sstv_tx.h
 typedef struct {
     text_id_t title;
     uint32_t (*now)(void);         // the frequency now (10 Hz), shown under the digits
     bool (*set)(uint32_t frequency); // 10 Hz; true: taken
 } freq_entry_t;
 
+<<<<<<<< HEAD:src/app/freq_entry.h
 extern const ui_screen_t freq_entry_screen; // arg: a const freq_entry_t, kept while shown
+========
+// The FM path's TX RAM units for the tone's deviation (calibrated with a receiver; over the cable: dm32dbg mw)
+extern volatile int16_t sstv_tx_amp_wide;
+extern volatile int16_t sstv_tx_amp_narrow;
+
+void sstv_tx_init(void);
+bool sstv_tx_send(uint32_t base); // the image at that address (sstv_store.h); false: sending already (else the result comes in the status)
+void sstv_tx_cancel(void);
+bool sstv_tx_running(void);  // keying or sending: the overlay RAM the sender's
+void sstv_tx_status(sstv_tx_status_t *s);
+>>>>>>>> origin/develop:src/services/sstv_tx.h
 
 #endif

@@ -41,9 +41,12 @@
 #include "trx.h"
 #include "systime.h"
 #include "ui.h"
+#include "leds.h"
 #include "tetra_codec.h"
 #include "tetra_mac.h"
 #include "voice_play.h"
+#include "dmr.h"
+#include "last_heard.h"
 #include "tetra_radio.h"
 
 #define TETRA_BSS __attribute__((section(".tetra_bss"))) // the overlay RAM (ckcpu.ld .tetra_rx), not zeroed
@@ -58,6 +61,7 @@ volatile uint32_t tetra_radio_inject_at, tetra_radio_inject_n;
 #define PLAY_START_MS 60
 
 static volatile bool voice_on; // not saved: off at power on (the UI task writes, the receiver reads)
+static bool call_led;          // the green LED lit for a call
 
 static tetra_phy phy TETRA_BSS;
 static tetra_mac mac TETRA_BSS;
@@ -141,6 +145,29 @@ static void rx_init(void)
     playing = false;
 }
 
+// The call's group through the DMR filter (its settings on this channel: any, its talk group, a contact's call, its TG
+// list), as DMR's calls. A call found by its speech alone has no group yet: only without a filter
+static bool wanted(void)
+{
+    return dmr_tg_filter(mac.call.called, mac.call.talker);
+}
+
+// A talker of a clear call wanted: to Last heard, once until another talks (or the call is another)
+static void list_talker(const tetra_result_t *r)
+{
+    static uint32_t talker, called;
+
+    if (!r->call.active || r->encrypted || !r->wanted || (r->call.talker == 0)) {
+        talker = 0;
+        return;
+    }
+    if ((r->call.talker != talker) || (r->call.called != called)) {
+        talker = r->call.talker;
+        called = r->call.called;
+        last_heard_add(talker, called, r->cell.dmo ? LAST_HEARD_TS_TETRA_DM : LAST_HEARD_TS_TETRA, NULL);
+    }
+}
+
 // after each chunk: the cell to the MAC, the call's timeslots to the receiver, the playback with the call
 static void follow_call(void)
 {
@@ -154,7 +181,7 @@ static void follow_call(void)
     phy.speech_mask = tetra_mac_traffic_mask(&mac, phy.fn);
     phy.signal_mask = tetra_mac_signal_mask(&mac);
     phy.speech_first = mac.call.active && mac.call.setup_seen;
-    bool want = voice_on && tetra_mac_call_clear(&mac);
+    bool want = voice_on && tetra_mac_call_clear(&mac) && wanted();
     if (want && !playing) {
         tetra_acelp_init(&acelp);
         voice_play_prepare();
@@ -179,6 +206,16 @@ static void samples(int16_t *x, int n)
     follow_call();
 }
 
+// The green LED with a call, played or not: set again each time (the playback turns it off between its frames, the
+// DMR engine under the receiver at times)
+static void led(bool call)
+{
+    if (call || call_led) {
+        leds_green(call);
+        call_led = call;
+    }
+}
+
 // every few ms: the result copied out of the overlay
 static void poll(void)
 {
@@ -192,17 +229,20 @@ static void poll(void)
     r.call = mac.call;
     r.encrypted = tetra_mac_call_encrypted(&mac);
     r.playing = playing;
+    r.wanted = wanted();
     taskENTER_CRITICAL();
     r.seq = tetra_radio_view.seq;
     if ((r.stats.sync_ok != tetra_radio_view.stats.sync_ok) ||
         (r.stats.sysinfo_ok != tetra_radio_view.stats.sysinfo_ok) || (r.locked != tetra_radio_view.locked) ||
         memcmp(&r.call, (const void *)&tetra_radio_view.call, offsetof(tetra_call_t, last_heard)) ||
-        (r.encrypted != tetra_radio_view.encrypted) || (r.playing != tetra_radio_view.playing)) {
+        (r.encrypted != tetra_radio_view.encrypted) || (r.wanted != tetra_radio_view.wanted) || (r.playing != tetra_radio_view.playing)) {
         r.seq++;
     }
     bool changed = (r.seq != tetra_radio_view.seq);
     memcpy((void *)&tetra_radio_view, &r, sizeof(r));
     taskEXIT_CRITICAL();
+    led(tetra_radio_call());
+    list_talker(&r);
     if (changed) {
         ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_SIGNAL};
 
@@ -256,6 +296,7 @@ void tetra_radio_stop(void)
     if (afrx_running(&ops)) {
         afrx_stop();
     }
+    led(false);
     trx_wide_baseband(false);
 }
 
@@ -273,4 +314,12 @@ bool tetra_radio_cell(tetra_result_t *out)
     }
     tetra_radio_result(out);
     return out->locked && out->cell.sync_valid;
+}
+
+bool tetra_radio_call(void)
+{
+    tetra_result_t r;
+
+    return tetra_radio_cell(&r) && r.call.active && (r.call.carrier == TETRA_CARRIER_SAME) && !r.encrypted &&
+           r.wanted;
 }

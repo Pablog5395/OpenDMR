@@ -27,7 +27,7 @@
  */
 
 /*
- * OpenDMR, app: an APRS station's details (aprs_station.h).
+ * OpenDMR, app: the details of an APRS station, or of a caller with a position (aprs_station.h).
  */
 
 #include <stdio.h>
@@ -42,13 +42,11 @@
 #include "extra_options.h"
 #include "lock_screen.h"
 #include "radio.h"
-#include "icons.h"
 #include "last_heard.h"
 #include "last_heard_format.h"
 #include "list_screen.h"
 #include "position.h"
 #include "qr_screen.h"
-#include "systime.h"
 #include "text.h"
 #include "vfo_screen.h"
 #include "widgets.h"
@@ -58,80 +56,45 @@
 #define GAP          4
 #define BANDWIDTH_25K 0x02 // codeplug_channel_t flag4
 
-typedef struct {
-    char callsign[LAST_HEARD_TEXT_SIZE];
-    uint32_t show_ms; // 0: until the back key; else the automatic screen's time
-} station_open_t;
-
-static char current[LAST_HEARD_TEXT_SIZE]; // the station shown, by its callsign
+static char current[LAST_HEARD_TEXT_SIZE]; // the station shown, by its callsign (current_id 0)
+static uint32_t current_id;                // a caller by its ID (DMR, P25, NXDN)
+static uint8_t current_mode = LAST_HEARD_TS_APRS; // its entry's timeslot
 static last_heard_entry_t entry;           // its entry (not on the UI task's stack)
 static afrs_t afrs;                        // the frequency its comment gives (#453), when has_afrs
 static bool has_afrs;
-static bool auto_open;                     // opened by a beacon on an analog APRS channel (aprs_station_hook())
-static uint32_t auto_due_ms;               // when the automatic screen goes back
+static bool closing; // opened by itself (the popup option Page): closed after APRS_HEARD_BANNER_MS without a key, as
+                     // the banner is (#734: the dual watch under it stands still)
 
-static void copy_callsign(char *to, size_t size, const char *from)
+static void set_current(const last_heard_entry_t *e)
 {
-    strncpy(to, from, size - 1);
-    to[size - 1] = 0;
+    current_mode = e->timeslot;
+    current_id = last_heard_is_callsign(e) ? 0 : e->id;
+    memcpy(current, e->text, sizeof(current));
 }
 
-// The screen's timer: the elapsed time's refresh, or the automatic screen's close when it comes first
-static void start_timer(void)
+// One of those UP / DOWN go through: the APRS stations, or the callers with a position
+static bool listed(const last_heard_entry_t *e)
 {
-    uint32_t ms = REFRESH_MS;
+    bool aprs = (e->timeslot == LAST_HEARD_TS_APRS);
 
-    if (auto_open) {
-        int32_t left = (int32_t)(auto_due_ms - systime_get_ms());
-
-        if (left <= 0) {
-            ms = 1;
-        } else if ((uint32_t)left < ms) {
-            ms = (uint32_t)left;
-        }
-    }
-    ui_timer_start(ms);
+    return (current_mode == LAST_HEARD_TS_APRS) ? aprs : (!aprs && e->has_location);
 }
 
-static void show_station(const char *callsign, uint32_t show_ms)
-{
-    static station_open_t opening; // copied in enter(), during ui_push_titled()
-
-    copy_callsign(opening.callsign, sizeof(opening.callsign), callsign);
-    opening.show_ms = show_ms;
-    ui_push_titled(&aprs_station_screen, &opening, ICONS_APRS);
-}
-
-// Not on the channel screen: the banner as before (the last heard entry has the station's position and text)
-static void banner_station(const char *callsign)
-{
-    char right[24] = "";
-    int at = last_heard_find(0, LAST_HEARD_TS_APRS, callsign);
-
-    if ((at < 0) || !last_heard_get(at, &entry)) {
-        return;
-    }
-    if (entry.has_location) {
-        position_format(right, sizeof(right), entry.latitude_e5, entry.longitude_e5);
-    }
-    ui_notify_banner(entry.text, right, entry.talker_alias, APRS_HEARD_BANNER_MS,
-                     extra_option(EXTRA_OPTION_APRS_POPUP_PAGE));
-}
-
-// The station's entry, its place among the list's APRS stations (0 ..) and how many there are; false: gone
+// The station's entry, its place among those listed() (0 ..) and how many there are; false: gone
 static bool find(int *place, int *total)
 {
     static last_heard_entry_t e;
+    int at = last_heard_find(current_id, current_mode, (current_id == 0) ? current : NULL);
     bool found = false;
 
     *total = 0;
     for (int i = 0; last_heard_get(i, &e); i++) {
-        if (e.timeslot != LAST_HEARD_TS_APRS) {
+        if (!listed(&e)) {
             continue;
         }
-        if (!found && (strcmp(e.text, current) == 0)) {
+        if (i == at) {
             entry = e;
-            has_afrs = afrs_parse(entry.talker_alias, &afrs);
+            has_afrs = (e.timeslot == LAST_HEARD_TS_APRS) && afrs_parse(entry.talker_alias, &afrs);
             *place = *total;
             found = true;
         }
@@ -140,81 +103,41 @@ static bool find(int *place, int *total)
     return found;
 }
 
-// The list's APRS station at place (0 ..) shown instead
+// The one at place (0 ..) shown instead
 static void show(int place)
 {
     static last_heard_entry_t e;
     int n = 0;
 
     for (int i = 0; last_heard_get(i, &e); i++) {
-        if ((e.timeslot == LAST_HEARD_TS_APRS) && (n++ == place)) {
-            memcpy(current, e.text, sizeof(current));
+        if (listed(&e) && (n++ == place)) {
+            set_current(&e);
             return;
         }
     }
 }
 
-void aprs_station_open(const char *callsign)
+// An APRS station by its callsign (the banner)
+static void set_station(const char *call)
 {
-    show_station(callsign, 0);
+    current_mode = LAST_HEARD_TS_APRS;
+    current_id = 0;
+    strncpy(current, call, sizeof(current) - 1);
+    current[sizeof(current) - 1] = 0;
 }
 
-bool aprs_station_hook(const ui_event_t *ev)
+void aprs_station_open(const last_heard_entry_t *e)
 {
-    char callsign[LAST_HEARD_TEXT_SIZE];
-
-    if ((ev->type != UI_EVENT_DATA) || !(ev->what & UI_DATA_APRS_HEARD)) {
-        return false;
-    }
-    if (!aprs_heard_take_station(callsign, sizeof(callsign))) {
-        return false;
-    }
-    if (ui_top_screen() == &aprs_station_screen) {
-        if (!auto_open) {
-            banner_station(callsign); // opened from Last heard: leave it, the banner as before
-            return false;
-        }
-        copy_callsign(current, sizeof(current), callsign);
-        auto_due_ms = systime_get_ms() + APRS_HEARD_STATION_MS;
-        start_timer();
-        ui_redraw();
-        return true;
-    }
-    if (ui_top_screen() == &qr_screen) {
-        return true; // its banner would cover the code being scanned (the station is in the list all the same)
-    }
-    // The full page only with its option, and only over the home screens (the channel screen included): elsewhere
-    // the banner, its menu key opening the page (banner_open())
-    if (!extra_option(EXTRA_OPTION_APRS_POPUP_PAGE) || lock_screen_is_keypad_locked() || radio_is_transmitting()) {
-        banner_station(callsign);
-        return false;
-    }
-    if ((ui_top_screen() != &channel_screen) && (ui_top_screen() != &vfo_screen) &&
-        (ui_top_screen() != &dual_watch_screen)) {
-        banner_station(callsign);
-        return false;
-    }
-    show_station(callsign, APRS_HEARD_STATION_MS);
-    return true;
+    set_current(e);
+    ui_push_titled(&aprs_station_screen, current, (e->timeslot == LAST_HEARD_TS_APRS) ? ICONS_APRS : ICONS_CONTACT);
 }
 
 static void enter(void *arg)
 {
     if (arg) {
-        const station_open_t *opening = arg;
-
-        copy_callsign(current, sizeof(current), opening->callsign);
-        auto_open = opening->show_ms != 0;
-        auto_due_ms = auto_open ? (systime_get_ms() + opening->show_ms) : 0;
+        closing = false; // banner_open() sets it
     }
-    start_timer();
-}
-
-static void leave(void)
-{
-    if (ui_removing()) {
-        auto_open = false;
-    }
+    ui_timer_start(REFRESH_MS);
 }
 
 // QSY: the VFO in use set to the station's frequency (FM; the offset, simplex when none given; Tnnn the tone sent,
@@ -248,10 +171,23 @@ static void action_format(char *buffer, size_t size)
     (void)size;
 }
 
+// Its position for a phone, labelled with the callsign: the first word of a caller's text
+static void open_qr(void)
+{
+    char name[48];
+
+    last_heard_format_caller(&entry, name, sizeof(name));
+    if (entry.timeslot != LAST_HEARD_TS_APRS) {
+        name[strcspn(name, " ")] = 0;
+    }
+    qr_screen_open(name, entry.latitude_e5, entry.longitude_e5,
+                   (entry.timeslot == LAST_HEARD_TS_APRS) ? ICONS_APRS : ICONS_CONTACT);
+}
+
 static void qr_select(void)
 {
     ui_pop(); // back from the code: the station
-    qr_screen_open(entry.text, entry.latitude_e5, entry.longitude_e5, ICONS_APRS); // its position for a phone
+    open_qr();
 }
 
 static void qsy_format(char *buffer, size_t size)
@@ -275,15 +211,19 @@ static bool handle(const ui_event_t *ev)
     int total = 0;
 
     if (ev->type == UI_EVENT_TIMER) {
-        if (auto_open && ((int32_t)(auto_due_ms - systime_get_ms()) <= 0)) {
+        if (closing) {
             ui_pop();
             return false;
         }
-        start_timer();
+        ui_timer_start(REFRESH_MS);
         return true;
     }
     if (ev->type == UI_EVENT_DATA) {
-        return (ev->what & (UI_DATA_LAST_HEARD | UI_DATA_GPS | UI_DATA_APRS_HEARD)) != 0; // a new packet, our position
+        return (ev->what & (UI_DATA_LAST_HEARD | UI_DATA_GPS)) != 0; // a new packet, our position
+    }
+    if (closing) { // a key or the knob: being read, it stays
+        closing = false;
+        ui_timer_start(REFRESH_MS);
     }
     if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
         if (((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN)) && find(&place, &total)) {
@@ -295,12 +235,11 @@ static bool handle(const ui_event_t *ev)
             return true;
         }
     }
-    if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_GREEN) && !ev->modifiers && find(&place, &total)) {
-        auto_open = false; // the QR / QSY page stays until the back key (the automatic screen's time no longer applies)
+    if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_GREEN) && find(&place, &total)) {
         if (has_afrs) { // a frequency given: a list, QSY only on purpose
             ui_push(&list_screen, (void *)(entry.has_location ? &menu_both : &menu_qsy));
         } else if (entry.has_location) {
-            qr_screen_open(entry.text, entry.latitude_e5, entry.longitude_e5, ICONS_APRS); // its position for a phone
+            open_qr();
         }
         return true;
     }
@@ -313,19 +252,21 @@ static void draw(void)
     int place = 0;
     int total = 0;
     char position[16];
+    char title[48];
     char value[40];
     int32_t y = LIST_VIEW_TOP;
     uint32_t metres;
     uint16_t bearing;
 
-    if (!find(&place, &total)) { // gone from the list (cleared, or pushed out)
-        bars_draw_keys(NULL, text(TEXT_UI_BACK));
+    if (!find(&place, &total)) {
+        bars_draw_keys(NULL, text(TEXT_UI_BACK)); // gone from the list (cleared, or pushed out)
         bars_draw_title(current, NULL);
         list_view_draw_text(text(TEXT_LIST_EMPTY), NULL, THEME_COLOUR_TEXT_DIM);
         return;
     }
     snprintf(position, sizeof(position), "%d/%d", place + 1, total);
-    bars_draw_title(current, position);
+    last_heard_format_caller(&entry, title, sizeof(title));
+    bars_draw_title(title, position);
     bars_draw_keys(has_afrs ? text(TEXT_MENU) : (entry.has_location ? "QR" : NULL), text(TEXT_UI_BACK));
 
     if (entry.has_location && position_from_own(entry.latitude_e5, entry.longitude_e5, &metres, &bearing)) {
@@ -378,11 +319,15 @@ static bool banner_open(const char *call, bool automatic)
         return false;
     }
     if (top == &aprs_station_screen) {
-        strncpy(current, call, sizeof(current) - 1);
-        current[sizeof(current) - 1] = 0;
+        set_station(call);
         ui_redraw();
     } else {
-        ui_push_titled(&aprs_station_screen, (void *)call, ICONS_APRS);
+        set_station(call);
+        ui_push_titled(&aprs_station_screen, current, ICONS_APRS);
+        closing = automatic;
+    }
+    if (closing) {
+        ui_timer_start(APRS_HEARD_BANNER_MS); // from the last station shown
     }
     return true;
 }
@@ -394,7 +339,6 @@ void aprs_station_init(void)
 
 const ui_screen_t aprs_station_screen = {
     .enter = enter,
-    .leave = leave,
     .handle = handle,
     .draw = draw,
 };

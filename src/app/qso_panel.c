@@ -388,11 +388,11 @@ static void draw(const dmr_call_t *call, const char *mode, const char *status_it
     bars_draw_mode(&bottom);
 }
 
-void qso_panel_draw(const dmr_call_t *call, const char *channel_name, uint8_t colour_code, const char *power)
+void qso_panel_draw(const dmr_call_t *call, const char *channel_name, const char *power)
 {
     char ts_cc[16];
 
-    snprintf(ts_cc, sizeof(ts_cc), "TS%d  CC%u", call->timeslot + 1, (unsigned)colour_code);
+    snprintf(ts_cc, sizeof(ts_cc), "TS%d  CC%u", call->timeslot + 1, (unsigned)call->cc);
     draw(call, "DMR", NULL, ts_cc, channel_name, power, NULL, true);
 }
 
@@ -492,7 +492,7 @@ void qso_panel_draw_ysf(const ysf_call_t *call, const char *channel_name, const 
         position = location;
     }
     snprintf(dgid, sizeof(dgid), "DG-ID %u", (unsigned)call->dgid);
-    draw_callsign_call("YSF", call->src, to, call->muted ? "DATA" : NULL, dgid,
+    draw_callsign_call("YSF", call->src, to, call->muted ? "DATA" : (call->vw ? "VW" : NULL), dgid,
                        dmr_country_of_callsign(call->src), position, channel_name, power, "12.5K");
 }
 
@@ -541,6 +541,24 @@ void qso_panel_draw_dtmf(const char *symbols, bool wide, const char *channel_nam
     draw_callsign_call("FM", symbols, NULL, NULL, NULL, "DTMF", NULL, channel_name, power, wide ? "25K" : "12.5K");
 }
 
+#define TETRA_NAME_SIZE 49 // a contact's name in UTF-8
+
+// A TETRA address by the name of the contact with that number (type: CODEPLUG_CALL_x), else the number; "" for 0. Never
+// from the DMR IDs: TETRA's addresses are others (#746)
+static void tetra_name(uint32_t id, uint8_t type, char *out, size_t size)
+{
+    static codeplug_contact_t contact; // not on the stack
+    int index = id ? codeplug_contact_find(id, type, 0) : 0;
+
+    if ((index > 0) && codeplug_get_contact(index, &contact)) {
+        codeplug_text_name(contact.name, CODEPLUG_NAME_LENGTH, out, size);
+    } else if (id) {
+        snprintf(out, size, "%lu", (unsigned long)id);
+    } else {
+        out[0] = '\0';
+    }
+}
+
 void qso_panel_draw_tetra(const tetra_result_t *cell, const char *channel_name)
 {
     const tetra_cell *c = &cell->cell;
@@ -559,18 +577,18 @@ void qso_panel_draw_tetra(const tetra_result_t *cell, const char *channel_name)
     }
     if (call->active) {
         // a call: who talks (its SSI, "" not known), to whom (a group's GSSI or an individual's ISSI), its timeslot;
-        // ENC: encrypted or could be, never played; MUTE: the voice off (tetra_radio_set_voice())
-        char talker[12] = "";
-        char to[16] = "";
+        // ENC: encrypted or could be, never played; MUTE: the voice off (tetra_radio_set_voice()) or the group
+        // not wanted (the DMR filter)
+        char talker[TETRA_NAME_SIZE];
+        char to[TETRA_NAME_SIZE];
         char ts[8] = "";
         const char *status = cell->encrypted ? "ENC" : (cell->playing ? NULL : "MUTE");
 
-        if (call->talker) {
-            snprintf(talker, sizeof(talker), "%lu", (unsigned long)call->talker);
-        }
-        if (call->called) {
-            snprintf(to, sizeof(to), "%lu", (unsigned long)call->called);
-        }
+        tetra_name(call->talker, CODEPLUG_CALL_PRIVATE, talker, sizeof(talker));
+        tetra_name(call->called, // a group, or an individual
+                   codeplug_contact_find(call->called, CODEPLUG_CALL_GROUP, 0) ? CODEPLUG_CALL_GROUP
+                                                                                : CODEPLUG_CALL_PRIVATE,
+                   to, sizeof(to));
         for (int tn = 0; tn < 4; tn++) {
             if (call->tn_mask & (1u << tn)) {
                 snprintf(ts, sizeof(ts), "TS %d", tn + 1);
@@ -627,7 +645,7 @@ static int talk_group(uint32_t tg_or_pc, char *out, size_t size)
     return snprintf(out, size, "%s %lu", private_call ? "PC" : "TG", (unsigned long)(tg_or_pc & 0xFFFFFF));
 }
 
-bool qso_panel_summary(uint8_t mode, uint8_t colour_code, qso_summary_t *out)
+bool qso_panel_summary(uint8_t mode, qso_summary_t *out)
 {
     dmr_call_t dmr;
     p25_call_t p25;
@@ -641,7 +659,7 @@ bool qso_panel_summary(uint8_t mode, uint8_t colour_code, qso_summary_t *out)
     if ((mode == CODEPLUG_MODE_DMR) && frame_dmr_call(&dmr)) {
         id_summary(dmr.source, out);
         n = talk_group(dmr.tg_or_pc, out->line, sizeof(out->line));
-        snprintf(out->line + n, sizeof(out->line) - (size_t)n, "   TS%u   CC%u", dmr.timeslot + 1U, (unsigned)colour_code);
+        snprintf(out->line + n, sizeof(out->line) - (size_t)n, "   TS%u   CC%u", dmr.timeslot + 1U, (unsigned)dmr.cc);
         return true;
     }
     if ((mode == CODEPLUG_MODE_P25) && frame_p25_call(&p25) && p25.src_known) {

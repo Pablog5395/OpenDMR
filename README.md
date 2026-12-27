@@ -1,4 +1,4 @@
-# Peperina — Baofeng DM-32UV 开源固件（OpenDMR 分支）
+# OpenDMR — Baofeng DM-32UV 开源固件
 
 [English](README.en.md) · **[安装手册](docs/installation.md)** · **[使用说明书](docs/manual.md)** · [支持这个项目](#支持这个项目)
 
@@ -10,7 +10,7 @@
 - DMR 用我们自己的 AMBE+2 兼容声码器（子模块 `vocoder/`），P25 用我们自己的 IMBE 声码器和空中接口（子模块 `p25/`），
   **不含任何原厂代码**。
 
-功能：DMR / FM / **P25**（Phase 1 直通组呼）/ **NXDN**（NXDN48 直通组呼和个呼）/ **M17** / **YSF**（System Fusion DN/VW 直通）/ **D-STAR** 收发、信道和 VFO、扫描、双守、联系人、最近通话、FM 收音机、GPS、APRS 信标、业余卫星过境、
+功能：DMR / FM / **P25**（Phase 1 直通组呼）/ **NXDN**（NXDN48 直通组呼和个呼）/ **M17** / **YSF**（System Fusion DN 直通）/ **D-STAR** 收发、信道和 VFO、扫描、双守、联系人、最近通话、FM 收音机、GPS、APRS 信标、业余卫星过境、SSTV 图片收发（14 种模式，可从卫星过境进入）、ACARS 接收（飞机的文字报文）、
 DMR 热点（MMDVM）、VOX、可自定义的按键……见 [使用说明书](docs/manual.md)。
 
 <p align="center">
@@ -172,9 +172,6 @@ py tools\release\make_release.py --publish    # 再建 GitHub Release（tag v<�
 | `ysf/`、`src/services/ysf_*` | 自己写的，依据八重洲公开的《Amateur Radio Digital Standards》；MMDVMHost 等开源实现只读了文档和事实（数值、表格），没有用代码。语音用 AMBE+2，同 `vocoder/` |
 | `dstar/`、`src/services/dstar_*` | 自己写的，依据 JARL 公开的 D-STAR 标准 STD 7.0；DSD 的帧头代码是 GPL，没有用；MMDVM 只用了串口协议的事实。语音是 AMBE 3600x2400（DVSI 的技术，同 `vocoder/`），码表来自 mbelib（ISC） |
 | `nxdn/`、`src/services/nxdn_*` | 自己写的，只依据公开的 NXDN TS 1-A 规范，没有用别人的代码。NXDN 的语音用 AMBE+2，同 `vocoder/` |
-| 从 [gzalo/RadioFoundry](https://github.com/gzalo/RadioFoundry) 移植的代码：`src/services/aprs_dmr.*`、`ax25.*`、`hdlc.*`、`aprs_parse.*`、`aprs_msg.*`，以及 `src/dmr/hr_c7000.c` 的发数据部分 | RadioFoundry 的 MIT 许可（全文见 NOTICE） |
-| 依据泉盛 UV-K5 第三方固件（[egzumer](https://github.com/egzumer/uv-k5-firmware-custom)、fagci、OneOfEleven）写出的 BK4819/FD6818 寄存器值和 MDC1200 支持：`src/drivers/trx_fd68xx.c`、`src/services/mdc1200.c`、`tones.c`、`radio_tx.c`、`radio_aprs.c` | 这些项目为 GPL-3.0；只用了公开的寄存器值和协议事实（见 NOTICE） |
-| 只作文档/事实参考（未用代码）：DM32-nxdn-p25（lyra XE1POC）、Open25-DM32（tylerwatt12）、OP25、MMDVM / MMDVMHost / MMDVM_HS / MMDVM_CM、DSDcc（均为 GPL） | NXDN、P25、YSF 只用了它们公开的文档和事实，没有用代码（见 NOTICE） |
 | 字体 `tools/fonts/ttf/` | Roboto Condensed、Noto Sans SC、Saira、Atkinson Hyperlegible，都是 SIL Open Font License 1.1（许可文本在同一目录） |
 
 所以整个固件目前**不能商用**：要商用，至少要重写 DMR 引擎和热点，并确认 AMBE+2 的专利。

@@ -95,8 +95,7 @@ typedef enum {
 #define UI_DATA_CLI_SET   0x0400 // cli_ui.c: a "set" command waits for the home screen (cli_apply_set())
 #define UI_DATA_DUAL_WATCH 0x0200 // dual_watch.c: back after the scan that paused it (the home screens show it)
 #define UI_DATA_POSITION   0x0800 // gps.c: the own position moved a second of arc (Display options -> My position)
-#define UI_DATA_APRS_HEARD 0x1000 // aprs_heard.c: a station heard on an analog APRS channel to show (aprs_station_hook())
-#define UI_DATA_SLEEP      0x2000 // input.c: asleep or awake (input_asleep()), applied by app/sleep.c
+#define UI_DATA_SLEEP      0x1000 // input.c: asleep or awake (input_asleep()), applied by app/sleep.c
 
 // What a key event comes from, besides a key (0)
 #define UI_KEY_FROM_VOX 0x0001 // radio.c: the VOX's PTT press and release
@@ -175,6 +174,7 @@ typedef enum {
     UI_NOTICE_OK,    // a tick: done
     UI_NOTICE_ERROR, // a cross: did not happen
     UI_NOTICE_MAIL,  // an envelope: a message came
+    UI_NOTICE_CALL,  // the antenna, blue: a radio asks for a call
     UI_NOTICE_LOCK,  // an i in a ring, as UI_NOTICE_INFO: the keypad locked (lock_screen.c)
     UI_NOTICE_UNLOCK, // a tick: unlocked
 } ui_notice_kind_t;

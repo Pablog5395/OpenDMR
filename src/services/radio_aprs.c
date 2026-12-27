@@ -149,9 +149,9 @@ bool aprs_can_start(void)
     return (aprs_frequency != 0) || (is_fm() && !rs.dmr_running);
 }
 
-// LISTEN begins: on the beacon's own frequency, the radio tuned there (FM, no tones, no VOX); the user's channel kept,
-// the UI still showing it. 25 kHz wide, as APRS is: with a narrow channel's width the tones had half the deviation.
-// An FM channel on that frequency already keeps its own width.
+// LISTEN begins: on the beacon's own frequency, the radio tuned there (FM, no tones, no VOX); the user's channel kept, the UI
+// still showing it. 25 kHz wide, as APRS is: with a narrow channel's width the tones had half the deviation (1.9 kHz, 3.8
+// wide, #755). An FM channel on that frequency already keeps its own width
 void aprs_tune(void)
 {
     static codeplug_channel_t beacon; // not on the radio task's stack

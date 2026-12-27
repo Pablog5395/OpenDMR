@@ -40,10 +40,8 @@
                                                     // shared with the APRS "Send via" (both: hidden callers)
 #define EXTRA_OPTION_AUTO_TIMEZONE       (1UL << 3)
 #define EXTRA_OPTION_HIDE_FREQUENCY      (1UL << 4) // channels' RX / TX frequencies hidden everywhere (off: shown)
-// The APRS receiver switched off (radio_rx.c aprs_rx_update()): no AFSK demodulation on the channel, no battery spent
-// listening. Clear (default) it receives on a channel with an APRS configuration (aprs_rx_rule()); the satellite screen
-// and the cable still ask for it explicitly (RADIO_APRS_RX_*), so those keep working with it off
-#define EXTRA_OPTION_APRS_RX_OFF         (1UL << 5)
+// bit 5: P25 trunk following on RX-only P25 channels (develop only, never released): now a channel's own setting
+// (codeplug_channel_p25_trunk()); radios that ran it may have it set, so not reused
 #define EXTRA_OPTION_HIDE_FREQUENCY_DW   (1UL << 6) // hidden in dual watch only (bit 4 clear; #252)
 #define EXTRA_OPTION_NO_P25_ID_LOOKUP    (1UL << 7) // P25 callers shown by their ID only, not looked up in the DMR IDs
                                                     // and contacts (#126; off: looked up, amateur P25 uses DMR IDs)
@@ -63,13 +61,10 @@
                                                     // (#472; aprs_station.c; off: the banner)
 #define EXTRA_OPTION_APRS_EVERY_BEACON   (1UL << 27) // each beacon heard shown (#472; off: a station again only
                                                     // after APRS_HEARD_QUIET_MS)
-// The APRS listening frequency (aprs_path.c RX freq) listened to automatically in the background when the radio is on
-// another channel, without touching the dual watch paths (off: only a channel / VFO already on that frequency, or a
-// channel with an APRS configuration, receives APRS)
-#define EXTRA_OPTION_APRS_RX_AUTO_OFF    (1UL << 28)
+#define EXTRA_OPTION_SSTV_BEEP_OFF       (1UL << 28) // no beep when an SSTV image is in (#662; off: the message beep)
 #define EXTRA_OPTION_SHOW_CHANNEL_DIST   (1UL << 29) // the channel screen: the distance to the channel (#675)
-#define EXTRA_OPTION_OWN_POSITION        (1UL << 31) // the own GPS position in degrees, minutes and seconds on FM
-                                                    // channels / VFO and while transmitting in FM (#681; off: hidden)
+#define EXTRA_OPTION_OWN_POSITION        (1UL << 31) // the own GPS position in degrees, minutes and seconds on the
+                                                    // home screens and the transmit screen (#681; off: hidden)
 
 // Bits 16 - 23: the scan's signal threshold (scan.c), minus dBm; 0: none (the block has no byte left for it)
 #define EXTRA_OPTIONS_SCAN_THRESHOLD_SHIFT 16
@@ -114,7 +109,8 @@ typedef struct {
     uint8_t aprs_gateway[3]; // 24 bit DMR ID, big endian; 0 / 0xFFFFFF: use the default
     uint8_t sms_format;      // the DMR text messages' format (dmr_sms.h); another value (a block before it): Motorola
     uint8_t aprs_via;        // APRS_VIA_x; 0xFF (a block before it): taken once from bits 1..2 (extra_options_load())
-    uint8_t sat_elevation;   // the satellite list's filter (#438): degrees + 1; 0 / above 90 (a block before it): 20
+    uint8_t sat_elevation;   // the satellite list's filter (#438): degrees + 1; 0 / above 90 (a block before it): 20.
+                             // Bit 7 with such a value under it: DMR alerts and checks not answered (#771)
     uint8_t p25_hang;        // bits 0 - 3: P25 trunking's voice channel hang (#498), its step + 1; 0 / 0xF (a block
                              // before it): 0. Bits 4 - 7: DTMF receive (#763), 8: on, others (0, 0xF before it): off
 } extra_options_block_t;
@@ -138,6 +134,8 @@ uint32_t extra_options_aprs_dmr_gateway(void);            // 24 bit DMR ID, defa
 void extra_options_set_aprs_dmr_gateway(uint32_t id);     // saved at once
 uint8_t extra_options_sat_elevation(void);                // degrees: the satellite list's # filter, passes above it
 void extra_options_set_sat_elevation(uint8_t degrees);    // saved at once; at most EXTRA_OPTIONS_SAT_ELEVATION_MAX
+bool extra_options_dmr_auto_answer(void); // DMR call alerts and radio checks answered (call_alert.c); on by default
+void extra_options_set_dmr_auto_answer(bool on);          // saved at once
 // P25 trunk following: how long the radio stays on the voice channel after a call (a reply there followed), the
 // steps 0.4 (as before, the default), 1, 2, 3, 5, 10 s
 #define EXTRA_OPTIONS_P25_HANGS 6

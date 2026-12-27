@@ -26,14 +26,30 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+<<<<<<<< HEAD:src/app/sleep.h
 #ifndef DM32_SLEEP_H
 #define DM32_SLEEP_H
+========
+// An image of the flash (sstv_store.h) as the screen shows it, a line at a time (#662): only the columns it
+// shows read from the flash, a few at a time (no record in RAM), as R G B. The UI task's (one caller at a time).
+#ifndef SSTV_VIEW_H
+#define SSTV_VIEW_H
+>>>>>>>> origin/develop:src/services/sstv_view.h
 
 #include <stdbool.h>
 #include "ui.h"
 
+<<<<<<<< HEAD:src/app/sleep.h
 // The auto sleep (idle.c, input.c) applied by the UI task: from the screen hooks (main.c), each event. True: the event
 // was a key from the cable that woke the radio (not passed on)
 bool sleep_hook(const ui_event_t *ev);
+========
+#include "sstv_modes.h"
+
+// Line `line` of the image at base (its address), columns x0_q8, + step_q8 ... (Q8 of the mode's columns), count of them into rgb.
+// frames: the frames there (written in order); false: the line's frame isn't (or the flash unreadable)
+bool sstv_view_line(uint32_t base, const sstv_mode_info *m, int frames, int line, uint32_t x0_q8, uint32_t step_q8,
+                    int count, uint8_t *rgb);
+>>>>>>>> origin/develop:src/services/sstv_view.h
 
 #endif
