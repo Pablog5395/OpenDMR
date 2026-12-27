@@ -67,6 +67,10 @@ static uint32_t search_unlink_ms;      /* when the UNLINK was asked */
 static bool     list_after_unlink;     /* disconnect before asking the list (green on a room) */
 static uint32_t list_unlink_ms;        /* when the UNLINK was asked */
 static bool     action_after_check;    /* green pressed while the status check was in flight */
+static bool     timeout_checked;      /* the check after a timed-out request ran (once per entry): the
+                                          gateway may be in a room the radio does not know, its own
+                                          reconnect's doing, and an ALL into a linked gateway is what
+                                          YSFGateway segfaults on (the hotspot's log) */
 static bool     favorites_view;         /* showing the saved favorites list */
 static int32_t  favorite_selected;
 
@@ -493,6 +497,7 @@ static void enter(void *arg)
     send_failed = false;
     list_after_unlink = false;
     action_after_check = false;
+    timeout_checked = false;
     favorites_view = false;
     favorite_selected = 0;
     confirm_unlink = false;
@@ -575,6 +580,16 @@ static void action(void)
 
             memcpy(room_id, (const void *)snap.list[*selected].id, WX_ROOM_ID_LEN);
             send_failed = !ysf_wiresx_connect(room_id);
+        }
+    } else if ((st == WX_TIMEOUT) && !timeout_checked) {
+        /* The last reply never came: the local state may not be the gateway's (it reconnects to its
+           startup room on its own). Ask where it is, then this action runs on the answer; the check's
+           reply leaves LINKED (the confirm -> unlink -> list flow) or IDLE (the list at once) */
+        timeout_checked = true;
+        if (ysf_wiresx_check()) {
+            action_after_check = true;
+        } else {
+            send_failed = true;
         }
     } else {
         send_failed = !ysf_wiresx_list_request();

@@ -682,6 +682,7 @@ static bool can_request(void)
     uint32_t now = systime_get_ms();
 
     lock();
+    wx_timeout_locked(); /* as busy(): a reply that never came must not block later requests forever */
     ok = !((shared.view.state == WX_LINKED) || (shared.view.state == WX_CONNECTING) ||
            (shared.view.state == WX_DISCONNECTING) ||
            (shared.rx_all && ((now - shared.rx_ms) < 3000U)));
@@ -694,6 +695,9 @@ static bool busy(void)
     bool busy_now;
 
     lock();
+    wx_timeout_locked(); /* the inactivity timeout as the readers apply it: without this a reply that
+                            never came (the screen closed on it) left rx_all set forever and every
+                            request, the enter check included, was refused with nothing shown */
     busy_now = (shared.view.state == WX_CONNECTING) || (shared.view.state == WX_DISCONNECTING) ||
                shared.rx_all;
     unlock();
