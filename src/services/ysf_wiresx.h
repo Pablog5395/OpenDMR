@@ -64,6 +64,11 @@ void ysf_wiresx_snapshot(wx_snapshot_t *out);
    not missed while the radio is tuned to the APRS frequency. */
 bool ysf_wiresx_reply_pending(void);
 
+/* The Wires-X screen is open (the host list in use): the APRS background listening pauses
+   while it is, resuming ~3 s after it closes. The screen sets this in its enter / leave. */
+void ysf_wiresx_screen_active(bool active);
+bool ysf_wiresx_screen_busy(void);
+
 /* The saved favorite rooms/nodes (CUSTOM_DATA_TYPE_WX_FAVORITES, at most
    WX_FAVORITES_MAX): a list kept across power off. The UI shows them and can
    add/remove the selected room, list, or connected room. */

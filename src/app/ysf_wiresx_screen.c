@@ -493,6 +493,7 @@ static void enter(void *arg)
     int32_t *selected = ui_state();
 
     (void)arg;
+    ysf_wiresx_screen_active(true); /* the APRS background listening pauses while the list is used */
     snap_ok = false;
     send_failed = false;
     list_after_unlink = false;
@@ -526,7 +527,8 @@ static void enter(void *arg)
 
 static void leave(void)
 {
-    /* nothing: the state stays in the service, so entering again does not ask */
+    ysf_wiresx_screen_active(false); /* the APRS background listening resumes (its first window ~3 s later) */
+    /* the state stays in the service, so entering again does not ask */
 }
 
 /* Move the selection; past the last one (or before the first) change the

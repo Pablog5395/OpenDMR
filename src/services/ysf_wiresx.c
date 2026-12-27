@@ -672,6 +672,20 @@ bool ysf_wiresx_reply_pending(void)
     return pending;
 }
 
+/* The Wires-X screen (the host list) is open: the APRS background listening pauses for the whole
+   time, not only around a request (radio_rx.c reads it). Set by the screen's enter / leave. */
+static volatile bool screen_in_use;
+
+void ysf_wiresx_screen_active(bool active)
+{
+    screen_in_use = active;
+}
+
+bool ysf_wiresx_screen_busy(void)
+{
+    return screen_in_use;
+}
+
 /* A new list/search request may be sent: not while linked to a room (the
    gateway does not answer ALL/SEARCH then), not while connecting or
    disconnecting, and not while a reply is arriving (a byte in the last three

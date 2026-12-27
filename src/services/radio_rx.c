@@ -470,7 +470,8 @@ void aprs_bg_update(void)
              !aprs_bg_blocked() && !rs.is_transmitting &&
              !rs.ptt_down && !rs.monitor && !rs.broadcast_needs_amp && !hotspot_active() && !aprs_tuned_away() &&
              !aprs_pending() && !data_pending() && !ysf_radio_data_pending() && !rs.p25_follow_pending &&
-             !ysf_wiresx_reply_pending(); /* a Wires-X list/search/connect reply comes on the channel: not missed */
+             !ysf_wiresx_reply_pending() && !ysf_wiresx_screen_busy(); /* the Wires-X screen open: no windows,
+                                                                          its round trips not missed, the room audio whole */
     if (aprs_bg_active) {
         if (!wanted) {
             aprs_bg_active = false;
