@@ -136,6 +136,12 @@ typedef struct {
 #define CODEPLUG_SILENT   0x40
 #define CODEPLUG_ACARS    0x20 // ... an AM channel with the ACARS receiver on it
 
+// flag4 0x02 on a mode with the choice (FM, AM): 25 kHz
+static inline bool codeplug_channel_wide(const codeplug_channel_t *c)
+{
+    return ((c->mode == CODEPLUG_MODE_FM) || (c->mode == CODEPLUG_MODE_AM)) && ((c->flag4 & 0x02) != 0);
+}
+
 // P25 channels (and VFOs): the NAC, 12 bits, in the bytes DMR's colour code and the unused one hold (P25 has no colour
 // code): low 8 bits in tx_colour, high 4 in unused2 with 0xA0 over them (0x00 / 0xFF from the CPS: not set, 293)
 #define CODEPLUG_P25_NAC_DEFAULT 0x293 // the P25 default
