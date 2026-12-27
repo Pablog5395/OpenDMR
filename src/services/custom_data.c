@@ -186,7 +186,12 @@ bool custom_data_write(uint32_t type, const uint8_t *data, uint32_t length)
     uint32_t broken = 0;
     uint32_t next = 0;
     bool ok = true;
-    bool fresh = (address == 0) || (header.length == 0); // length 0: ours, but the chain breaks at it
+    // A block of another build whose size changed is stale (a block keeps its size, so it could never be
+    // rewritten: the Wires-X favorites, keymap or P25 lockouts stayed broken for good, #139's test builds
+    // left 1-byte ones). Repair the chain from it as from a break: the blocks after it are cleared, their
+    // owners re-write them on their next save, as the CPS's repairCustomData() does
+    bool stale = (address != 0) && (header.length != 0) && (header.length != length);
+    bool fresh = (address == 0) || (header.length == 0) || stale; // length 0: ours, but the chain breaks at it
 
     if (fresh) { // a new one goes into the first empty slot, or where the chain breaks
         if (address != 0) {
