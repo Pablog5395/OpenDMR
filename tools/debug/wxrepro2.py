@@ -87,7 +87,7 @@ def main():
     r.key('red', 0.6)
     t0 = time.time()
     keys = [(2.0, 'hash'), (2.6, 'hash'), (3.2, 'hash'),      # into the Wires-X screen
-            (14.0, '1'), (17.0, '1')]                          # list -> confirm yes
+            (14.0, '1')]                                       # ask for the list
     fired = [False] * len(keys)
     last = None
     end = t0 + 45
