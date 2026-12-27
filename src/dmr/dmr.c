@@ -315,7 +315,7 @@ bool dmr_repeater_failed(void)
 // transmitter keyed (not while the wake-up frames are sent)
 bool dmr_voice_on_air(void)
 {
-    if (dmr_soft_running() && dmr_soft_tx) {
+    if (dmr_soft_running() && (dmr_soft_tx_low_power != 0)) {
         return dmr_soft_voice_on_air();
     }
     return engine_voice_on_air();
@@ -372,7 +372,7 @@ void dmr_data_cancel(void)
 
 bool dmr_repeater_waking(void)
 {
-    if (dmr_soft_running() && dmr_soft_tx) {
+    if (dmr_soft_running() && (dmr_soft_tx_low_power != 0)) {
         return dmr_soft_waking();
     }
     int waking = HRC7000GetIsWakingState();

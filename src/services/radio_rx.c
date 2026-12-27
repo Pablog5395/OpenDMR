@@ -38,7 +38,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include "sstv_tx.h"
 #include "ysf_wiresx.h"
 #include "FreeRTOS.h"
 #include "task.h"

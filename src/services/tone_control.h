@@ -26,16 +26,8 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-<<<<<<<< HEAD:src/services/tone_control.h
 #ifndef DM32_TONE_CONTROL_H
 #define DM32_TONE_CONTROL_H
-========
-// The SSTV receiver (#662): the decoder (sstv_demod.c) on the APRS receiver's recording (aprs_radio.c: FM through
-// the baseband at 8 kHz), each image's frames into the flash (sstv_store.h: a new image each) by a task of its own, as
-// they come. On while asked (sstv_rx_want()): the APRS receiver then runs on any FM channel (radio_aprs_receive()).
-#ifndef SSTV_RX_H
-#define SSTV_RX_H
->>>>>>>> origin/develop:src/services/sstv_rx.h
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -48,23 +40,8 @@
 #define TONE_STEP_MAX 3
 
 typedef struct {
-<<<<<<<< HEAD:src/services/tone_control.h
     int32_t x1[2], x2[2], y1[2], y2[2]; // the bass's, the treble's
 } tone_control_t;
-========
-    sstv_rx_state state;
-    sstv_mode mode;      // the image's (receiving, or the last one)
-    uint16_t frames;     // the mode's
-    uint16_t decoded;    // frames decoded so far
-    uint16_t stored;     // frames in the flash so far
-    uint8_t sync;        // the last syncs found, %
-    int16_t offset;      // the tone's offset, Hz
-    uint32_t base;       // the image's address in the flash (sstv_store.h); 0: not begun there yet
-    uint32_t images;     // images begun since the start (a new one: the screen starts over)
-    uint32_t ended;      // images whose end is in the flash too (the list of them has changed)
-    uint32_t dropped;    // frames lost (the flash behind)
-} sstv_rx_status_t;
->>>>>>>> origin/develop:src/services/sstv_rx.h
 
 int tone_control_step(bool treble);                            // -3 .. +3
 void tone_control_set_step(bool treble, int step);             // clamped
