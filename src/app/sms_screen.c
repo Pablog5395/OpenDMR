@@ -59,6 +59,12 @@
 #include "dmr_sms.h"
 #include "text_entry.h"
 
+#include "text_wrap.h"
+#include "message_box.h"
+#include "tx_target.h"
+#include "lock_screen.h"
+#include "sms_screen.h"
+
 // Any channel that is not DMR or M17 can send APRS messages over AFSK when its APRS
 // configuration or the APRS listening frequency in options is set. DMR and M17 channels keep their own message modes.
 static bool aprs_ready(const codeplug_channel_t *c)
@@ -68,11 +74,7 @@ static bool aprs_ready(const codeplug_channel_t *c)
     }
     return (c->aprs_config_index != 0) || (aprs_path_rx_freq() != 0) ||
            (c->aprs_config_frequency != 0);
-}#include "text_wrap.h"
-#include "message_box.h"
-#include "tx_target.h"
-#include "lock_screen.h"
-#include "sms_screen.h"
+}
 
 #define BODY_TOP    LIST_VIEW_TOP
 #define BODY_BOTTOM WIDGET_BOTTOM_BAR_TOP
