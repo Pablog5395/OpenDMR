@@ -54,6 +54,8 @@
 #include "vocoder.h"
 #include "voice_play.h"
 #include "extra_options.h"
+#include "tone_control.h"
+#include "dtmf_demod.h"
 
 #define OVERLAY_BSS __attribute__((section(".aprs_bss"))) // the overlay RAM (ckcpu.ld .aprs_rx), not zeroed
 
@@ -66,6 +68,11 @@ volatile uint16_t aprs_radio_heard_len[APRS_RADIO_HEARD];
 volatile uint32_t aprs_radio_heard_n;
 
 static aprs_demod demod OVERLAY_BSS;
+static dtmf_demod_t dtmf OVERLAY_BSS;
+// The DTMF symbols found, until the radio task takes them (aprs_radio_dtmf()); when full the new ones are lost
+#define DTMF_QUEUE 8
+static volatile char dtmf_queue[DTMF_QUEUE];
+static volatile uint8_t dtmf_put, dtmf_got;
 
 #define FRAME      32 // samples a playback frame: 4 ms
 #define PCM_FRAMES 40
@@ -114,6 +121,9 @@ static const int16_t TW_SIN[NR_N / 2] = {
     -23170, -20787, -18204, -15446, -12539, -9512, -6393, -3212};
 
 static int16_t pcm[PCM_FRAMES * FRAME] OVERLAY_BSS;
+static volatile bool decode; // the APRS frames looked for (an APRS channel, asked), not only FM played (#580)
+static bool nr_on;           // the played FM's noise reduced (the option, at the start)
+
 static struct {
     int16_t in[NR_N];         // the last frame's second half, then the next hop's samples
     uint16_t fill;            // samples of the next hop so far
@@ -371,6 +381,12 @@ static void reduce(void)
 
 static void play(const int16_t *x, int n)
 {
+    if (!nr_on) { // played for the bass and treble only (voice_play.c applies them): as recorded
+        for (int i = 0; i < n; i++) {
+            play_sample(x[i]);
+        }
+        return;
+    }
     for (int i = 0; i < n; i++) {
         pl.in[NR_HOP + pl.fill++] = x[i];
         if (pl.fill == NR_HOP) {
@@ -389,8 +405,27 @@ static void heard(void *ctx, const uint8_t *frame, int length)
     aprs_radio_heard_n++;
 }
 
+static void dtmf_found(char symbol)
+{
+    if ((uint8_t)(dtmf_put - dtmf_got) < DTMF_QUEUE) {
+        dtmf_queue[dtmf_put % DTMF_QUEUE] = symbol;
+        dtmf_put++;
+    }
+}
+
+bool aprs_radio_dtmf(char *symbol)
+{
+    if (dtmf_got == dtmf_put) {
+        return false;
+    }
+    *symbol = dtmf_queue[dtmf_got % DTMF_QUEUE];
+    dtmf_got++;
+    return true;
+}
+
 static void rx_init(void)
 {
+    dtmf_demod_init(&dtmf, dtmf_found);
     aprs_demod_init(&demod, heard, NULL);
     aprs_radio_heard_n = 0;
     play_init();
@@ -398,8 +433,13 @@ static void rx_init(void)
 
 static void samples(int16_t *x, int n)
 {
-    aprs_demod_samples(&demod, x, n);
-    aprs_radio_stats.crc_errors = demod.crc_errors;
+    if (decode) {
+        aprs_demod_samples(&demod, x, n);
+        aprs_radio_stats.crc_errors = demod.crc_errors;
+    }
+    if (extra_options_dtmf_rx()) {
+        dtmf_demod_samples(&dtmf, x, n);
+    }
     if (aprs_radio_tap_arm == 1) { // armed: from these samples on
         aprs_radio_tap_n = 0;
         aprs_radio_tap_arm = 2;
@@ -439,12 +479,20 @@ static const afrx_ops_t ops = {
     },
 };
 
-static bool play_on; static bool nr_on; // the speaker's FM played from here while running (aprs_radio_start(), aprs_radio_play())
+static bool play_on; // the speaker's FM played from here while running (aprs_radio_start(), aprs_radio_play())
+
+// The speaker's FM played from here: its noise reduced (the option), or the bass and treble set (#580)
+static bool play_wanted(void)
+{
+    return aprs_radio_denoise_wanted() || tone_control_on();
+}
 
 bool aprs_radio_start(bool speaker, bool frames)
 {
     aprs_radio_tap_arm = 0;
-    nr_on = aprs_radio_denoise_wanted(); play_on = nr_on;;
+    decode = frames;
+    nr_on = aprs_radio_denoise_wanted();
+    play_on = play_wanted();
     if (!afrx_start(&ops)) {
         return false;
     }
@@ -476,9 +524,14 @@ bool aprs_radio_denoise_wanted(void)
     return (aprs_radio_denoise != 0) && !extra_option(EXTRA_OPTION_APRS_DENOISE_OFF);
 }
 
+void aprs_radio_decode(bool frames)
+{
+    decode = frames;
+}
+
 bool aprs_radio_denoise_changed(void)
 {
-    return afrx_running(&ops) && (play_on != aprs_radio_denoise_wanted());
+    return afrx_running(&ops) && ((play_on != play_wanted()) || (nr_on != aprs_radio_denoise_wanted()));
 }
 
 bool aprs_radio_playing(void)

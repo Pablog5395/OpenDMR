@@ -111,10 +111,14 @@ static void peer_of(int box, const sms_t *m, char *out, int size)
     }
 }
 
-// An FM channel can send APRS messages with its configuration, or with the APRS listening frequency in options
+// Any channel that is not DMR or M17 can send APRS messages over AFSK when its APRS configuration
+// or the APRS listening frequency in options is set. DMR and M17 channels keep their own message modes.
 static bool aprs_ready(const codeplug_channel_t *c)
 {
-    return (c->mode == CODEPLUG_MODE_FM) && ((c->aprs_config_index != 0) || (aprs_path_rx_freq() != 0));
+    if ((c->mode == CODEPLUG_MODE_DMR) || (c->mode == CODEPLUG_MODE_M17)) {
+        return false;
+    }
+    return (c->aprs_config_index != 0) || (aprs_path_rx_freq() != 0);
 }
 
 // how long ago: "now", "5m", "3h", "2d" (no clock: "")

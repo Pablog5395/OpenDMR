@@ -68,6 +68,7 @@
 #include "ident_radio.h"
 #include "tetra_radio.h"
 #include "mdc_rx.h"
+#include "tone_control.h"
 #include "radio_internal.h"
 
 #define TUNE_SETTLE_MS 20 // after a channel change the FD6818 noise reading is low a moment: no squelch opening
@@ -337,11 +338,19 @@ void aprs_rx_update(void)
     // on the APRS listening frequency in the background
     bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held) || radio_aprs_bg_active();
     bool frames = (aprs_rx_asked || aprs_rx_channel) && !aprs_tuned_away(); // decode the APRS frames too
-    bool want = aprs_is_active() && is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
-                (aprs_rx_asked || (aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF)));
+    // also for the bass and treble (#580) or DTMF receive (#756) on any FM channel: its audio through the CPU, no APRS
+    // frames looked for
+    bool cpu_audio = tone_control_on() || extra_options_dtmf_rx();
+    bool want = is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
+                (cpu_audio || (aprs_is_active() &&
+                               (aprs_rx_asked ||
+                                (aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF)))));
 
-    if (rs.aprs_running && aprs_radio_denoise_changed()) { // the option changed: again with it
+    if (rs.aprs_running && aprs_radio_denoise_changed()) { // the option, bass or treble changed: again with them
         aprs_rx_stop();
+    }
+    if (rs.aprs_running) {
+        aprs_radio_decode(frames);
     }
 
     if (want == rs.aprs_running) {

@@ -379,7 +379,8 @@ bool aprs_send_info(const char *info)
     if (frequency == 0) {
         frequency = aprs_path_rx_freq(); // the APRS listening frequency in options
     }
-    if ((frequency == 0) && radio_get_channel(&channel)) {
+    if ((frequency == 0) && radio_get_channel(&channel) && (channel.mode == CODEPLUG_MODE_FM)) {
+        // The channel's own frequency only on FM: a YSF / other channel must not be used as an AFSK target.
         frequency = channel.rx_freq;
     }
     aprs.request = radio_aprs_send(beacon_frame.buffer, beacon_frame.bit, (aprs.config.flags & 0x01) != 0, frequency);
@@ -412,7 +413,8 @@ static uint32_t tx_frequency_for_path(void)
     if (frequency == 0) {
         frequency = aprs_path_rx_freq();
     }
-    if ((frequency == 0) && radio_get_channel(&channel)) {
+    if ((frequency == 0) && radio_get_channel(&channel) && (channel.mode == CODEPLUG_MODE_FM)) {
+        // The channel's own frequency only on FM: a YSF / other channel must not be used as an AFSK target.
         frequency = channel.rx_freq;
     }
     return frequency;
@@ -481,6 +483,24 @@ static bool qsy_text(char *out, size_t size)
     return true;
 }
 
+// The GPS's height as APRS 1.0.1 puts it into the comment ("/A=001234", feet), with the position from the GPS and sent
+// whole (#761); else empty. After the QSY text, which must be first
+static void altitude_text(char *out, size_t size)
+{
+    const codeplug_aprs_config_t *c = &aprs.config;
+    gps_data_t g;
+
+    out[0] = 0;
+    if (!(aprs.s.state & STATE_LOCATION_FROM_GPS) || (c->flags & 0x02) ||
+        (((c->flags >> 4) & 0x07) != 0) || !gps_has_fix()) {
+        return;
+    }
+    gps_read(&g);
+    if (g.has_height) {
+        snprintf(out, size, "/A=%06ld", lround(g.height_m / 0.3048));
+    }
+}
+
 static void put_payload(const char *lat, const char *lon, const char *course_speed)
 {
     const codeplug_aprs_config_t *c = &aprs.config;
@@ -489,6 +509,7 @@ static void put_payload(const char *lat, const char *lon, const char *course_spe
     uint8_t symbol = (uint8_t)(c->icon_index + '!');
     uint8_t table = (c->icon_table == 0) ? '/' : '\\';
     char comment[APRS_STATION_MESSAGE_MAX + 1];
+    char altitude[16];
 
     put_char('!', true);
     if (aprs.s.state & STATE_COMPRESSED) {
@@ -517,11 +538,13 @@ static void put_payload(const char *lat, const char *lon, const char *course_spe
             }
         }
     }
+    altitude_text(altitude, sizeof(altitude));
     if (has_qsy) {
         put_string(qsy);
-        if (comment[0] != 0) {
-            put_char(' ', true);
-        }
+    }
+    put_string(altitude);
+    if ((has_qsy || (altitude[0] != 0)) && (comment[0] != 0)) {
+        put_char(' ', true);
     }
     put_string(comment);
 }

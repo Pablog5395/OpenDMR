@@ -402,7 +402,10 @@ int sms_channel_mode(void)
     if (channel.mode == CODEPLUG_MODE_M17) {
         return SMS_MODE_M17;
     }
-    if ((channel.mode == CODEPLUG_MODE_FM) && ((channel.aprs_config_index != 0) || (aprs_path_rx_freq() != 0))) {
+    // Any channel that is not DMR or M17 can send APRS messages over AFSK when its APRS
+    // configuration or the APRS listening frequency in options is set. DMR and M17 were
+    // already returned above with their own message modes.
+    if ((channel.aprs_config_index != 0) || (aprs_path_rx_freq() != 0)) {
         return SMS_MODE_APRS;
     }
     return -1;
