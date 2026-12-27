@@ -66,7 +66,12 @@
 #include "lock_screen.h"
 #include "last_heard.h"
 #include "voice_play.h"
+#include "radio.h"
 #include "afrx.h"
+
+/* radio_aprs.c (radio_internal.h): the AFSK send's own tune away from the channel, declared
+   here instead of the header, whose data_pending() clashes with this file's state */
+bool aprs_tuned_away(void);
 
 #define PCM_FRAMES    16  // 320 ms of decoded voice
 #define PLAY_START    1   // frames queued before the playback starts, and the time from the first: the voice segments
@@ -503,6 +508,14 @@ static uint8_t dtmf_len;
 // section, so two tasks asking at once cannot both pass the check and leave one of them pending forever.
 enum { DATA_NONE, DATA_DTMF, DATA_GPS, DATA_WX, DATA_MODEM };
 static volatile uint8_t data_pending = DATA_NONE;
+
+/* A one-shot data frame (Wires-X / DTMF / GPS / modem) queued for the afrx task, not on the air
+   yet: the radio task tunes back from an APRS background window for it at once instead of
+   waiting the window out (radio_rx.c aprs_bg_abort_requests()). */
+bool ysf_radio_data_pending(void)
+{
+    return data_pending != DATA_NONE;
+}
 
 // Modem mode (hotspot): air frames from the host (120 bytes each), queued by the hotspot task and sent
 // by modem_data() in the afrx task. 32 frames = 3.2 s of stream.
@@ -1179,6 +1192,17 @@ static void end_call(void)
 #define REC_RING 1024
 static int16_t rec_ring[REC_RING] OVERLAY_BSS;
 
+// The PTT's or a data transmission (a Wires-X / DTMF / GPS frame) waits: not while the radio is
+// tuned away from the channel (an APRS background listening window, an APRS AFSK send). The afrx
+// task sends within ~1 ms of the request, while the radio task tunes back for it only at its next
+// pass (aprs_bg_abort_requests()): without this the queued command was transmitted on the APRS
+// frequency, the gateway never heard it and the screen sat waiting for a reply that could not come.
+// The task holds the request (data_want / tx_want) and re-checks each pass.
+static bool tx_ready(void)
+{
+    return !radio_aprs_bg_active() && !aprs_tuned_away();
+}
+
 static const afrx_ops_t ops = {
     .bw = AFREC_BW_FLAT, // no band-pass, no de-emphasis (the RRC is ours)
     .rate = AFREC_19K2, // the recording at 19.2 kHz (p25_phy.c)
@@ -1192,6 +1216,7 @@ static const afrx_ops_t ops = {
     .end_call = end_call,
     .transmit = transmit,
     .data = data,
+    .tx_ready = tx_ready,
     .stats = {
         .halves = &ysf_radio_stats.halves,
         .missed = &ysf_radio_stats.missed_halves,

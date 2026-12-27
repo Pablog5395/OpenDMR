@@ -59,6 +59,11 @@ typedef struct {
 
 void ysf_wiresx_snapshot(wx_snapshot_t *out);
 
+/* A request was sent and its reply is still expected (the inactivity timeout applies):
+   the APRS background listening holds its off-channel windows for it, so the reply is
+   not missed while the radio is tuned to the APRS frequency. */
+bool ysf_wiresx_reply_pending(void);
+
 /* The saved favorite rooms/nodes (CUSTOM_DATA_TYPE_WX_FAVORITES, at most
    WX_FAVORITES_MAX): a list kept across power off. The UI shows them and can
    add/remove the selected room, list, or connected room. */

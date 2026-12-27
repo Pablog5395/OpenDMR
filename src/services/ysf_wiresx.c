@@ -657,6 +657,21 @@ void ysf_wiresx_snapshot(wx_snapshot_t *out)
     unlock();
 }
 
+/* A request was sent and its reply is still expected: the APRS background listening
+   holds its off-channel windows for it (radio_rx.c), else the reply arrives while the
+   radio is on the APRS frequency and is lost - the list seemed to hang (#761's cousin).
+   The inactivity timeout applies, as in a snapshot. */
+bool ysf_wiresx_reply_pending(void)
+{
+    bool pending;
+
+    lock();
+    wx_timeout_locked();
+    pending = shared.rx_all;
+    unlock();
+    return pending;
+}
+
 /* A new list/search request may be sent: not while linked to a room (the
    gateway does not answer ALL/SEARCH then), not while connecting or
    disconnecting, and not while a reply is arriving (a byte in the last three

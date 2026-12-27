@@ -61,6 +61,7 @@
 #include "voice_play.h"
 #include "m17_radio.h"
 #include "ysf_radio.h"
+#include "ysf_wiresx.h"
 #include "hotspot.h"
 #include "dstar_radio.h"
 #include "dmr_soft.h"
@@ -441,8 +442,8 @@ void aprs_bg_abort_requests(void)
         return;
     }
     if (rs.ptt_down || rs.is_transmitting || aprs_bg_blocked() || rs.broadcast_needs_amp ||
-        hotspot_active() || aprs_pending() || data_pending() || !rs.has_requested || !aprs_is_active() ||
-        extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF)) {
+        hotspot_active() || aprs_pending() || data_pending() || ysf_radio_data_pending() ||
+        !rs.has_requested || !aprs_is_active() || extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF)) {
         aprs_bg_active = false;
         aprs_bg_waiting = false;
         tune_channel(&aprs_bg_saved, true);
@@ -468,7 +469,8 @@ void aprs_bg_update(void)
              !extra_option(EXTRA_OPTION_APRS_RX_OFF) && !extra_option(EXTRA_OPTION_APRS_RX_AUTO_OFF) &&
              !aprs_bg_blocked() && !rs.is_transmitting &&
              !rs.ptt_down && !rs.monitor && !rs.broadcast_needs_amp && !hotspot_active() && !aprs_tuned_away() &&
-             !aprs_pending() && !data_pending() && !rs.p25_follow_pending;
+             !aprs_pending() && !data_pending() && !ysf_radio_data_pending() && !rs.p25_follow_pending &&
+             !ysf_wiresx_reply_pending(); /* a Wires-X list/search/connect reply comes on the channel: not missed */
     if (aprs_bg_active) {
         if (!wanted) {
             aprs_bg_active = false;
