@@ -191,9 +191,14 @@ bool custom_data_write(uint32_t type, const uint8_t *data, uint32_t length)
     if (fresh) { // a new one goes into the first empty slot, or where the chain breaks
         if (address != 0) {
             broken = address;
-        } else if (!has_header() && !clear_from(0)) {
-            debug_log("custom data: no header, none made: block %08lx not written", (unsigned long)type);
-            return false;
+        } else if (!has_header()) {
+            // No OpenGD77 header yet: write it so the first block can be created.
+            static const uint8_t cdhdr[FIRST_BLOCK] = {'O', 'p', 'e', 'n', 'G', 'D', '7', '7', VERSION, 0, 0, 0};
+            if (!flash_write(BASE, cdhdr, sizeof(cdhdr))) {
+                debug_log("custom data: header write failed for block %08lx", (unsigned long)type);
+                return false;
+            }
+            address = find_block(EMPTY, &header, &broken);
         } else {
             address = find_block(EMPTY, &header, &broken);
         }
