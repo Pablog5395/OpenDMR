@@ -497,12 +497,9 @@ static void enter(void *arg)
     confirm_for_search = false;
     search_reset();
     favorites_invalidate();
+    /* Show the state we already have: do not ask the gateway on enter, that
+       makes the screen wait on "Querying" before showing anything. */
     refresh_snapshot();
-    /* Ask the gateway which room it is really on (DX): after a power cycle or
-       a change made elsewhere the local state may be stale. */
-    if (ysf_wiresx_check()) {
-        refresh_snapshot();
-    }
     /* The previous screen may have anything below: this screen's first frame is
        drawn whole (once per entry, not per frame). */
     fb_invalidate();
@@ -561,10 +558,14 @@ static void action(void)
         return;
     }
     if (st == WX_LINKED) {
-        /* Ask before dropping the room: the user may want to stay in it. The
-           list is asked for only after the answer and the UNLINK reply. */
-        confirm_unlink = true;
-        confirm_for_search = false;
+        /* Drop the room and ask for the list in one go: no confirmation
+           screen in between, so pressing 1 goes straight to the list. */
+        send_failed = !ysf_wiresx_disconnect();
+        if (!send_failed) {
+            list_after_unlink = true;
+            list_unlink_ms = systime_get_ms();
+        }
+        return;
     } else if ((st == WX_LIST) && (snap.list_count > 0)) {
         int32_t *selected = ui_state();
 
@@ -1033,6 +1034,17 @@ static void draw_confirm(const wx_snapshot_t *v)
     bars_draw_keys(text(TEXT_YES), text(TEXT_NO));
 }
 
+/* Waiting feedback: dots that grow while we wait for the gateway, so the
+   screen does not look frozen during CHECKING / CONNECTING / DISCONNECTING. */
+static const char *waiting_dots(const char *base)
+{
+    static char buf[32];
+    uint32_t ms = systime_get_ms() / 400; // changes every 0.4 s
+    int n = (int)(ms % 4);
+    snprintf(buf, sizeof(buf), "%s%.*s", base, n, "....");
+    return buf;
+}
+
 static void draw(void)
 {
     const wx_snapshot_t *v = view();
@@ -1073,7 +1085,8 @@ static void draw(void)
 
     switch (v->state) {
         case WX_CHECKING:
-            list_view_draw_text(text(TEXT_YSF_QUERYING), NULL, THEME_COLOUR_TEXT_LABEL);
+            list_view_draw_text(text(TEXT_YSF_QUERYING),
+                                waiting_dots(text(TEXT_YSF_QUERYING)), THEME_COLOUR_TEXT_LABEL);
             break;
 
         case WX_LINKED:
@@ -1097,11 +1110,13 @@ static void draw(void)
             break;
 
         case WX_CONNECTING:
-            list_view_draw_text(text(TEXT_YSF_CONNECTING), NULL, THEME_COLOUR_TEXT_LABEL);
+            list_view_draw_text(text(TEXT_YSF_CONNECTING),
+                                waiting_dots(text(TEXT_YSF_CONNECTING)), THEME_COLOUR_TEXT_LABEL);
             break;
 
         case WX_DISCONNECTING:
-            list_view_draw_text(text(TEXT_YSF_DISCONNECTING), NULL, THEME_COLOUR_TEXT_LABEL);
+            list_view_draw_text(text(TEXT_YSF_DISCONNECTING),
+                                waiting_dots(text(TEXT_YSF_DISCONNECTING)), THEME_COLOUR_TEXT_LABEL);
             break;
 
         case WX_TIMEOUT:
