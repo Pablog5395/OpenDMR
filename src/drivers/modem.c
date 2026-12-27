@@ -72,7 +72,7 @@
 // The digital modes' mic (#673): 10 dB under the SSB gain of the same setting, an 8 dB boost (12 dB less) and 2 dB more
 // in the ADC. On BrandMeister TG 91 (2026-12-22) five stations' speech averaged 7.6 dB under ours at the default 16
 #define DIGITAL_MIC_BOOST_STEPS 2
-#define DIGITAL_MIC_ADC_PLUS    2
+#define DIGITAL_MIC_ADC_PLUS    0
 #define CR_DAC_AGC CODEC(0x2B)
 #define CR_ADC_AGC CODEC(0x2F)
 #define DR_ADC_AGC CODEC(0x30)
