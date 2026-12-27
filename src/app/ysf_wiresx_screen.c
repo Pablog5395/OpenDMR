@@ -184,7 +184,9 @@ static void favorite_toggle_id(const uint8_t id[WX_ROOM_ID_LEN], const char *nam
     int added = ysf_wiresx_favorite_toggle(id, name);
 
     favorites_invalidate();
-    ui_key_beep((added == 1) ? SOUND_ACK : ((added == 0) ? SOUND_KEY : SOUND_NACK));
+    ui_key_beep((added == 1)      ? SOUND_ACK
+                : (added == 0)    ? SOUND_KEY
+                                  : SOUND_ERROR);
 }
 
 static void toggle_selected_room(void)

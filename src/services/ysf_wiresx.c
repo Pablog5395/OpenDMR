@@ -142,9 +142,9 @@ static bool favorites_read_store(wx_favorites_store_t *store)
     return true;
 }
 
-static void favorites_save_store(const wx_favorites_store_t *store)
+static bool favorites_save_store(const wx_favorites_store_t *store)
 {
-    (void)custom_data_write(CUSTOM_DATA_TYPE_WX_FAVORITES, (const uint8_t *)store, sizeof(*store));
+    return custom_data_write(CUSTOM_DATA_TYPE_WX_FAVORITES, (const uint8_t *)store, sizeof(*store));
 }
 
 int ysf_wiresx_favorites_count(void)
@@ -264,7 +264,9 @@ int ysf_wiresx_favorite_toggle(const uint8_t room_id[WX_ROOM_ID_LEN], const char
             store.list[i] = store.list[i + 1];
         }
         store.count--;
-        favorites_save_store(&store);
+        if (!favorites_save_store(&store)) {
+            return -1;
+        }
         return 0;
     }
     if (store.count >= WX_FAVORITES_MAX) {
@@ -285,7 +287,9 @@ int ysf_wiresx_favorite_toggle(const uint8_t room_id[WX_ROOM_ID_LEN], const char
     while ((n > 0) && (f->name[n - 1] == ' ')) {
         f->name[--n] = '\0';
     }
-    favorites_save_store(&store);
+    if (!favorites_save_store(&store)) {
+        return -1;
+    }
     return 1;
 }
 
@@ -305,7 +309,9 @@ bool ysf_wiresx_favorite_remove(int index)
         store.list[i] = store.list[i + 1];
     }
     store.count--;
-    favorites_save_store(&store);
+    if (!favorites_save_store(&store)) {
+        return false;
+    }
     return true;
 }
 
