@@ -497,9 +497,14 @@ static void enter(void *arg)
     confirm_for_search = false;
     search_reset();
     favorites_invalidate();
-    /* Show the state we already have: do not ask the gateway on enter, that
-       makes the screen wait on "Querying" before showing anything. */
+    /* Show the state we already have right away, then ask the gateway which
+       room it is really on (DX): after a power cycle or a change made
+       elsewhere the local state may be stale. Wait for the reply so the list
+       reflects the real state before the user picks a room or a favorite. */
     refresh_snapshot();
+    if (ysf_wiresx_check()) {
+        refresh_snapshot();
+    }
     /* The previous screen may have anything below: this screen's first frame is
        drawn whole (once per entry, not per frame). */
     fb_invalidate();
