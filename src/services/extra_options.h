@@ -49,6 +49,7 @@
                                                     // S meter in two-colour segments); off: colour (widgets_classic())
 #define EXTRA_OPTION_STANDBY_LED         (1UL << 9) // the green LED flashes while idle (#415; off: dark)
 #define EXTRA_OPTION_YSF_GPS             (1UL << 10) // our position in YSF calls/beacons (DN; APRS must be on too)
+#define EXTRA_OPTION_APRS_RX_OFF         (1UL << 5)  // the channel's own APRS RX off (battery), but explicit requests still decode
 #define EXTRA_OPTION_APRS_DENOISE_OFF    (1UL << 11) // APRS channels' FM straight from the baseband, its noise as it is
                                                     // (aprs_radio.c; off: through the CPU, the noise reduced)
 #define EXTRA_OPTION_AUTOLOCK_PTT_FREE   (1UL << 12) // the auto lock takes the keypad only (#442; off: the PTT too, as
@@ -56,6 +57,7 @@
 #define EXTRA_OPTION_SCAN_STOPS          (1UL << 13) // the VFO scan stops on a signal (the scan page's menu; off: it
                                                     // sweeps on, the cursor picks one)
 #define EXTRA_OPTION_APRS_SOUND_OFF      (1UL << 14) // the speaker silent on the channels that receive APRS, the packets
+#define EXTRA_OPTION_APRS_RX_AUTO_OFF    (1UL << 16) // the channel's APRS RX auto-off (no APRS window on this channel)
                                                     // still decoded (#542; radio_rx.c; off: they play as FM)
 #define EXTRA_OPTION_APRS_POPUP_PAGE     (1UL << 15) // an APRS station heard opens its page over the home screens
                                                     // (#472; aprs_station.c; off: the banner)

@@ -184,20 +184,6 @@ static void set_hang_and_dtmf(uint8_t hang, bool dtmf_rx)
     }
 }
 
-// The two of the byte p25_hang
-#define P25_HANG_MASK 0x0F
-#define DTMF_RX_ON    0x80
-
-static void set_hang_and_dtmf(uint8_t hang, bool dtmf_rx)
-{
-    uint8_t value = (uint8_t)(hang | (dtmf_rx ? DTMF_RX_ON : 0));
-
-    if (value != block.p25_hang) {
-        block.p25_hang = value;
-        (void)flash_write(ADDRESS, (const uint8_t *)&block, sizeof(block));
-    }
-}
-
 static const uint16_t P25_HANG_MS[EXTRA_OPTIONS_P25_HANGS] = {400, 1000, 2000, 3000, 5000, 10000};
 
 uint8_t extra_options_p25_hang(void)

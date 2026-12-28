@@ -334,7 +334,7 @@ void aprs_rx_update(void)
     // on the APRS listening frequency in the background
     bool watched = !rs.is_scanning || (rs.dual_watch && rs.dual_watch_held) || radio_aprs_bg_active();
     // While the Wires-X list is open, APRS RX is off for the whole time: no off-channel windows chopping the flow
-    bool screen_busy = ysf_wiresx_screen_active();
+    bool screen_busy = ysf_wiresx_screen_busy();
     bool frames = (aprs_rx_asked || aprs_rx_channel) && !aprs_tuned_away() && !screen_busy;
     // also for the bass and treble (#580) or DTMF receive (#756) on any FM channel: its audio through the CPU, no APRS
     // frames looked for
@@ -751,11 +751,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         }
         // YSF: the same, C4FM as P25's (ysf_radio.c)
         if (rs.channel.mode == CODEPLUG_MODE_YSF) {
-            if (hotspot_active()) {
-                ysf_radio_hotspot_start();
-            } else {
-                ysf_radio_start();
-            }
+            ysf_radio_start();
             rs.ysf_running = true;
         }
         // D-STAR: the same, GMSK (dstar_radio.c)

@@ -96,6 +96,7 @@ typedef enum {
 #define UI_DATA_DUAL_WATCH 0x0200 // dual_watch.c: back after the scan that paused it (the home screens show it)
 #define UI_DATA_POSITION   0x0800 // gps.c: the own position moved a second of arc (Display options -> My position)
 #define UI_DATA_SLEEP      0x1000 // input.c: asleep or awake (input_asleep()), applied by app/sleep.c
+#define UI_DATA_APRS_HEARD 0x2000 // aprs_heard.c: a station heard on an analog APRS channel to show (aprs_station_hook())
 
 // What a key event comes from, besides a key (0)
 #define UI_KEY_FROM_VOX 0x0001 // radio.c: the VOX's PTT press and release
