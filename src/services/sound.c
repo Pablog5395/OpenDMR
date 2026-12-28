@@ -73,8 +73,9 @@ const int16_t SOUND_CALL_ALERT[] = {1568, 80, 1175, 80, 1568, 80, 1175, 80, 1568
 const int16_t SOUND_NACK[] = {494, 120, 466, 120, -1, -1};
 const int16_t SOUND_ERROR[] = {440, 30, 0, 30, 440, 30, 0, 30, 440, 30, -1, -1};
 const int16_t SOUND_TX_TIMEOUT[] = {440, 60, 494, 60, 440, 60, 494, 60, 440, 60, 494, 60, 440, 60, 494, 60, -1, -1};
-// the time-out timer warning: a short, bright beep once a second in the last seconds of a transmission
-const int16_t SOUND_TOT_WARN[] = {1000, 90, -1, -1};
+// the time-out timer warning: a bright beep once a second in the last seconds of a transmission, long enough to
+// stand out over the speaker/talking
+const int16_t SOUND_TOT_WARN[] = {1000, 150, -1, -1};
 const int16_t SOUND_LOW_BATTERY[] = {440, 200, 415, 200, 392, 200, -1, -1};
 const int16_t SOUND_RX_BEGIN[] = {1397, 60, -1, -1};
 const int16_t SOUND_RX_END[] = {698, 60, -1, -1};
@@ -276,6 +277,7 @@ static TaskHandle_t task = NULL;
 static const int16_t *volatile next = NULL; // asked, not started yet
 static volatile int8_t next_volume = -1;     // its volume divider; -1: settings.beep_volume_divider
 static volatile uint16_t next_hz2 = 0;        // its second tone (DTMF) with each note, 0: none
+static volatile bool next_alert = false;      // a warning allowed to play while a software transmitter sends (voice_play.c)
 static volatile bool stop = false;
 static volatile bool playing = false;
 
@@ -330,6 +332,7 @@ static void low_battery_check(void)
         beeped = true;
         last = xTaskGetTickCount();
         next_volume = -1;
+        next_alert = false;
         next = SOUND_LOW_BATTERY;
     }
 }
@@ -352,13 +355,15 @@ static void sound_task(void *arg)
         int32_t index = 0;
         int32_t index2 = 0;
         int32_t hz2 = next_hz2;
+        bool alert = next_alert;
 
         next = NULL;
+        next_alert = false;
         taskEXIT_CRITICAL();
         stop = false;
         playing = true;
-        if (!amp_on) { // the speaker on (at once if a receiver's voice has it on already)
-            voice_play_beep_begin();
+        voice_play_beep_begin(alert); // also updates the gate flag when one melody replaces another
+        if (!amp_on) {                // the speaker on (at once if a receiver's voice has it on already)
             while (!voice_play_beep_ready()) {
                 vTaskDelay(1);
             }
@@ -413,6 +418,7 @@ void sound_play_dtmf(uint16_t low, uint16_t high)
     dtmf_melody[0] = (int16_t)low;
     next_hz2 = high;
     next_volume = -1;
+    next_alert = false;
     next = dtmf_melody;
     taskEXIT_CRITICAL();
     if (task) {
@@ -435,20 +441,40 @@ void sound_play(const int16_t *melody)
     sound_play_volume(melody, 0xFF);
 }
 
+static void play_volume(const int16_t *melody, uint8_t volume_divider, bool alert)
+{
+    taskENTER_CRITICAL();
+    next_volume = (volume_divider == 0xFF) ? -1 : (int8_t)volume_divider;
+    next_hz2 = 0;
+    next_alert = alert;
+    next = melody;
+    taskEXIT_CRITICAL(); // a melody playing stops at its next millisecond, this one follows
+    if (task) {
+        xTaskNotifyGive(task);
+    }
+}
+
 void sound_play_volume(const int16_t *melody, uint8_t volume_divider)
 {
     if (melody == NULL) {
         stop = true;
         return;
     }
-    taskENTER_CRITICAL();
-    next_volume = (volume_divider == 0xFF) ? -1 : (int8_t)volume_divider;
-    next_hz2 = 0;
-    next = melody;
-    taskEXIT_CRITICAL(); // a melody playing stops at its next millisecond, this one follows
-    if (task) {
-        xTaskNotifyGive(task);
+    play_volume(melody, volume_divider, false);
+}
+
+// A warning (the transmit timeout countdown): not a key beep, its own volume (the caller's), and still played while a
+// software transmitter sends (voice_play.c: the prompt path reaches the modulation, so the caller keeps it low there)
+void sound_play_alert(const int16_t *melody, uint8_t volume_divider)
+{
+    if (melody == NULL) {
+        stop = true;
+        return;
     }
+    if (settings.audio_prompt_mode == SOUND_PROMPT_SILENT) {
+        return;
+    }
+    play_volume(melody, volume_divider, true);
 }
 
 // uiSplashScreen.c: the codeplug's boot melody (the CPS writes it), the power on melody without one, nothing when it

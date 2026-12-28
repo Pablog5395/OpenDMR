@@ -39,6 +39,7 @@
 #include "fonts.h"
 #include "framebuffer.h"
 #include "systime.h"
+#include "util.h"
 #include "settings.h"
 #include "icons.h"
 #include "radio.h"
@@ -77,6 +78,8 @@
 #define WARNING_S          10 // the last seconds before the timeout: in the warning colour
 #define TOT_UNIT_S    15 // codeplug tot: 15 s units, 0: none
 #define TOT_BEEP_S    5  // the timeout warning (Timeout beep on): a beep each second of the last TOT_BEEP_S s
+#define TOT_WARN_VOLUME_FM    2 // FM: 0 dB reference (the loudest Beep vol cap): clear over the speaker
+#define TOT_WARN_VOLUME_DIGITAL 4 // digital: -6 dB reference; the prompt path also reaches the software transmitter's modulation
 
 #define FLAG4_WIDE 0x02
 #define TONE_BURST_HZ 1750
@@ -451,7 +454,10 @@ static bool handle(const ui_event_t *ev)
 
                     /* the last TOT_BEEP_S seconds: one beep a second (several in a row) */
                     if ((remain >= 1) && (remain <= TOT_BEEP_S)) {
-                        sound_play(SOUND_TOT_WARN);
+                        uint8_t volume = (tx.channel.mode == CODEPLUG_MODE_FM)
+                                             ? MIN(settings.beep_volume_divider, TOT_WARN_VOLUME_FM)
+                                             : TOT_WARN_VOLUME_DIGITAL;
+                        sound_play_alert(SOUND_TOT_WARN, volume);
                     }
                 }
                 ui_timer_start(1000 - ((systime_get_ms() - tx.start_ms) % 1000));

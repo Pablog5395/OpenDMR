@@ -71,8 +71,9 @@ void voice_play_end(void);
 bool voice_play_idle(void);
 // The beeps (sound.c), mixed into the voice: the source on (the speaker turned on if it is off); ready: playing (the
 // amplifier started); a block of 16 samples at a time (false: the last not taken yet; the FIFO paces them); off (the
-// speaker off once no source is left)
-void voice_play_beep_begin(void);
+// speaker off once no source is left). allow_gated: a warning (sound_play_alert()) played even while a software
+// transmitter sends; ordinary beeps are dropped then, as the prompt path reaches the modulation (above)
+void voice_play_beep_begin(bool allow_gated);
 bool voice_play_beep_ready(void);
 bool voice_play_beep_put(const int16_t x[16]);
 void voice_play_beep_end(void);

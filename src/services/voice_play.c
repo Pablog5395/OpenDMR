@@ -186,6 +186,7 @@ static volatile bool beep_on;
 static int16_t beep[BEEP_BLOCKS][BLOCK];
 static volatile uint32_t beep_in, beep_out; // blocks put / taken
 static volatile TickType_t beep_last;       // a beep's last block into the FIFO
+static volatile bool beep_allow_gated;      // a warning that plays even while the software transmitter sends
 
 static bool gated;     // the software transmitter sends: the prompt path closed (above)
 static bool path_on;   // the audio path on (path())
@@ -196,7 +197,13 @@ static volatile int state;      // OFF ... STOP
 static TickType_t since;
 static bool voice_amp, beep_amp;
 
-// the prompt path: on with the audio path, unless gated
+// a warning's beep still playing while gated (the software transmitter sends)
+static bool beep_through_gate(void)
+{
+    return gated && beep_allow_gated && (beep_on || (beep_in != beep_out));
+}
+
+// the prompt path: on with the audio path, unless gated (a warning's beep passes the gate)
 static void prompt(bool on)
 {
     if (on != prompt_on) {
@@ -211,7 +218,7 @@ static void path(bool on)
     path_on = on;
     if (on) {
         radio_beep_path(true);
-        prompt(!gated);
+        prompt(!gated || beep_through_gate());
     } else {
         prompt(false);
         radio_beep_path(false);
@@ -291,10 +298,10 @@ static bool voice_block(int16_t *x)
 }
 
 // a block into the FIFO if it has room: silence, or (playing) the voice plus the beep. Gated: none, the voice's and
-// the beep's blocks dropped, one a tick as they would play
+// the beep's blocks dropped, one a tick as they would play (a warning's beep passes, voice still dropped)
 static void write_block(bool play)
 {
-    if (gated) {
+    if (gated && !beep_through_gate()) {
         int16_t x[BLOCK];
         if (play) {
             (void)voice_block(x);
@@ -310,7 +317,7 @@ static void write_block(bool play)
     int16_t x[BLOCK];
     // squelch_amp (APRS channels): the samples come all the time, the squelch's noise too; taken from the queue (its
     // timing kept) but mixed only while the squelch has the speaker on: a beep with it closed played that noise (#561)
-    bool voice = play && voice_block(x) && (!cfg.squelch_amp || radio_audio_heard());
+    bool voice = !gated && play && voice_block(x) && (!cfg.squelch_amp || radio_audio_heard());
     bool b = play && (beep_in != beep_out);
     const int16_t *bx = beep[beep_out % BEEP_BLOCKS];
     uint8_t block[MODEM_BEEP_BLOCK];
@@ -338,8 +345,8 @@ static void feed_task(void *arg)
         bool g = p25_phy_tx_active();
         if (g != gated) {
             gated = g;
-            prompt(path_on && !g);
         }
+        prompt(path_on && (!gated || beep_through_gate()));
         if (enabled && !wanted && have_first && ((pcm_in - pcm_out) >= cfg.start) &&
             ((xTaskGetTickCount() - first_at) >= pdMS_TO_TICKS(cfg.start_ms))) {
             p25_ev_log(50, (uint16_t)(pcm_in - pcm_out)); // the delay log (p25_radio.c): enough queued
@@ -491,9 +498,10 @@ bool voice_play_call_active(void)
 
 /* ---- the beeps (sound.c) ---- */
 
-void voice_play_beep_begin(void)
+void voice_play_beep_begin(bool allow_gated)
 {
     task_start();
+    beep_allow_gated = allow_gated;
     beep_on = true;
 }
 

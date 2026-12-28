@@ -186,6 +186,9 @@ const int16_t *sound_tx_start(bool dmr_beep, bool digital);
 void sound_start(void);
 void sound_play(const int16_t *melody); // replaces what plays; NULL stops; none silent, no key beeps in no key beep
 void sound_play_volume(const int16_t *melody, uint8_t volume_divider); // at that volume
+// A warning with its own volume, not a key beep (not muted by No Keys), played even while a software transmitter
+// sends (the prompt path reaches the modulation: the caller keeps its volume low there)
+void sound_play_alert(const int16_t *melody, uint8_t volume_divider);
 void sound_play_dtmf(uint16_t low, uint16_t high); // the DTMF pair, heard while sending it (sound_play(NULL) stops)
 void sound_play_boot(void); // the boot melody, with the boot screen option
 bool sound_is_playing(void);
