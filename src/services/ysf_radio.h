@@ -54,6 +54,7 @@ bool ysf_radio_call(ysf_call_t *out);     // the call now (false: none)
 bool ysf_radio_heard_within(uint32_t ms); // a frame decoded in the last ms (the scan)
 // The channel's DG-ID (tx_target_apply()): transmitted; any received (the call's shown)
 void ysf_radio_set_dgid(uint8_t dgid);
+void ysf_radio_set_channel(uint8_t dgid, bool vw);
 // Our position in the DN calls (the DT1/DT2 fields): on when the option and APRS are on (radio_tx.c). The
 // position itself is read at each transmission from position_own().
 void ysf_radio_set_gps(bool on);

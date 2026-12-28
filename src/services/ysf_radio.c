@@ -1149,6 +1149,13 @@ void ysf_radio_set_dgid(uint8_t dgid)
     tx_dgid = (dgid <= CODEPLUG_YSF_DGID_MAX) ? dgid : 0;
 }
 
+// The channel's DG-ID and voice mode (tx_target_apply(), dual watch): the fork's YSF radio is DN only
+void ysf_radio_set_channel(uint8_t dgid, bool vw)
+{
+    (void)vw;
+    ysf_radio_set_dgid(dgid);
+}
+
 void ysf_radio_set_gps(bool on)
 {
     tx_gps = on;

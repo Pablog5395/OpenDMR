@@ -37,6 +37,9 @@
 
 extern const ui_screen_t aprs_station_screen;
 void aprs_station_open(const last_heard_entry_t *e);
+// The UI event hook (main.c screen_hooks()): a station heard on an analog APRS channel opens its details screen over
+// the channel screen for APRS_HEARD_STATION_MS, then returns (a new station replaces it and starts the time over)
+bool aprs_station_hook(const ui_event_t *ev);
 
 // The APRS banner's action (ui_set_banner_action()): the menu key on it opens the station's page
 void aprs_station_init(void);

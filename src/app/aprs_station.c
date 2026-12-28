@@ -47,6 +47,7 @@
 #include "list_screen.h"
 #include "position.h"
 #include "qr_screen.h"
+#include "systime.h"
 #include "text.h"
 #include "vfo_screen.h"
 #include "widgets.h"
@@ -64,6 +65,25 @@ static afrs_t afrs;                        // the frequency its comment gives (#
 static bool has_afrs;
 static bool closing; // opened by itself (the popup option Page): closed after APRS_HEARD_BANNER_MS without a key, as
                      // the banner is (#734: the dual watch under it stands still)
+static bool auto_open;    // opened by a beacon on an analog APRS channel (aprs_station_hook())
+static uint32_t auto_due_ms; // when the automatic screen goes back
+
+// The screen's timer: the elapsed time's refresh, or the automatic screen's close when it comes first
+static void start_timer(void)
+{
+    uint32_t ms = REFRESH_MS;
+
+    if (auto_open) {
+        int32_t left = (int32_t)(auto_due_ms - systime_get_ms());
+
+        if (left <= 0) {
+            ms = 1;
+        } else if ((uint32_t)left < ms) {
+            ms = (uint32_t)left;
+        }
+    }
+    ui_timer_start(ms);
+}
 
 static void set_current(const last_heard_entry_t *e)
 {
@@ -126,10 +146,81 @@ static void set_station(const char *call)
     current[sizeof(current) - 1] = 0;
 }
 
+// Not on the channel screen: the banner as before (the last heard entry has the station's position and text)
+static void banner_station(const char *callsign)
+{
+    char right[24] = "";
+    int at = last_heard_find(0, LAST_HEARD_TS_APRS, callsign);
+
+    if ((at < 0) || !last_heard_get(at, &entry)) {
+        return;
+    }
+    if (entry.has_location) {
+        position_format(right, sizeof(right), entry.latitude_e5, entry.longitude_e5);
+    }
+    ui_notify_banner(entry.text, right, entry.talker_alias, APRS_HEARD_BANNER_MS,
+                     extra_option(EXTRA_OPTION_APRS_POPUP_PAGE));
+}
+
+// A station heard on an analog APRS channel, its page for show_ms (0: until the back key)
+static void show_station(const char *callsign, uint32_t show_ms)
+{
+    set_station(callsign);
+    auto_open = show_ms != 0;
+    auto_due_ms = auto_open ? (systime_get_ms() + show_ms) : 0;
+    closing = false;
+    ui_push_titled(&aprs_station_screen, current, ICONS_APRS);
+    if (auto_open) {
+        start_timer();
+    }
+}
+
 void aprs_station_open(const last_heard_entry_t *e)
 {
     set_current(e);
+    auto_open = false;
+    auto_due_ms = 0;
+    closing = false;
     ui_push_titled(&aprs_station_screen, current, (e->timeslot == LAST_HEARD_TS_APRS) ? ICONS_APRS : ICONS_CONTACT);
+}
+
+bool aprs_station_hook(const ui_event_t *ev)
+{
+    char callsign[LAST_HEARD_TEXT_SIZE];
+
+    if ((ev->type != UI_EVENT_DATA) || !(ev->what & UI_DATA_APRS_HEARD)) {
+        return false;
+    }
+    if (!aprs_heard_take_station(callsign, sizeof(callsign))) {
+        return false;
+    }
+    if (ui_top_screen() == &aprs_station_screen) {
+        if (!auto_open) {
+            banner_station(callsign); // opened from Last heard: leave it, the banner as before
+            return false;
+        }
+        set_station(callsign);
+        auto_due_ms = systime_get_ms() + APRS_HEARD_STATION_MS;
+        start_timer();
+        ui_redraw();
+        return true;
+    }
+    if (ui_top_screen() == &qr_screen) {
+        return true; // its banner would cover the code being scanned (the station is in the list all the same)
+    }
+    // The full page only with its option, and only over the home screens (the channel screen included): elsewhere
+    // the banner, its menu key opening the page (banner_open())
+    if (!extra_option(EXTRA_OPTION_APRS_POPUP_PAGE) || lock_screen_is_keypad_locked() || radio_is_transmitting()) {
+        banner_station(callsign);
+        return false;
+    }
+    if ((ui_top_screen() != &channel_screen) && (ui_top_screen() != &vfo_screen) &&
+        (ui_top_screen() != &dual_watch_screen)) {
+        banner_station(callsign);
+        return false;
+    }
+    show_station(callsign, APRS_HEARD_STATION_MS);
+    return true;
 }
 
 static void enter(void *arg)
@@ -137,7 +228,16 @@ static void enter(void *arg)
     if (arg) {
         closing = false; // banner_open() sets it
     }
-    ui_timer_start(REFRESH_MS);
+    start_timer();
+}
+
+static void leave(void)
+{
+    if (ui_removing()) {
+        auto_open = false;
+        auto_due_ms = 0;
+        closing = false;
+    }
 }
 
 // QSY: the VFO in use set to the station's frequency (FM; the offset, simplex when none given; Tnnn the tone sent,
@@ -211,15 +311,19 @@ static bool handle(const ui_event_t *ev)
     int total = 0;
 
     if (ev->type == UI_EVENT_TIMER) {
+        if (auto_open && ((int32_t)(auto_due_ms - systime_get_ms()) <= 0)) {
+            ui_pop();
+            return false;
+        }
         if (closing) {
             ui_pop();
             return false;
         }
-        ui_timer_start(REFRESH_MS);
+        start_timer();
         return true;
     }
     if (ev->type == UI_EVENT_DATA) {
-        return (ev->what & (UI_DATA_LAST_HEARD | UI_DATA_GPS)) != 0; // a new packet, our position
+        return (ev->what & (UI_DATA_LAST_HEARD | UI_DATA_GPS | UI_DATA_APRS_HEARD)) != 0; // a new packet, our position
     }
     if (closing) { // a key or the knob: being read, it stays
         closing = false;
@@ -236,6 +340,8 @@ static bool handle(const ui_event_t *ev)
         }
     }
     if ((ev->type == UI_EVENT_KEY_PRESS) && (ev->key == UI_KEY_GREEN) && find(&place, &total)) {
+        auto_open = false; // the QR / QSY page stays until the back key (the automatic screen's time no longer applies)
+        auto_due_ms = 0;
         if (has_afrs) { // a frequency given: a list, QSY only on purpose
             ui_push(&list_screen, (void *)(entry.has_location ? &menu_both : &menu_qsy));
         } else if (entry.has_location) {
@@ -323,11 +429,15 @@ static bool banner_open(const char *call, bool automatic)
         ui_redraw();
     } else {
         set_station(call);
+        auto_open = false;
+        auto_due_ms = 0;
         ui_push_titled(&aprs_station_screen, current, ICONS_APRS);
         closing = automatic;
     }
     if (closing) {
         ui_timer_start(APRS_HEARD_BANNER_MS); // from the last station shown
+    } else if (auto_open) {
+        start_timer();
     }
     return true;
 }
@@ -339,6 +449,7 @@ void aprs_station_init(void)
 
 const ui_screen_t aprs_station_screen = {
     .enter = enter,
+    .leave = leave,
     .handle = handle,
     .draw = draw,
 };
