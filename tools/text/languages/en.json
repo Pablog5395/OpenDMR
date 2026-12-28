@@ -735,6 +735,24 @@
     "TEXT_NO_ANSWER": "No answer",
     "TEXT_CALL_BACK": "Call back",
     "TEXT_DMR_AUTO_ANSWER": "DMR auto answer",
-    "TEXT_CALLER_POSITION": "Position"
+    "TEXT_CALLER_POSITION": "Position",
+    "TEXT_TOOLS": "Tools",
+    "TEXT_ABOUT": "About",
+    "TEXT_UI_OPEN": "Open",
+    "TEXT_UI_DIRECT": "Direct",
+    "TEXT_GROUP_PIN": "PIN",
+    "TEXT_GROUP_SLEEP": "Battery and sleep",
+    "TEXT_GROUP_GPS": "GPS and satellites",
+    "TEXT_GROUP_IDS": "My IDs",
+    "TEXT_GROUP_OTHER": "Other",
+    "TEXT_GROUP_TRANSMIT": "Transmit",
+    "TEXT_GROUP_DIGITAL": "Digital modes",
+    "TEXT_GROUP_CALLS": "Calls",
+    "TEXT_GROUP_HOME": "Main screen",
+    "TEXT_GROUP_LOOK": "Look",
+    "TEXT_GROUP_BEEPS": "Beeps",
+    "TEXT_GROUP_RECEIVE": "Received audio",
+    "TEXT_GROUP_BEACON": "Beacon",
+    "TEXT_GROUP_SMART": "SmartBeaconing"
   }
 }

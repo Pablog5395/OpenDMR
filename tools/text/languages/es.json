@@ -735,6 +735,24 @@
     "TEXT_NO_ANSWER": "Sin respuesta",
     "TEXT_CALL_BACK": "Devolver llamada",
     "TEXT_DMR_AUTO_ANSWER": "Respuesta automática DMR",
-    "TEXT_CALLER_POSITION": "Posición"
+    "TEXT_CALLER_POSITION": "Posición",
+    "TEXT_TOOLS": "Herramientas",
+    "TEXT_ABOUT": "Acerca de",
+    "TEXT_UI_OPEN": "Abrir",
+    "TEXT_UI_DIRECT": "Directo",
+    "TEXT_GROUP_PIN": "PIN",
+    "TEXT_GROUP_SLEEP": "Batería y reposo",
+    "TEXT_GROUP_GPS": "GPS y satélites",
+    "TEXT_GROUP_IDS": "Mis IDs",
+    "TEXT_GROUP_OTHER": "Otros",
+    "TEXT_GROUP_TRANSMIT": "Transmitir",
+    "TEXT_GROUP_DIGITAL": "Modos digitales",
+    "TEXT_GROUP_CALLS": "Llamadas",
+    "TEXT_GROUP_HOME": "Pantalla principal",
+    "TEXT_GROUP_LOOK": "Aspecto",
+    "TEXT_GROUP_BEEPS": "Pitidos",
+    "TEXT_GROUP_RECEIVE": "Audio recibido",
+    "TEXT_GROUP_BEACON": "Baliza",
+    "TEXT_GROUP_SMART": "SmartBeaconing"
   }
 }
