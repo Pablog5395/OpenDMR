@@ -244,6 +244,8 @@ Mantené **PTT** para transmitir y soltalo para terminar. La pantalla de transmi
 - **Lockout** en la edición del canal/VFO (Off / Temp / Permanent) bloquea el canal o frecuencia actual.
 - **Menú → Bloqueos scan** muestra todos los bloqueos con su tipo a la derecha: `Temporal`, `Fijo` (frecuencia VFO guardada), `Salto zona`, `Saltar todo` y grupos P25 bloqueados (`P25 TG …`). La tecla de menú sobre una fila lo desbloquea; la última fila desbloquea todos.
 - Opciones de radio: `Demora scan`, `Tiempo scan`, `Modo scan` (Mantener/Pausa/Parar) y `Scan al inicio`.
+- Los canales DMR, P25 y NXDN tardan al menos 50 ms cada uno; donde la fuerza de la señal sube sobre el piso de ruido, el scan espera hasta 0,4 s para el sync DMR (P25: una unidad de datos) y luego hasta 2 s para el audio, para detenerse también en medio de una llamada.
+- Los repetidores **RAS** necesitan **CRC DMR = No** (Opciones radio): sin eso la radio detecta el sync DMR, espera 2 s a que llegue un audio que no valida y sigue de largo, por lo que cada canal RAS se siente lento y se saltea.
 
 ### Scan VFO con espectro y waterfall
 
@@ -464,6 +466,8 @@ Los dígitos filtran o seleccionan filas según la pantalla.
 | DMR SMS format | Motorola / Hytera / DMR |
 | P25 VC hang | Tiempo que permanece en canal de voz P25 tras llamada (0,4 s por defecto; 1/2/3/5/10 s) |
 | SSB TX | Sí: permite transmitir en USB/LSB (experimental; se apaga al encender) |
+
+Los repetidores RAS necesitan `CRC DMR = No`: su CRC de LC se calcula con una clave secreta, así que la comprobación estándar falla a propósito. El FEC sigue funcionando; solo se omite la comprobación final del CRC.
 
 Niveles de potencia: 50 mW, 500 mW, 1 W, 2 W, 3 W, 4 W, 5 W, 7 W, 10 W, +W-. Cada canal/VFO guarda su potencia.
 
