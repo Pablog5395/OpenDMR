@@ -262,6 +262,8 @@ static void connect_favorite(void)
     }
     memcpy(room_id, f->id, WX_ROOM_ID_LEN);
     send_failed = !ysf_wiresx_connect(room_id);
+    refresh_snapshot();
+    fb_invalidate();
     if (!send_failed) {
         favorites_view = false;
     } else {
@@ -449,6 +451,8 @@ static void connect_result(void)
 
         memcpy(room_id, (const void *)snap.list[search_selected].id, WX_ROOM_ID_LEN);
         send_failed = !ysf_wiresx_connect(room_id);
+        refresh_snapshot();
+        fb_invalidate();
         search_reset();
     }
 }
@@ -481,6 +485,8 @@ static void confirm_yes(void)
         list_after_unlink = true;
         list_unlink_ms = systime_get_ms();
         send_failed = !ysf_wiresx_disconnect();
+        refresh_snapshot();
+        fb_invalidate();
         if (send_failed) {
             list_after_unlink = false;
         }
@@ -618,6 +624,8 @@ static bool list_after_unlink_step(void)
     }
     list_after_unlink = false;
     send_failed = !ysf_wiresx_list_request();
+    refresh_snapshot();
+    fb_invalidate();
     return true;
 }
 
@@ -633,6 +641,7 @@ static bool handle(const ui_event_t *ev)
         action_after_check = false;
         action();
         refresh_snapshot();
+        fb_invalidate();
         ui_timer_start(WX_REFRESH_MS);
         return true;
     }

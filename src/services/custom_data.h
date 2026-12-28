@@ -58,6 +58,7 @@
 #define CUSTOM_DATA_TYPE_DSTAR_CONTACTS  0x4454000F // dstar_lists.c: the contacts to pick YOUR from (#524)
 #define CUSTOM_DATA_TYPE_RX_GROUP_MORE   0x44540010 // codeplug.c: TG list places 33 .. 64 (#525)
 #define CUSTOM_DATA_TYPE_MENU_PLACES     0x4D454E55 // list.c ("MENU")
+#define CUSTOM_DATA_TYPE_WX_FAVORITES    0x57584641 // ysf_wiresx.c: saved favorite rooms ("WXFA")
 
 uint32_t custom_data_find(uint32_t type, uint32_t *length);                  // the data address in the window; 0: none
 bool custom_data_read(uint32_t type, uint8_t *data, uint32_t length);        // the block must have that length
