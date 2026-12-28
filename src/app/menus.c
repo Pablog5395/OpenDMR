@@ -45,6 +45,7 @@
 #include "rssi_screen.h"
 #include "detect_screen.h"
 #include "fm_radio.h"
+#include "acars_screen.h"
 #include "freq_copy_screen.h"
 #include "gps_screen.h"
 #include "game_tetris.h"
@@ -540,6 +541,7 @@ enum {
     MAIN_SATELLITE,
     MAIN_GPS,
     MAIN_APRS,
+    MAIN_ACARS,
     MAIN_GAME,
     MAIN_SCAN_LOCKOUTS,
     MAIN_FREQ_COPY,
@@ -558,6 +560,7 @@ static const ui_item_t main_menu_items[] = {
     {TEXT_SATELLITE, ICONS_SATELLITE, UI_ITEM_SCREEN, &satellite_screen, NULL},
     {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
     {TEXT_APRS, ICONS_APRS, UI_ITEM_LIST, &aprs_menu, NULL},
+    {TEXT_ACARS, ICONS_TX, UI_ITEM_SCREEN, &acars_screen, NULL},
     {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_LIST, &games, NULL},
     {TEXT_SCAN_LOCKOUTS, ICONS_SCAN, UI_ITEM_SCREEN, &pick_list_screen, (void *)&lockouts_list},
     {TEXT_FREQ_COPY, ICONS_SCAN, UI_ITEM_SCREEN, &freq_copy_screen, NULL},
