@@ -512,10 +512,8 @@ void aprs_bg_update(void)
         if ((uint32_t)(now - aprs_bg_ms) < APRS_BG_HANG_MS) {
             return;
         }
-        aprs_bg_hold = false;
-        aprs_bg_ms = now;
-    }
-    if ((uint32_t)(now - aprs_bg_ms) < APRS_BG_CHANNEL_MS) {
+        aprs_bg_hold = false; // the hang was already the dwell on the channel: APRS starts at once
+    } else if ((uint32_t)(now - aprs_bg_ms) < APRS_BG_CHANNEL_MS) {
         return;
     }
     memcpy(&aprs_bg_saved, &rs.channel, sizeof(aprs_bg_saved));
