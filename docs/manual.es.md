@@ -306,9 +306,14 @@ En un canal digital, `SK2 + #` abre la lista rápida de contactos DMR; en un can
 
 Se abre pulsando la **tecla de menú** desde una pantalla principal.
 
-<img src="manual/es/main-menu.png" alt="Menú principal"> <img src="manual/es/main-menu-2.png" alt="Menú principal, más opciones">
+<img src="manual/es/main-menu.png" alt="Menú principal">
 
-Filas: **Zona, Contactos, RSSI, Radio FM, Info firmware, Messages, Opciones, Últ. escuchado, Info radio, Satélite, GPS, Game, Bloqueos scan, Freq copy**.
+El menú es una página de íconos: las flechas mueven, la tecla de menú abre el seleccionado y **1 - 9** lo abren
+directo por su posición (1 arriba a la izquierda, 9 abajo a la derecha). Retorno vuelve.
+
+Íconos: **Zona, Contactos, Últ. escuchado, Mensajes, APRS, Radio FM, Herramientas, Opciones, Acerca de**.
+**Herramientas** reúne **RSSI, Detección de freq, Bloqueos scan, Copiar freq, GPS, Satélite, ACARS y Juego**.
+**Acerca de** reúne **Info radio, Info firmware y Calibración**.
 
 ### Zona
 
@@ -410,7 +415,11 @@ Pantalla independiente (accesible desde Menú → `Freq copy` o `SK1 + 4`) para 
 
 ## 12. Opciones
 
-**Menú → Opciones**. En todas las listas de ajustes: ▲ ▼ elige, **◀ ▶ (o la perilla) cambia el valor**, la tecla de menú entra a una sublista o ejecuta una acción (no cambia el valor por sí sola), retorno vuelve. Los cambios se aplican y guardan al apagar; **el CPS no lee ni escribe estos ajustes**. Cada fila lleva su número: los dígitos saltan a ella (un número de dos dígitos se escribe dentro de 0,5 s).
+**Menú → Opciones**. Las páginas de ajustes están agrupadas con títulos y la fila seleccionada se muestra enmarcada
+(con deslizador, opciones a ambos lados o el valor grande entre flechas). En todas las listas: ▲ ▼ elige,
+**◀ ▶ (o la perilla) cambia el valor**, la tecla de menú entra a una sublista o ejecuta una acción (no cambia el valor
+por sí sola), retorno vuelve. Los cambios se aplican y guardan al apagar; **el CPS no lee ni escribe estos ajustes**.
+Los dígitos filtran o seleccionan filas según la pantalla.
 
 <img src="manual/es/options.png" alt="Opciones"> <img src="manual/es/options-2.png" alt="Opciones, segunda página">
 
