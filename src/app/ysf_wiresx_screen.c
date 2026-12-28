@@ -40,6 +40,7 @@
 static wx_snapshot_t snap;
 static uint32_t snap_frame;
 static bool snap_ok;
+static bool pending_redraw; /* a snapshot change seen while handling an event that does not repaint by itself */
 static bool send_failed;  /* the last command could not be sent (PTT busy ...) */
 
 /* Saved-favorite bits of the current list, cached across frames: the lookup
@@ -501,6 +502,7 @@ static void enter(void *arg)
     (void)arg;
     ysf_wiresx_screen_active(true); /* the APRS background listening pauses while the list is used */
     snap_ok = false;
+    pending_redraw = false;
     send_failed = false;
     list_after_unlink = false;
     action_after_check = false;
@@ -633,21 +635,26 @@ static bool handle(const ui_event_t *ev)
 {
     bool changed = refresh_snapshot();
 
+    if (changed) {
+        pending_redraw = true;
+    }
     if (list_after_unlink_step()) {
         (void)refresh_snapshot();
         changed = true;
+        pending_redraw = true;
     }
     if (action_after_check && (ysf_wiresx_state() != WX_CHECKING)) {
         action_after_check = false;
         action();
         refresh_snapshot();
+        pending_redraw = false;
         fb_invalidate();
         ui_timer_start(WX_REFRESH_MS);
         return true;
     }
 
     if (ev->type == UI_EVENT_TIMER) {
-        bool repaint = changed;
+        bool repaint = pending_redraw;
         bool scan_was = search_scan;
         bool done_was = search_done;
         bool failed_was = search_failed;
@@ -672,6 +679,7 @@ static bool handle(const ui_event_t *ev)
         if ((scan_was || search_scan) && refresh_snapshot()) {
             repaint = true;
         }
+        pending_redraw = false;
         ui_timer_start(WX_REFRESH_MS);
         return repaint;
     }
