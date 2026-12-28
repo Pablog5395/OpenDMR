@@ -319,7 +319,7 @@ static void draw_head(void)
               THEME_COLOUR_TEXT_LABEL);
     snprintf(line, sizeof(line), "%d dBm", (int)dbm);
     draw_text(right, HEAD_Y + 3, line, &font_roboto17, FONT_ALIGN_RIGHT, receiving ? THEME_COLOUR_RX : THEME_COLOUR_TEXT_DIM);
-    draw_text(right, HEAD_Y + 27, receiving ? text(TEXT_SSTV_RECEIVING) : "", &font_roboto14, FONT_ALIGN_RIGHT,
+    draw_text(right, HEAD_Y + 27, receiving ? text(TEXT_ACARS_RECEIVING) : "", &font_roboto14, FONT_ALIGN_RIGHT,
               THEME_COLOUR_RX);
 }
 
