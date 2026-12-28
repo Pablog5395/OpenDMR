@@ -77,9 +77,6 @@
 #define WHAT_FREQ_BASELINE 60 // from WHAT_Y
 #define WARNING_S          10 // the last seconds before the timeout: in the warning colour
 #define TOT_UNIT_S    15 // codeplug tot: 15 s units, 0: none
-#define TOT_BEEP_S    5  // the timeout warning (Timeout beep on): a beep each second of the last TOT_BEEP_S s
-#define TOT_WARN_VOLUME_FM    2 // FM: 0 dB reference (the loudest Beep vol cap): clear over the speaker
-#define TOT_WARN_VOLUME_DIGITAL 4 // digital: -6 dB reference; the prompt path also reaches the software transmitter's modulation
 
 #define FLAG4_WIDE 0x02
 #define TONE_BURST_HZ 1750
@@ -254,7 +251,7 @@ static bool dmr(void)
 }
 
 // The first event after the push: the screen is on the display, now transmit (DMR direct mode and the other digital
-// modes: after the start beep / talk permit tone;
+// modes: after the start beep / talk permit tone; FM: after the local start tone, which would go on the air later;
 // repeater mode: the beep once the repeater answers, before the voice, as the stock firmware's TX permit tone: #579)
 static void start(void)
 {
@@ -262,12 +259,21 @@ static void start(void)
     const int16_t *melody = (tx.state != TX_STARTING) ? NULL
                           : sound_tx_start(dmr() && (settings.beep_options & BEEP_DMR_TX_START),
                                            codeplug_mode_is_digital(tx.channel.mode) && !sequence.length);
+    bool fm = (tx.channel.mode == CODEPLUG_MODE_FM);
+
+    if ((tx.state == TX_STARTING) && fm && !sequence.length) {
+        melody = sound_tx_tone(sound_tx_tones.local_start);
+    }
     bool beep = (melody != NULL);
     bool repeater = dmr() && dmr_repeater_mode();
 
     dmr_repeater_answer_beep(beep && repeater);
     if (beep && !repeater) {
-        sound_play(melody);
+        if (fm) {
+            sound_play_volume(melody, sound_tx_tones.local_volume);
+        } else {
+            sound_play(melody);
+        }
         tx.state = TX_BEEPING;
         ui_timer_start(BEEP_POLL_MS);
         return;
@@ -469,17 +475,6 @@ static bool handle(const ui_event_t *ev)
                         ui_timer_start(LATCH_END_MS);
                     }
                     return true;
-                }
-                if ((tot > 0) && (settings.tx_timeout_beep_x5_secs > 0)) {
-                    uint32_t remain = tot - elapsed_s();
-
-                    /* the last TOT_BEEP_S seconds: one beep a second (several in a row) */
-                    if ((remain >= 1) && (remain <= TOT_BEEP_S)) {
-                        uint8_t volume = (tx.channel.mode == CODEPLUG_MODE_FM)
-                                             ? MIN(settings.beep_volume_divider, TOT_WARN_VOLUME_FM)
-                                             : TOT_WARN_VOLUME_DIGITAL;
-                        sound_play_alert(SOUND_TOT_WARN, volume);
-                    }
                 }
                 ui_timer_start(1000 - ((systime_get_ms() - tx.start_ms) % 1000));
                 return true;

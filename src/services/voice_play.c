@@ -52,7 +52,10 @@
  * the hotspot lost the call (BER 5 - 11 %). So while it sends the path is closed (gated): the prompt path off, nothing
  * into the FIFO, a beep's blocks dropped at their pace (not played late), the voice's too. A beep wanted with a
  * transmission plays before it (the DMR start beep: tx_screen.c, dmr_soft.c), sound_is_playing() until it is out of
- * the FIFO (voice_play_beep_busy()). FM transmits through the chip's own modulator: not gated.
+ * the FIFO (voice_play_beep_busy()).
+ *
+ * FM too: the RF chip modulates from its mic input, and the prompt path leaks into it. Gated the same way while FM is
+ * sent, but for the copy of a 1750 Hz or DTMF tone the chip sends itself (radio_fm_tx_silent(), radio_tx.c).
  */
 
 #include <string.h>
@@ -188,7 +191,7 @@ static volatile uint32_t beep_in, beep_out; // blocks put / taken
 static volatile TickType_t beep_last;       // a beep's last block into the FIFO
 static volatile bool beep_allow_gated;      // a warning that plays even while the software transmitter sends
 
-static bool gated;     // the software transmitter sends: the prompt path closed (above)
+static bool gated;     // transmitting: the prompt path closed (above)
 static bool path_on;   // the audio path on (path())
 static bool prompt_on; // the prompt path (AUDIO_CONTROL bit 7) on
 
@@ -343,7 +346,7 @@ static void feed_task(void *arg)
     for (;;) {
         vTaskDelay(1);
         loops++;
-        bool g = p25_phy_tx_active();
+        bool g = p25_phy_tx_active() || radio_fm_tx_silent();
         if (g != gated) {
             gated = g;
         }
