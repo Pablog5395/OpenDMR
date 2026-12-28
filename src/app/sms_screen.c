@@ -60,6 +60,7 @@
 #include "dmr_sms.h"
 #include "aprs_parse.h"
 #include "aprs_path.h"
+#include "aprs.h"
 #include "text_entry.h"
 #include "message_box.h"
 #include "tx_target.h"
@@ -119,7 +120,7 @@ static bool aprs_ready(const codeplug_channel_t *c)
     if ((c->mode == CODEPLUG_MODE_DMR) || (c->mode == CODEPLUG_MODE_M17)) {
         return false;
     }
-    return (c->aprs_config_index != 0) || (aprs_path_rx_freq() != 0);
+    return (c->aprs_config_index != 0) || (aprs_path_rx_freq() != 0) || (aprs_message_satellite_now() != 0);
 }
 
 // how long ago: "now", "5m", "3h", "2d" (no clock: "")
@@ -567,6 +568,7 @@ static void compose_enter(void *arg)
             snprintf(compose.text, sizeof(compose.text), "%s", (const char *)arg);
         }
     }
+    compose_mode = compose.mode;
     compose_dmr = (compose.mode == SMS_MODE_DMR);
     if (compose_dmr) {
         snprintf(to_text, sizeof(to_text), "%lu", (unsigned long)compose.id);
@@ -901,12 +903,12 @@ static void entry_format(char *buffer, size_t size)
     }
 }
 
-static void entry_open(void)
+void sms_screen_open(void)
 {
     ui_push(&list_screen, (void *)&sms_menu);
 }
 
-const ui_custom_t sms_menu_entry = {.format = entry_format, .select = entry_open};
+const ui_custom_t sms_menu_entry = {.format = entry_format, .select = sms_screen_open};
 
 // The new message's notice: its left key reads it (the newest of the inbox); not while the keypad is locked
 static void notice_read(void)

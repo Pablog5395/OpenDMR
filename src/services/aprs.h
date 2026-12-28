@@ -79,7 +79,7 @@ int aprs_config_find(const char *name, codeplug_aprs_config_t *config);
 bool aprs_is_own(const char *call);
 // The frequency a configuration's beacons go on (10 Hz), 0: the channel's own
 uint32_t aprs_config_frequency(const codeplug_aprs_config_t *c);
-bool aprs_is_sending(void);
+bool aprs_is_sending(void); // a beacon or a message asked or with the radio task (the satellite screen doesn't retune)
 
 // Messages (#663): on the selected FM channel when its APRS configuration beacons there (no frequency of its own, or
 // the channel's): where the APRS receiver runs (radio_rx.c), so an answer is heard. The message's frame (APRS 1.0.1
@@ -88,7 +88,11 @@ bool aprs_is_sending(void);
 // (an acknowledgement's text "ack12"). The radio request (radio_result()), 0: not taken (no such channel, no
 // callsign, the radio busy or another frame with it)
 bool aprs_message_channel(void);
-radio_request_t aprs_send_message(const char *to, const char *text, const char *id); // a beacon asked or with the radio task (the satellite screen doesn't retune meanwhile)
+radio_request_t aprs_send_message(const char *to, const char *text, const char *id);
+// Through a satellite (#761): from now the messages go with the APRS configuration index (aprs_config_find()) on the
+// channel the satellite screen tuned, whatever frequency the configuration names; 0: the channel's own again
+void aprs_message_satellite(int index);
+int aprs_message_satellite_now(void);
 
 // Generic APRS TX (messages, ACKs, status): builds an AX.25 UI frame with the given info field (":ADDRESSEE:text",
 // ":ADDRESSEE:ack12345", ">status"), resolves the path per channel/satellite, sends it on the config freq or FM

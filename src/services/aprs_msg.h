@@ -65,6 +65,7 @@ typedef struct {
     char to[APRS_CALL_MAX];    // the original sender (we ACK back to them)
     char msgno[APRS_MSGNO_MAX + 1];
     bool reject;               // false = ack, true = rej
+    int satellite;             // through a satellite: its APRS config index, 0: the channel's
 } aprs_ack_pending_t;
 
 // The single outbound message slot (mirrors RadioFoundry's aprs_msg.c out).
@@ -77,6 +78,7 @@ typedef struct {
     uint32_t next_ms;          // when to send/retry
     bool acked;                // an ACK for our msgno came back
     bool want_ack;             // we requested an ACK (msgno != "")
+    int satellite;             // through a satellite: its APRS config index, 0: the channel's
 } aprs_msg_out_t;
 
 // The last status of our outbound message (for the UI).
@@ -112,6 +114,9 @@ bool aprs_msg_send(const char *addressee, const char *text, const char *msgno);
 
 // The tick for the input task (aprs_tick): drives retries and drains the ACK queue.
 void aprs_msg_tick(void);
+
+// Stop the outbound retries and the ACKs waiting (a satellite's pass is over, or its screen left)
+void aprs_msg_cancel(void);
 
 // Get the current outbound message (for the UI: what we're sending, its status, retries left).
 bool aprs_msg_out_get(aprs_msg_out_t *out);

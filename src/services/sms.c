@@ -372,6 +372,7 @@ static struct {
     uint32_t dst;
     uint8_t seq;
     TickType_t since;
+    int satellite; // APRS: as out.satellite
 } ack;
 
 uint8_t sms_dmr_format(void)
@@ -405,7 +406,8 @@ int sms_channel_mode(void)
     // Any channel that is not DMR or M17 can send APRS messages over AFSK when its APRS
     // configuration or the APRS listening frequency in options is set. DMR and M17 were
     // already returned above with their own message modes.
-    if ((channel.aprs_config_index != 0) || (aprs_path_rx_freq() != 0)) {
+    if ((channel.aprs_config_index != 0) || (aprs_path_rx_freq() != 0) ||
+        (aprs_message_satellite_now() != 0)) {
         return SMS_MODE_APRS;
     }
     return -1;
@@ -540,6 +542,7 @@ static void received(rx_t *q)
         ack.dst = q->src;
         ack.seq = q->r.seq;
         ack.since = now;
+        ack.satellite = aprs_message_satellite_now();
     }
     // M17 / APRS have no ID (src 0): its callsign's hash in its place, so another station's same text is not a repeat
     uint32_t who = ((q->mode == SMS_MODE_M17) || (q->mode == SMS_MODE_APRS)) ? hash(q->peer) : q->src;
@@ -580,6 +583,11 @@ static void received(rx_t *q)
         ui_event_t ev = {.type = UI_EVENT_DATA, .what = UI_DATA_SMS};
         ui_post(&ev);
     }
+}
+
+void sms_end_retries(void)
+{
+    aprs_msg_cancel();
 }
 
 void sms_tick(void)

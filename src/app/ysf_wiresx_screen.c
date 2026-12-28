@@ -894,7 +894,7 @@ static void draw_rows(const wx_snapshot_t *v, int32_t selected)
         data.name = marked;
         data.sub = sub;
         data.selected = (index == selected);
-        list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
+        list_view_draw_row2(LIST_VIEW_TOP + (row * list_view_row2_height_shown()), &data);
     }
 }
 
@@ -998,7 +998,7 @@ static void draw_search_results(const wx_snapshot_t *v)
         data.name = marked;
         data.sub = sub;
         data.selected = (index == search_selected);
-        list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
+        list_view_draw_row2(LIST_VIEW_TOP + (row * list_view_row2_height_shown()), &data);
     }
     if (((search_page + 1) * WX_LIST_PER_PAGE) < search_total) {
         snprintf(footer, sizeof(footer), text(TEXT_YSF_ROOMS_OF),
@@ -1050,7 +1050,7 @@ static void draw_favorites(void)
         data.name = name;
         data.sub = sub;
         data.selected = ((first + row) == favorite_selected);
-        list_view_draw_row2(LIST_VIEW_TOP + (row * LIST_VIEW_ROW2_HEIGHT), &data);
+        list_view_draw_row2(LIST_VIEW_TOP + (row * list_view_row2_height_shown()), &data);
     }
     draw_text(WIDGET_SAFE, FOOTER_Y, text(TEXT_YSF_FAV_REMOVE), &font_roboto14, FONT_ALIGN_LEFT,
               THEME_COLOUR_TEXT_SECOND);

@@ -112,12 +112,18 @@ static void ack_enqueue(const char *to, const char *msgno, bool reject)
     strncpy(ack_queue[ack_count].msgno, msgno, APRS_MSGNO_MAX);
     ack_queue[ack_count].msgno[APRS_MSGNO_MAX] = 0;
     ack_queue[ack_count].reject = reject;
+    ack_queue[ack_count].satellite = aprs_message_satellite_now();
     ack_count++;
 }
 
 // Try to send a single pending ACK. Returns true if sent (or rejected by radio busy deferral logic handled below).
 static bool ack_send_one(void)
 {
+    while ((ack_count > 0) && (ack_queue[0].satellite != aprs_message_satellite_now())) {
+        memmove(&ack_queue[0], &ack_queue[1], sizeof(aprs_ack_pending_t) * (ack_count - 1));
+        ack_count--;
+        memset(&ack_queue[ack_count], 0, sizeof(aprs_ack_pending_t));
+    }
     if (ack_count == 0) {
         return false;
     }
@@ -321,6 +327,7 @@ bool aprs_msg_send(const char *addressee, const char *text, const char *msgno)
     }
     outbound.tries = 0;
     outbound.acked = false;
+    outbound.satellite = aprs_message_satellite_now();
     outbound.active = true;
     outbound.next_ms = systime_get_ms(); // the input task sends it at its next tick (aprs_msg_tick)
     aprs_msg_last_out_status = APRS_MSG_STATUS_PENDING;
@@ -338,7 +345,11 @@ void aprs_msg_tick(void)
         ack_send_one();
     }
 
-    // Outbound retries
+    // Outbound retries: through a satellite, it ends with the pass or when its screen left
+    if (outbound.active && (outbound.satellite != aprs_message_satellite_now())) {
+        outbound.active = false;
+        aprs_msg_last_out_status = (outbound.tries > 0) ? APRS_MSG_STATUS_PENDING : APRS_MSG_STATUS_FAILED;
+    }
     if (outbound.active) {
         if (outbound.acked) {
             // ACK came back (handled in aprs_msg_on_packet)
@@ -381,6 +392,18 @@ void aprs_msg_tick(void)
         }
     } else {
         busy_stall = 0;
+    }
+}
+
+void aprs_msg_cancel(void)
+{
+    if (outbound.active) {
+        outbound.active = false;
+        aprs_msg_last_out_status = (outbound.tries > 0) ? APRS_MSG_STATUS_PENDING : APRS_MSG_STATUS_FAILED;
+    }
+    while (ack_count > 0) {
+        ack_count--;
+        memset(&ack_queue[ack_count], 0, sizeof(aprs_ack_pending_t));
     }
 }
 
