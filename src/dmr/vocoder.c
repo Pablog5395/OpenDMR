@@ -147,6 +147,8 @@ void overlay_use(int which)
         overlay = OVERLAY_IDENT; // the same: the mode identification receiver's
     } else if (which == OVERLAY_TETRA) {
         overlay = OVERLAY_TETRA; // the same: the TETRA receiver's
+    } else if (which == OVERLAY_ACARS) {
+        overlay = OVERLAY_ACARS; // the same: the ACARS receiver's
     }
 }
 

@@ -306,6 +306,13 @@ uint8_t fd68xx_am_gain_step(void)
     return am_gains[am_gain.at].db;
 }
 
+void fd68xx_am_wide(void)
+{
+    if (am_on) {
+        trx_spi_write(REG_BANDWIDTH, BANDWIDTH_SSB);
+    }
+}
+
 void fd68xx_set_bandwidth(trx_bandwidth_t bandwidth)
 {
     static const uint16_t values[] = {

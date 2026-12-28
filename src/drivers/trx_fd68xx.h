@@ -79,6 +79,7 @@ void fd68xx_set_volume(uint8_t rx_volume); // the receive level as the stock fir
 void fd68xx_set_bandwidth(trx_bandwidth_t bandwidth);
 void fd68xx_am_gain_reset(void);   // AM: the gain from the top again (a new frequency)
 uint8_t fd68xx_am_gain_step(void); // AM, every 25 ms: the gain from the RSSI; the dB taken off (0 outside AM)
+void fd68xx_am_wide(void);         // AM: the wide channel filter (2400 Hz MSK / ACARS)
 void fd68xx_idle(void);
 void fd68xx_set_frequency(uint32_t frequency); // the frequency words 0x38 / 0x39 (10 Hz units)
 void fd68xx_tune(uint32_t frequency);          // receiving, a little apart: not through idle (trx_driver.h)
