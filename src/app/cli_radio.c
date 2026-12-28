@@ -32,6 +32,9 @@
 #include <string.h>
 #include "acars_radio.h"
 #include "acars_store.h"
+#include "alarm_tone.h"
+#include "aprs_radio.h"
+#include "weather_store.h"
 #include "codeplug.h"
 #include "radio.h"
 #include "radio_hooks.h"
@@ -134,6 +137,22 @@ static void state_acars(cli_out_t *out)
     }
 }
 
+// "weather": the alarm tone (ms so far), its squelch open, SAME headers and ends heard; the alerts kept, the newest one
+static void state_weather(cli_out_t *out)
+{
+    static weather_alert_t a;
+
+    cli_put(out, "weather_alarm", "%lu %d %lu %lu", (unsigned long)aprs_radio_alarm_ms(), alarm_tone_open() ? 1 : 0,
+            (unsigned long)aprs_radio_same_stats.headers, (unsigned long)aprs_radio_same_stats.ends);
+    weather_store_open();
+    cli_put(out, "weather_kept", "%d", weather_store_count());
+    if (weather_store_get(0, &a)) {
+        cli_put(out, "weather_last", "%lu %lu %d %.3s %.3s %u %.6s %u %.8s %u", (unsigned long)a.seq,
+                (unsigned long)a.frequency, (int)a.dbm, a.originator, a.event, (unsigned)a.areas, a.area[0],
+                (unsigned)a.valid_min, a.from, (unsigned)a.copies);
+    }
+}
+
 static void state_call(cli_out_t *out);
 
 const cli_state_t cli_radio_states[] = {
@@ -143,6 +162,7 @@ const cli_state_t cli_radio_states[] = {
     {"call", state_call},
     {"ysf", state_ysf},
     {"acars", state_acars},
+    {"weather", state_weather},
     {NULL, NULL},
 };
 
