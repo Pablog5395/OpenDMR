@@ -94,14 +94,6 @@ const char *codeplug_mode_name(uint8_t mode);
 // the mode key's order: FM, AM, USB, LSB, DMR, P25, NXDN, M17, YSF, D-STAR, TETRA
 uint8_t codeplug_mode_step(uint8_t mode, int direction);
 
-// Frequency band info (min/max in 10 Hz, transmit allowed, receive only / extended)
-typedef struct {
-    uint32_t min;    // lowest frequency (10 Hz)
-    uint32_t max;    // highest frequency (10 Hz)
-    bool tx;         // transmit allowed in this band
-    bool extended;   // extended RX band (180-200 MHz, 520-999 MHz), receive only
-} codeplug_band_t;
-
 // A channel as stored (56 bytes), then two values worked out when it is read
 typedef struct {
     char name[CODEPLUG_NAME_LENGTH]; // 0xFF filled
@@ -141,10 +133,8 @@ typedef struct {
 
 // not_in_codeplug_flag: the channel only received to tell its digital mode (ident_radio.c, mode DMR for the RF set-up)
 #define CODEPLUG_IDENTIFY 0x80
-// ... the speaker closed on it, whatever is received (FM: the VFO scan looking what a signal is, scan_ident.c)
 #define CODEPLUG_SILENT   0x40
-// ... an AM channel with the ACARS receiver on it (acars_screen.c; CODEPLUG_SILENT with it)
-#define CODEPLUG_ACARS    0x20
+#define CODEPLUG_ACARS    0x20 // ... an AM channel with the ACARS receiver on it
 
 // P25 channels (and VFOs): the NAC, 12 bits, in the bytes DMR's colour code and the unused one hold (P25 has no colour
 // code): low 8 bits in tx_colour, high 4 in unused2 with 0xA0 over them (0x00 / 0xFF from the CPS: not set, 293)
@@ -270,11 +260,6 @@ static inline void codeplug_set_dstar_via_repeater(codeplug_channel_t *channel, 
     channel->tx_colour = (uint8_t)(repeater | (on ? 1 : 0));
     channel->unused2 = CODEPLUG_DSTAR_TAG;
 }
-static inline void codeplug_set_dstar_repeater(codeplug_channel_t *channel, int repeater) // via that one
-{
-    channel->tx_colour = (uint8_t)(((repeater & 0x3F) << 1) | 1);
-    channel->unused2 = CODEPLUG_DSTAR_TAG;
-}
 
 typedef struct {
     char name[CODEPLUG_NAME_LENGTH];
@@ -311,6 +296,11 @@ bool codeplug_get_zone(int number, codeplug_zone_t *zone);
 // a full or invalid zone, the channel already there / not in use, or a flash error. Never reorders: the last-used
 // positions of the zone keep meaning the same thing.
 bool codeplug_add_channel_to_zone(int zone_number, int channel);
+// A new zone in the first free place (after the last one used when there is room), with its name and no channels: the
+// place it shows at in the zone list (0 ..), -1: no room, an empty name or the flash write
+int codeplug_zone_create(const char *name);
+// The name of a zone of the list (as codeplug_get_zone()); false: "all channels", an empty name or the flash write
+bool codeplug_zone_rename(int zone_number, const char *name);
 
 // The channel last used in a zone: its position in the zone (0 ..); in "all channels" (index -1) its number (1 ..)
 int codeplug_get_last_used_channel(int zone_index);
@@ -452,18 +442,39 @@ bool codeplug_write_channel(int number, const codeplug_channel_t *channel);
 // A new channel in the first free number, marked in use (not added to a zone); its number, 0: none free / error
 int codeplug_write_new_channel(const codeplug_channel_t *channel);
 
-// The VFOs are stored as channels after the "EEPROM" channels. A VFO out of the bands is read as 144 MHz FM (the main
-// firmware's settingsVFOSanityCheck()).
+// The VFOs are stored as channels after the "EEPROM" channels. A VFO out of the bands (the extended ones included) is
+// read as 144 MHz FM (the main firmware's settingsVFOSanityCheck()). A VFO in an extended band is kept when the option
+// is off, and can be used again when it is turned on.
 bool codeplug_read_vfo(int vfo, codeplug_channel_t *channel);
 bool codeplug_write_vfo(int vfo, const codeplug_channel_t *channel);
 
 // The power (libre_dmr_power: 1 - 10) into every channel in use and both VFOs; the channel count, -1: error
 int codeplug_set_all_power(uint8_t power);
 
+// A band of the radio, in 10 Hz: the receive and transmit bands of the hardware, and the receive only ones the
+// "Extended RX" option opens (extended; never transmit)
+typedef struct {
+    uint32_t min;
+    uint32_t max;
+    bool tx;
+    bool extended;
+} codeplug_band_t;
+// The bands in use now (the extended ones only with the option on), in ascending frequency
+int codeplug_band_count(void);
+const codeplug_band_t *codeplug_band(int index);
+
 // The frequency (10 Hz) is in one of the bands of the radio (RADIO_HARDWARE_FREQUENCY_BANDS of the main firmware)
 bool codeplug_frequency_is_valid(uint32_t frequency);
 
-// ... and the radio may transmit there (not in the receive only aviation band, 108 - 137 MHz)
+// ... and the radio may transmit there (not in the receive only aviation band, 108 - 137 MHz, nor in an extended one)
 bool codeplug_frequency_can_transmit(uint32_t frequency);
+
+// The frequency is in an extended band, whether the option is on or not (a stored channel or VFO is not lost when it
+// is turned off)
+bool codeplug_frequency_is_extended(uint32_t frequency);
+// The mode may be used on the frequency: the extended bands are analog only (FM, AM, USB, LSB)
+bool codeplug_frequency_supports_mode(uint32_t frequency, uint8_t mode);
+// codeplug_mode_step() skipping the modes the frequency does not take
+uint8_t codeplug_mode_step_for_frequency(uint32_t frequency, uint8_t mode, int direction);
 
 #endif
