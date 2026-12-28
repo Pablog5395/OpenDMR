@@ -46,11 +46,13 @@
  *
  * Transmit, direct mode (Rx == Tx: soft_transmit()): the recording off, the bursts made here (dmr_l2.c) and sent
  * through the P25 physical layer's FIFO, whose 30 ms blocks of 144 symbols are DMR's timeslots: ours the burst's 132
- * symbols centred in it (10.2.3.1: 6 symbols of guard each side), the other one empty. The voice LC header (one: the
- * transmitter keyed once the first burst's first two AMBE frames are encoded, so the burst follows it at once), the
- * voice superframes (A the voice SYNC; B - E the LC embedded; F the null message), the last one finished with silence
- * after the PTT, then the terminator with LC. The FIFO run dry (zeros sent) an odd number of blocks: one more put in,
- * the bursts kept in their timeslot.
+ * symbols centred in it (10.2.3.1: 6 symbols of guard each side), the other one empty. In direct mode the voice LC
+ * header is sent three times before the voice, as the stock DM-32 does (TX_START_1/3/5): one header was missed by
+ * original DM-32 receivers, which then did not start the call. The transmitter is keyed once two AMBE frames of the
+ * first voice burst are encoded, so the headers and the voice follow without a gap. The voice superframes (A the voice
+ * SYNC; B - E the LC embedded; F the null message), the last one finished with silence after the PTT, then the
+ * terminator with LC. The FIFO run dry (zeros sent) an odd number of blocks: one more put in, the bursts kept in their
+ * timeslot.
  *
  * Transmit, repeater mode (Rx != Tx, ETSI TS 102 361-1 4.4.1, 5.2.2.2): the MS's timing is the repeater's. Its bursts
  * (a BS sync, the timeslot from the CACH) are followed as received; once DL_RUN of them in a row, the last fresh and one
@@ -105,8 +107,9 @@
 #define BURST_LOG     32   // the last bursts, for tools over the cable
 #define A_MSE_MAX     77   // an A without its SYNC taken (the sync missed) when its symbols fit under 0.30 level^2
                            // (Q8): noise is 0.31 - 0.45, a signal at -116 dBm 0.12 - 0.2
-#define TX_HEADERS    1    // voice LC headers before the voice: one (ETSI TS 102 361-1 5.1.2.2, conventional: "a voice
-                           // LC header shall be sent", burst A immediately after it); three cost ~120 ms more delay
+#define TX_HEADERS_DMO 3   // direct mode: voice LC headers before the voice, as the stock DM-32 sends (TX_START_1/3/5);
+                           // one was often missed by original DM-32 receivers (the call did not start, or only sometimes)
+#define TX_HEADERS_RMO 1   // repeater mode: one (measured with the hotspot; it keeps the PTT-to-speaker delay short)
 #define TX_KEY_AFTER  2    // the transmitter keyed once this many AMBE frames of the first burst are encoded: the
                            // header goes out while the third is, the burst ready ~50 ms before it is due. After the
                            // first only, 1 call in 12 ran the FIFO dry between the header and the burst (2026-11-20)
@@ -685,7 +688,8 @@ static void soft_transmit(bool rmo, uint32_t reset_at)
     dmr_soft_tx_stats[1] = dmr_soft_tx_stats[2] = 0;
     dmr_full_lc_make(lc, DMR_MASK_VOICE_LC_HEADER, full);
     dmr_burst_data(b, full, cc, DMR_DT_VOICE_LC_HEADER, DMR_SYNC_MS_DATA);
-    for (int i = 0; i < TX_HEADERS; i++) {
+    int headers = rmo ? TX_HEADERS_RMO : TX_HEADERS_DMO;
+    for (int i = 0; i < headers; i++) {
         put_burst(b);
         p25_ev_log(33, (uint16_t)i); // the delay log (p25_radio.c): a voice LC header into the FIFO
     }
