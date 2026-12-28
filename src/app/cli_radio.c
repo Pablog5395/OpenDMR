@@ -555,21 +555,9 @@ static void run_spectrum(cli_args_t *args, cli_out_t *out)
     reply_accepted(out, radio_sweep_start(&sweep, 0));
 }
 
-
-    if (args->count != 1) {
-        cli_error(out, "args");
-        return;
-    }
-    freq = strtoul(args->word[0], &end, 10);
-    if ((*end != '\0') || (freq == 0)) {
-        cli_error(out, args->word[0]);
-        return;
-    }
-    radio_tx_retune((uint32_t)freq);
-    cli_ok(out);
-}
-
 const cli_command_t cli_radio_commands[] = {
     {"ssb fm", "", run_ssb_fm},
     {"ssb off", "", run_ssb_off},
     {"spectrum", "", run_spectrum},
+    {NULL, NULL, NULL},
+};

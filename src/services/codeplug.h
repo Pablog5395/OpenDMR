@@ -94,6 +94,14 @@ const char *codeplug_mode_name(uint8_t mode);
 // the mode key's order: FM, AM, USB, LSB, DMR, P25, NXDN, M17, YSF, D-STAR, TETRA
 uint8_t codeplug_mode_step(uint8_t mode, int direction);
 
+// Frequency band info (min/max in 10 Hz, transmit allowed, receive only / extended)
+typedef struct {
+    uint32_t min;    // lowest frequency (10 Hz)
+    uint32_t max;    // highest frequency (10 Hz)
+    bool tx;         // transmit allowed in this band
+    bool extended;   // extended RX band (180-200 MHz, 520-999 MHz), receive only
+} codeplug_band_t;
+
 // A channel as stored (56 bytes), then two values worked out when it is read
 typedef struct {
     char name[CODEPLUG_NAME_LENGTH]; // 0xFF filled

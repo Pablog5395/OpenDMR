@@ -91,9 +91,12 @@
 #include "quick_keys.h"
 #include "tx_target.h"
 #include "ysf_hash.h"
+#include "ysf_wiresx.h"
+#include "ysf_wiresx_screen.h"
 #include "number_entry.h"
 #include "freq_entry.h"
 #include "fm_radio.h"
+#include "freq_copy_screen.h"
 #include "scan.h"
 #include "scan_view.h"
 #include "scan_ident.h"
@@ -102,7 +105,6 @@
 #include "aprs.h"
 #include "options.h"
 #include "extra_options.h"
-#include "scan_zones.h"
 #include "group_pick.h"
 #include "dstar_your.h"
 #include "dstar_radio.h"
@@ -128,11 +130,6 @@
 #define STEP_MARK_ROWS 5
 #define TONE_Y         192 // the chips: DMR the TG; FM the tone and the squelch
 #define S_METER_Y   250
-// The scan's page without the spectrum
-#define PLAIN_FREQ_Y     72
-#define PLAIN_STATE_Y    128
-#define PLAIN_INFO_Y     192
-#define PLAIN_INFO_PITCH 24
 
 // The same index means another step in USB and LSB: theirs start at 100 Hz, to tune a voice in (#471). 8.33 kHz last
 // (#636, the stored indexes kept); USB and LSB have no 9th
@@ -202,7 +199,6 @@ static bool scan_stops;    // a signal stops the scan (EXTRA_OPTION_SCAN_STOPS);
 static int16_t scan_cursor; // the cursor's bin while it sweeps on (the knob moves it)
 static bool menu_down;      // MENU pressed while scanning: its release opens the scan page's menu, held: the cursor
 static int8_t scan_resume;  // the scan page's menu open: the scan's direction, to scan again when back (0: none)
-static bool sweep_page;     // the scan's picture: the spectrum (scan_spectrum()); false: draw_scan_plain()
 static bool sweep_paused;   // UP / DOWN while it sweeps: the sweep held (the bars and waterfall kept), again: on
 static uint32_t sweep_at;   // the sweep's frequency for this frame (draw() runs per strip: taken at the top one)
 static digit_entry_t entry = {
@@ -669,8 +665,7 @@ static void scan_begin(int direction)
         v->rx_freq = (direction > 0) ? low : high; // into the range
         changed();
     }
-    sweep_page = scan_spectrum();
-    scan_stops = !sweep_page || extra_option(EXTRA_OPTION_SCAN_STOPS); // no cursor to pick one without the spectrum
+    scan_stops = extra_option(EXTRA_OPTION_SCAN_STOPS);
     scan_start(&scan, scan_dwell(), direction);
     scan_view_start(&scan_page, false, low, high);
     scan_page.near = 2U * vfo_screen_step_of(v); // a signal's points beside it: one recent signal
@@ -854,7 +849,7 @@ static void toggle_mode(void)
 
     uint8_t old_mode = v->mode;
 
-    v->mode = codeplug_mode_step(v->mode, 1);
+    v->mode = codeplug_mode_step_for_frequency(v->rx_freq, v->mode, 1);
     vfo_screen_step_mode_changed(v, old_mode);
     ui_key_beep((v->mode == CODEPLUG_MODE_FM) ? SOUND_KEY_FIRST_ITEM : SOUND_KEY);
     changed();
@@ -1060,6 +1055,15 @@ static bool do_action(keymap_action_t action)
         case KEYMAP_FM_RADIO:
             ui_push(&fm_radio_screen, NULL);
             return false;
+        case KEYMAP_WIRESX:
+            if (vfo()->mode != CODEPLUG_MODE_YSF) {
+                return false;
+            }
+            ui_push(&ysf_wiresx_screen, NULL);
+            return false;
+        case KEYMAP_FREQ_COPY:
+            ui_push(&freq_copy_screen, NULL);
+            return true;
         case KEYMAP_LOCK:
             lock_screen_lock(true, lock_screen_is_ptt_locked());
             return true;
@@ -1162,31 +1166,13 @@ static void format_mhz_short(uint32_t frequency, char *out, size_t size);
 
 static void menu_stops_format(char *buffer, size_t size)
 {
-    bool on = !scan_spectrum() || extra_option(EXTRA_OPTION_SCAN_STOPS);
-
-    snprintf(buffer, size, "%s", text(on ? TEXT_ON : TEXT_OFF));
-}
-
-static void menu_spectrum_format(char *buffer, size_t size)
-{
-    snprintf(buffer, size, "%s", text(scan_spectrum() ? TEXT_ON : TEXT_OFF));
-}
-
-static void menu_spectrum_change(int direction, uint8_t modifiers)
-{
-    (void)direction;
-    (void)modifiers;
-    scan_spectrum_set(!scan_spectrum());
+    snprintf(buffer, size, "%s", text(extra_option(EXTRA_OPTION_SCAN_STOPS) ? TEXT_ON : TEXT_OFF));
 }
 
 static void menu_stops_change(int direction, uint8_t modifiers)
 {
     (void)direction;
     (void)modifiers;
-    if (!scan_spectrum()) {
-        ui_key_beep(SOUND_ERROR); // it always stops then
-        return;
-    }
     extra_option_set(EXTRA_OPTION_SCAN_STOPS, !extra_option(EXTRA_OPTION_SCAN_STOPS));
 }
 
@@ -1348,7 +1334,6 @@ static void menu_step_change(int direction, uint8_t modifiers)
 }
 
 static const ui_custom_t menu_stops = {menu_stops_format, menu_stops_change, NULL, true};
-static const ui_custom_t menu_spectrum = {menu_spectrum_format, menu_spectrum_change, NULL, true};
 static const ui_custom_t menu_threshold = {menu_threshold_format, menu_threshold_change, NULL, false};
 static const ui_custom_t menu_low = {menu_low_format, menu_low_change, menu_low_select, false};
 static const ui_custom_t menu_high = {menu_high_format, menu_high_change, menu_high_select, false};
@@ -1364,7 +1349,6 @@ static const ui_custom_t menu_identify = {scan_ident_kinds_format, NULL, menu_id
 static const ui_item_t scan_menu_items[] = {
     {TEXT_IDENTIFY, ICONS_COUNT, UI_ITEM_CUSTOM, &menu_identify, NULL},
     {TEXT_SCAN_FOUND, ICONS_COUNT, UI_ITEM_SCREEN, &pick_list_screen, (void *)&scan_ident_found_list},
-    {TEXT_SCAN_SPECTRUM, ICONS_COUNT, UI_ITEM_CUSTOM, &menu_spectrum, NULL},
     {TEXT_SCAN_STOP_ON_SIGNAL, ICONS_COUNT, UI_ITEM_CUSTOM, &menu_stops, NULL},
     {TEXT_SCAN_MODE, ICONS_COUNT, UI_ITEM_CHOICE, &options_scan_mode, NULL},
     {TEXT_SCAN_DELAY, ICONS_COUNT, UI_ITEM_NUMBER, &options_scan_delay, NULL},
@@ -1410,30 +1394,28 @@ static bool handle_event(const ui_event_t *ev)
                 return true;
             }
             /* The scan page's arrows: UP / DOWN the threshold; LEFT / RIGHT hold the sweep and go on (RIGHT up, LEFT
-               down), on a signal they go on as UP / DOWN do in the scan (scan_key(): the channel scan keeps those).
-               Without the spectrum UP / DOWN do as RIGHT / LEFT */
+               down), on a signal they go on as UP / DOWN do in the scan (scan_key(): the channel scan keeps those) */
             ui_event_t arrow = *ev;
-            bool vertical = (ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN);
-            bool along = (ev->key == UI_KEY_LEFT) || (ev->key == UI_KEY_RIGHT) || (vertical && !sweep_page);
-            bool up = (ev->key == UI_KEY_RIGHT) || (ev->key == UI_KEY_UP);
+            bool horizontal = (ev->key == UI_KEY_LEFT) || (ev->key == UI_KEY_RIGHT);
 
-            if ((scan.active || scan.stopped) && (ev->modifiers == 0) && vertical && sweep_page) {
+            if ((scan.active || scan.stopped) && (ev->modifiers == 0) &&
+                ((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN))) {
                 if ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_REPEAT)) {
                     scan_threshold_step((ev->key == UI_KEY_UP) ? 1 : -1);
                 }
                 return true;
             }
-            if (scan.active && identifying && along && (ev->modifiers == 0)) { // on, not waiting for what it is
+            if (scan.active && identifying && horizontal && (ev->modifiers == 0)) { // on, not waiting for what it is
                 if (ev->type == UI_EVENT_KEY_PRESS) {
-                    scan.direction = (int8_t)(up ? 1 : -1);
+                    scan.direction = (int8_t)((ev->key == UI_KEY_RIGHT) ? 1 : -1);
                     sweep_past(scan_ident_frequency(), scan_ident_dbm());
                 }
                 return true;
             }
-            if (scan.active && sweeping && along && (ev->modifiers == 0)) {
+            if (scan.active && sweeping && horizontal && (ev->modifiers == 0)) {
                 if (ev->type == UI_EVENT_KEY_PRESS) {
                     if (sweep_paused) {
-                        scan.direction = (int8_t)(up ? 1 : -1);
+                        scan.direction = (int8_t)((ev->key == UI_KEY_RIGHT) ? 1 : -1);
                         sweep_from((sweep_at != 0) ? sweep_at : vfo()->rx_freq, 0);
                     } else {
                         sweep_at = radio_sweep_position();
@@ -1443,8 +1425,8 @@ static bool handle_event(const ui_event_t *ev)
                 }
                 return true;
             }
-            if ((scan.active || scan.stopped) && along && (ev->modifiers == 0)) {
-                arrow.key = up ? UI_KEY_UP : UI_KEY_DOWN; // the scan's go on
+            if ((scan.active || scan.stopped) && horizontal && (ev->modifiers == 0)) {
+                arrow.key = (ev->key == UI_KEY_RIGHT) ? UI_KEY_UP : UI_KEY_DOWN; // the scan's go on
             }
             switch (scan_key(&scan, &arrow)) {
                 case SCAN_KEY_SKIP:
@@ -1681,12 +1663,6 @@ static void draw_frequency(int32_t card_y, bool is_tx, uint32_t frequency, unsig
     font_draw_text(FREQ_IN_X, card_y + 3, text(is_tx ? TEXT_UI_TX : TEXT_UI_RX), &font_roboto12_bold, FONT_ALIGN_LEFT,
                    colour);
     draw_text(FB_WIDTH - WIDGET_SAFE - 8, card_y + 3, "MHz", FREQ_UNIT_FONT, FONT_ALIGN_RIGHT, THEME_COLOUR_TEXT_DIM);
-    if (!is_tx && (vfo()->mode == CODEPLUG_MODE_FM) && (frame_heard_tone() != CODEPLUG_CSS_NONE)) {
-        // the tone the signal received carries (#747): read only without a receive tone set
-        tones_format(frame_heard_tone(), buffer, sizeof(buffer));
-        draw_text(FREQ_IN_X + font_text_width(&font_roboto12_bold, text(TEXT_UI_RX)) + 8, card_y + 3, buffer,
-                  FREQ_UNIT_FONT, FONT_ALIGN_LEFT, THEME_COLOUR_RX);
-    }
     digit_entry_format_frequency(frequency, buffer, sizeof(buffer));
     if (selected && digit_entry_active(&entry)) {
         (void)digit_entry_draw_freq(&entry, FREQ_IN_X, y, style); // its own cursor
@@ -1701,67 +1677,6 @@ static void draw_frequency(int32_t card_y, bool is_tx, uint32_t frequency, unsig
 }
 
 static void draw_mode_bar(const codeplug_channel_t *v);
-
-// Where the scan is: the sweep's place, the signal it identifies, else the VFO's frequency
-static uint32_t scan_frequency(const codeplug_channel_t *v)
-{
-    if (identifying) {
-        return scan_ident_frequency();
-    }
-    return (sweeping && (sweep_at != 0)) ? sweep_at : v->rx_freq;
-}
-
-// The scan's state in words (scan_card_fill()), its sweep's too
-static void scan_state(scan_card_t *card, char *title, size_t size)
-{
-    scan_card_fill(&scan, card, title, size);
-    if (sweep_paused || identifying) {
-        snprintf(title, size, "%s", text(identifying ? TEXT_IDENTIFYING : TEXT_SCAN_PAUSED));
-        card->arrow = 0;
-        if (sweep_paused) {
-            card->colour = THEME_COLOUR_ACCENT;
-            card->hint = text(TEXT_SCAN_HINT_SIGNAL);
-        }
-    }
-}
-
-// The scan page without the spectrum (#747): the frequency large, the scan's state and keys under it, on a signal what
-// it is, the S meter. Text only, no cards
-static void draw_scan_plain(const codeplug_channel_t *v, const scan_view_page_t *page, scan_card_t *card)
-{
-    char buffer[40];
-    unsigned skipped = scan_skipped_frequencies.count + scan_skip_count();
-    s_meter_data_t meter = {.compact = true, .active = true};
-
-    header_line_draw(HEADER_LINE_Y, (vfo_screen_current() == 0) ? "VFO A" : "VFO B", page->right);
-    digit_entry_format_frequency(page->cursor, buffer, sizeof(buffer));
-    (void)freq_text_draw(WIDGET_SAFE, PLAIN_FREQ_Y, buffer, &FREQ_STYLE_VFO, THEME_COLOUR_TEXT);
-
-    if (skipped != 0) { // nuisance delete: how many are left out
-        snprintf(buffer, sizeof(buffer), "%s %u", text(TEXT_SCAN_SKIPPED), skipped);
-        card->right = buffer;
-    }
-    scan_plain_draw(PLAIN_STATE_Y, FREQ_CARD_H, card);
-
-    if (page->info_title != NULL) { // a digital call: who, to whom
-        int32_t x = WIDGET_SAFE + font_text_width(&font_roboto17_bold, page->info_title) + 8;
-
-        draw_text(WIDGET_SAFE, PLAIN_INFO_Y, page->info_title, &font_roboto17_bold, FONT_ALIGN_LEFT, THEME_COLOUR_RX);
-        if (page->info_text != NULL) {
-            draw_text_fitted(x, PLAIN_INFO_Y, page->info_text, &font_roboto17, FB_WIDTH - WIDGET_SAFE - x,
-                             THEME_COLOUR_TEXT_LABEL);
-        }
-        if (page->info_line != NULL) {
-            draw_text_fitted(WIDGET_SAFE, PLAIN_INFO_Y + PLAIN_INFO_PITCH, page->info_line, &font_roboto17,
-                             FB_WIDTH - (2 * WIDGET_SAFE), THEME_COLOUR_TEXT);
-        }
-    } else if (page->chips[1] != NULL) { // FM: the tone (the mode and the bandwidth: in the bottom bar)
-        draw_text(WIDGET_SAFE, PLAIN_INFO_Y, page->chips[1], &font_roboto17_bold, FONT_ALIGN_LEFT, THEME_COLOUR_RX);
-    }
-    vfo_screen_signal(&meter);
-    s_meter_draw(S_METER_Y, &meter);
-    draw_mode_bar(v);
-}
 
 // While scanning (and stopped on a signal): the scan page (scan_view.h) instead of the VFO's, its range in the header,
 // the scan's state in the bottom bar
@@ -1787,37 +1702,38 @@ static void draw_scan_page(const codeplug_channel_t *v)
     format_mhz_short(low, low_text, sizeof(low_text));
     format_mhz_short(high, high_text, sizeof(high_text));
     snprintf(range, sizeof(range), "%s - %s", low_text, high_text);
-    scan_state(&card, state, sizeof(state)); // its title: the state, in the header after the VFO
+    scan_card_fill(&scan, &card, state, sizeof(state)); // its title: the state, in the header after the VFO
+    if (sweep_paused || identifying) {
+        snprintf(state, sizeof(state), "%s", text(identifying ? TEXT_IDENTIFYING : TEXT_SCAN_PAUSED));
+    }
     snprintf(name, sizeof(name), "VFO %c  %s", (vfo_screen_current() == 0) ? 'A' : 'B', state);
     page.left = name;
     page.right = range;
     page.threshold = scan_threshold();
     page.identified = scan_ident_on() ? scan_ident_row : NULL;
+    if (fb_window_rows(0, 1) && !sweep_paused) { // the frame's first strip: the sweep's place for all of it
+        sweep_at = radio_sweep_position();
+    }
     if (sweeping_on()) { // the cursor where the knob put it
         page.cursor = cursor_frequency();
     } else if (sweeping || !scan_on_signal(&scan)) { // stopping on signals: the cursor goes with the sweep (or checks)
-        page.cursor = scan_frequency(v);
+        page.cursor = identifying ? scan_ident_frequency() : ((sweeping && (sweep_at != 0)) ? sweep_at : v->rx_freq);
     } else { // standing on a signal: the stop
         page.cursor = v->rx_freq;
         page.stop = v->rx_freq;
         page.frequency = v->rx_freq;
         page.dbm = radio_signal_dbm();
-        if (qso_panel_summary(v->mode, &summary)) {
+        if (qso_panel_summary(v->mode, codeplug_colour_code(v), &summary)) {
             page.info_title = summary.title;
             page.info_text = summary.text[0] ? summary.text : NULL;
             page.info_line = summary.line[0] ? summary.line : NULL;
-        } else { // FM (a digital mode before its caller is known): mode and bandwidth, the VFO's tone or the heard one
+        } else { // FM (a digital mode before its caller is known): the mode and bandwidth, the VFO's tone
             snprintf(mode_text, sizeof(mode_text), "%s %s", codeplug_mode_name(v->mode),
                      ((v->mode == CODEPLUG_MODE_FM) && (v->flag4 & FLAG4_BANDWIDTH_25K)) ? "25K" : "12.5K");
             page.chips[0] = mode_text;
-            tones_format((v->rx_tone != CODEPLUG_CSS_NONE) ? v->rx_tone : frame_heard_tone(), tone_text,
-                         sizeof(tone_text));
+            tones_format(v->rx_tone, tone_text, sizeof(tone_text));
             page.chips[1] = tone_text[0] ? tone_text : NULL;
         }
-    }
-    if (!sweep_page) {
-        draw_scan_plain(v, &page, &card);
-        return;
     }
     digit_entry_format_frequency(page.cursor, cursor_text, sizeof(cursor_text));
     page.cursor_label = cursor_text;
@@ -1845,7 +1761,7 @@ static void draw(void)
 
     if ((v->mode == CODEPLUG_MODE_DMR) && !digit_entry_active(&entry) && frame_dmr_call(&call)) {
         snprintf(buffer, sizeof(buffer), "VFO %c", (vfo_screen_current() == 0) ? 'A' : 'B');
-        qso_panel_draw(&call, buffer, power_text(v));
+        qso_panel_draw(&call, buffer, codeplug_colour_code(v), power_text(v));
         return;
     }
     if ((v->mode == CODEPLUG_MODE_P25) && !digit_entry_active(&entry) && frame_p25_call(&p25) && p25.src_known) {
@@ -1890,9 +1806,6 @@ static void draw(void)
     }
     draw_status_bar(v);
     if (scan_card_shown(&scan)) {
-        if (fb_window_rows(0, 1) && !sweep_paused) { // the frame's first strip: the sweep's place for all of it
-            sweep_at = radio_sweep_position();
-        }
         draw_scan_page(stop_in_mode ? &radio_ch : v); // stopped at an identified signal: in its mode
         return;
     }
@@ -1902,11 +1815,35 @@ static void draw(void)
 
     snprintf(buffer, sizeof(buffer), "VFO %c", (vfo_screen_current() == 0) ? 'A' : 'B');
     snprintf(step_text, sizeof(step_text), "%s %u.%uk", text(TEXT_STEPFREQ), step / 100, (step % 100) / 10);
+    if (scan_card_shown(&scan) && (scan_skipped_frequencies.count + scan_skip_count())) {
+        // nuisance delete: how many are left out, instead of the step while scanning
+        snprintf(step_text, sizeof(step_text), "%s %u", text(TEXT_SCAN_SKIPPED),
+                 (unsigned)(scan_skipped_frequencies.count + scan_skip_count()));
+    }
     header_line_draw(HEADER_LINE_Y, buffer, step_text);
 
-    // The receive and the transmit frequencies, as large; the one the keys change white, its step digit underlined
+    // The receive and the transmit frequencies, as large; the one the keys change white, its step digit underlined. While
+    // scanning (and stopped on a signal), the scan's card with its range instead of the transmit one.
     draw_frequency(RX_CARD_Y, false, rx, step);
-    draw_frequency(TX_CARD_Y, true, tx, step);
+    if (scan_card_shown(&scan)) {
+        uint32_t low;
+        uint32_t high;
+        scan_card_t card;
+        char title[32];
+
+        char low_text[12];
+        char high_text[12];
+
+        scan_range(&low, &high);
+        format_mhz_short(low, low_text, sizeof(low_text)); // short: room for it beside the card's title (#528)
+        format_mhz_short(high, high_text, sizeof(high_text));
+        snprintf(buffer, sizeof(buffer), "%s - %s", low_text, high_text);
+        scan_card_fill(&scan, &card, title, sizeof(title));
+        card.right = buffer;
+        scan_card_draw(TX_CARD_Y, FREQ_CARD_H, &card);
+    } else {
+        draw_frequency(TX_CARD_Y, true, tx, step);
+    }
 
     // A row of chips: the TG or contact transmitted to and the mode's code (DMR, P25, NXDN, M17, YSF, D-STAR); the tone
     // and the squelch (FM, AM, SSB), or the monitor (#313) in its place. On a second line when they don't fit one
@@ -1963,7 +1900,7 @@ static void draw(void)
     }
     chip_row_draw(&chips, WIDGET_SAFE, TONE_Y, FB_WIDTH - (2 * WIDGET_SAFE), &font_roboto17);
     // the own GPS position (Display options, #681) on the chips' second line: when they fit one
-    if (extra_option(EXTRA_OPTION_OWN_POSITION) &&
+    if (extra_option(EXTRA_OPTION_OWN_POSITION) && (v->mode == CODEPLUG_MODE_FM) &&
         (chip_row_lines(&chips, &font_roboto17, FB_WIDTH - (2 * WIDGET_SAFE)) <= 1)) {
         own_position_draw(TONE_Y + CHIP_ROW_PITCH, OWN_POSITION_ROW_H, &font_roboto20);
     }
