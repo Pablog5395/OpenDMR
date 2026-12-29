@@ -753,4 +753,5 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_GROUP_RECEIVE] = "Received audio",
     [TEXT_GROUP_BEACON] = "Beacon",
     [TEXT_GROUP_SMART] = "SmartBeaconing",
+    [TEXT_KEY_BACKLIGHT] = "Backlight on / off",
 };

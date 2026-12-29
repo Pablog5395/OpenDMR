@@ -61,6 +61,7 @@ La barra inferior indica qué hacen las teclas en cada pantalla. En las listas: 
 | `SK2` solo | Volver a llamar al último grupo | — |
 | `SK1` solo | Radio FM de difusión | Igual |
 | `SK1 + #` | Bloquear teclado; de nuevo mientras está bloqueado: desbloquear | Igual |
+| `SK1 + ▶` | Luz de fondo sí/no (modo Manual) | Igual |
 | `SK2 + atrás` | Dual watch on; de nuevo: off (ver [8](#8-doble-escucha-dual-watch)) | Igual |
 | `SK1 + ▲ / ▼` | Scan ascendente / descendente | Igual |
 | `SK1 + 1` | APRS on/off | Igual |
@@ -475,7 +476,7 @@ Niveles de potencia: 50 mW, 500 mW, 1 W, 2 W, 3 W, 4 W, 5 W, 7 W, 10 W, +W-. Cad
 
 <img src="manual/es/options-display.png" alt="Opciones pantalla"> <img src="manual/es/options-display-2.png" alt="Opciones pantalla 2"> <img src="manual/es/options-display-3.png" alt="Opciones pantalla 3">
 
-- **Brillo**, **Brillo noch** (noche), **Brillo mín.** (luz cuando está «apagada»), **Modo** (Auto/Squelch/Manual/Botones), **Tiempo apagado**, **Noche auto**.
+- **Brillo**, **Brillo noch** (noche), **Brillo mín.** (luz cuando está «apagada»), **Modo** (Auto/Squelch/Manual/Botones), **Tiempo apagado**, **Noche auto**. En modo **Manual**, `SK1 + ▶` (**Luz de fondo sí/no** en Opc. teclas) enciende y apaga la luz desde cualquier pantalla, también con el teclado bloqueado; en los demás modos cualquier tecla la enciende.
 - **LEDs**, **Standby LED** (parpadeo verde cada 4 s sin recepción), **Zona horaria auto**, **Zona horaria** (paso de hora, cuarto con SK2), **Hora** (UTC/local).
 - **Lugar llamante** (ciudad/estado del llamante DMR; el país siempre se muestra), **P25 ID lookup**, **Últ. llamadas** (últimos dos llamantes en canal DMR/P25), **GPS en FM** (muestra la posición GPS propia en grados/minutos/segundos en canales FM y en la pantalla de transmisión FM; Sí por defecto).
 - **Hide freq** (Ocultar frec.: No / Dual Watch / Todo), **Style** (Estilo: Color / Classic), **Font size** (Tamaño letra: Normal / Large, menos filas y letra más grande en listas).

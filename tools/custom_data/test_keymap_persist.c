@@ -85,6 +85,14 @@ static keymap_binding_t alone(uint8_t key)
     return (keymap_binding_t){.key = key};
 }
 
+static keymap_action_t press_chord(uint8_t key, uint8_t modifiers, uint8_t screen)
+{
+    ui_event_t ev = {.type = UI_EVENT_KEY_PRESS, .key = key, .modifiers = modifiers};
+
+    (void)keymap_action(&ev, screen);
+    return keymap_action(&ev, screen);
+}
+
 /* ---- the areas ---- */
 
 static uint32_t kept_end; // the blocks before this must read the same after a save
@@ -425,6 +433,16 @@ static void v10_custom(keymap_binding_t *b)
     b[26] = (keymap_binding_t){.key = UI_KEY_8, .modifiers = UI_MODIFIER_SK2}; // P25_HOLD
 }
 
+static void v13_no_keys(keymap_binding_t *b)
+{
+    (void)b;
+}
+
+static void v13_taken(keymap_binding_t *b)
+{
+    b[KEYMAP_SCAN] = (keymap_binding_t){.key = UI_KEY_RIGHT, .modifiers = UI_MODIFIER_SK1};
+}
+
 int main(void)
 {
     const start_t no_room[] = {
@@ -471,12 +489,19 @@ int main(void)
         CHECK(custom_data_find(OTHER_TYPE, NULL) == 0, "a satellite block of length 0: another block found after it");
     }
 
-    // Nothing saved: the defaults (SK1 FM radio, SK1 + Up Scan up)
+    // Nothing saved: the defaults (SK1 FM radio, SK1 + Up Scan up, SK1 + Right Backlight)
     flashsim_reset();
     assert(flash_init());
     restart();
     CHECK(press(UI_KEY_SK1) == KEYMAP_FM_RADIO, "nothing saved: SK1 isn't FM radio");
     CHECK(keymap_binding(KEYMAP_SCAN).key == UI_KEY_UP, "nothing saved: Scan up isn't on SK1 + Up");
+    same(keymap_binding(KEYMAP_BACKLIGHT), UI_KEY_RIGHT, UI_MODIFIER_SK1, false, "nothing saved: Backlight");
+    CHECK((press_chord(UI_KEY_RIGHT, UI_MODIFIER_SK1, KEYMAP_SCREEN_CHANNEL) == KEYMAP_BACKLIGHT) &&
+              (press_chord(UI_KEY_RIGHT, UI_MODIFIER_SK1, KEYMAP_SCREEN_VFO) == KEYMAP_BACKLIGHT) &&
+              (press_chord(UI_KEY_RIGHT, UI_MODIFIER_SK1, KEYMAP_SCREEN_LOCKED) == KEYMAP_BACKLIGHT),
+          "SK1 + Right isn't Backlight on every screen");
+    CHECK(keymap_action_owns(KEYMAP_BACKLIGHT, &(ui_event_t){.type = UI_EVENT_KEY_RELEASE, .key = UI_KEY_RIGHT}),
+          "SK1 + Right release doesn't belong to Backlight");
 
     // The repair costs a sector write each, the break's own shared with the new block: 0x9000 - 0xF000
     fresh(&(start_t){"erases", blocks_then_zeros, false});
@@ -529,6 +554,14 @@ int main(void)
     same(keymap_binding(KEYMAP_P25_HOLD), UI_KEY_8, UI_MODIFIER_SK2, false, "v10 P25_HOLD");
     same(keymap_binding(KEYMAP_DUAL_WATCH), UI_KEY_RED, UI_MODIFIER_SK2, false, "v10 DUAL_WATCH");
     same(keymap_binding(KEYMAP_TG_LIST), UI_KEY_COUNT, 0, false, "v10 TG_LIST");
+    same(keymap_binding(KEYMAP_BACKLIGHT), UI_KEY_RIGHT, UI_MODIFIER_SK1, false, "v10 Backlight");
+
+    saved_keymap(13, v13_no_keys);
+    same(keymap_binding(KEYMAP_BACKLIGHT), UI_KEY_RIGHT, UI_MODIFIER_SK1, false, "v13 Backlight");
+
+    saved_keymap(13, v13_taken);
+    same(keymap_binding(KEYMAP_BACKLIGHT), UI_KEY_COUNT, 0, false, "v13 with SK1 + Right taken: Backlight");
+    same(keymap_binding(KEYMAP_SCAN), UI_KEY_RIGHT, UI_MODIFIER_SK1, false, "v13 with SK1 + Right taken: Scan up");
 
     printf("\n%d of %d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;

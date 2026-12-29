@@ -39,12 +39,13 @@
 #include "custom_data.h"
 #include "keymap.h"
 
-#define KEYMAP_VERSION   13 // 2: KEYMAP_FM_RADIO, 3: KEYMAP_SCAN, 4: KEYMAP_SCAN_DOWN, 5: the APRS keys, 7: SK1 + 3,
+#define KEYMAP_VERSION   14 // 2: KEYMAP_FM_RADIO, 3: KEYMAP_SCAN, 4: KEYMAP_SCAN_DOWN, 5: the APRS keys, 7: SK1 + 3,
                             // 8: KEYMAP_LOCK, 9: KEYMAP_LOCK on SK1 held (SK2 held is a modifier: "Delete", "Close"),
                             // 10: KEYMAP_LOCK on SK1 + #, KEYMAP_UNLOCK, no side key held alone,
                             // 11: KEYMAP_DUAL_WATCH (SK2 + the right key), 12: KEYMAP_FREQ_COPY (SK1 + 4) and
-                            // KEYMAP_WIRESX in the fork's slots after the upstream ones, 13: KEYMAP_IDENTIFY before them
-#define KEYMAP_SLOTS     32 // room for more actions: a block keeps its size
+                            // KEYMAP_WIRESX in the fork's slots after the upstream ones, 13: KEYMAP_IDENTIFY before them,
+                            // 14: KEYMAP_BACKLIGHT (SK1 + Right) in KEYMAP_NONE's unused slot: the block keeps its size
+#define KEYMAP_SLOTS     32 // the stored block: slot 0 is KEYMAP_BACKLIGHT, action i (1 .. 31) at slot i
 #define SIDE_KEYS        (UI_MODIFIER_SK1 | UI_MODIFIER_SK2)
 #define NO_KEY           {UI_KEY_COUNT, 0, 0, 0}
 
@@ -94,6 +95,7 @@ static const action_t actions[KEYMAP_ACTIONS] = {
     [KEYMAP_IDENTIFY] = {TEXT_IDENTIFY, KEYMAP_SCREEN_VFO, false, NO_KEY}, // the same
     [KEYMAP_FREQ_COPY] = {TEXT_FREQ_COPY, BOTH, false, {UI_KEY_4, SK1, 0, 0}},
     [KEYMAP_WIRESX] = {TEXT_KEY_YSF_MENU, BOTH, false, NO_KEY},
+    [KEYMAP_BACKLIGHT] = {TEXT_KEY_BACKLIGHT, KEYMAP_SCREEN_ALL, false, {UI_KEY_RIGHT, SK1, 0, 0}},
 };
 
 static struct {
@@ -112,10 +114,29 @@ static bool is_side(uint8_t key)
     return (key == UI_KEY_SK1) || (key == UI_KEY_SK2);
 }
 
+// The saved block keeps its 32 slots: KEYMAP_NONE has none and slot 0 holds KEYMAP_BACKLIGHT, so the actions 1 .. 31
+// stay at their slots and the older keymaps still read
+static int slot_of(keymap_action_t action)
+{
+    return (action == KEYMAP_BACKLIGHT) ? 0 : (int)action;
+}
+
 static bool same_binding(keymap_binding_t a, keymap_binding_t b)
 {
     return (a.key == b.key) && (a.modifiers == b.modifiers) &&
            ((a.long_press != 0) == (b.long_press != 0));
+}
+
+static bool binding_used(keymap_binding_t binding, keymap_action_t except)
+{
+    for (int i = 1; i < KEYMAP_ACTIONS; i++) {
+        const keymap_binding_t *b = &stored.bindings[slot_of((keymap_action_t)i)];
+
+        if ((i != (int)except) && same_binding(*b, binding)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // A keymap saved by the fork's r5 (version 11) used its own slot order: KEYMAP_FREQ_COPY at 26, KEYMAP_P25_HOLD at
@@ -146,7 +167,10 @@ void keymap_defaults(void)
 {
     stored.version = KEYMAP_VERSION;
     for (int i = 0; i < KEYMAP_SLOTS; i++) {
-        stored.bindings[i] = (i < KEYMAP_ACTIONS) ? actions[i].binding : (keymap_binding_t)NO_KEY;
+        stored.bindings[i] = (keymap_binding_t)NO_KEY;
+    }
+    for (int i = 1; i < KEYMAP_ACTIONS; i++) {
+        stored.bindings[slot_of((keymap_action_t)i)] = actions[i].binding;
     }
 }
 
@@ -193,10 +217,11 @@ void keymap_load(void)
         // A side key held alone acted only on its release (until then another key could come with it): no more. The
         // lock on it moved to SK1 + #, another action on it lost its keys
         for (int i = 1; i < KEYMAP_ACTIONS; i++) {
-            const keymap_binding_t *b = &stored.bindings[i];
+            int slot = slot_of((keymap_action_t)i);
+            const keymap_binding_t *b = &stored.bindings[slot];
 
             if (is_side(b->key) && (b->modifiers == 0) && b->long_press) {
-                stored.bindings[i] = (keymap_binding_t)NO_KEY;
+                stored.bindings[slot] = (keymap_binding_t)NO_KEY;
                 if (i == KEYMAP_LOCK) {
                     (void)keymap_set(KEYMAP_LOCK, actions[KEYMAP_LOCK].binding);
                 }
@@ -234,6 +259,17 @@ void keymap_load(void)
         stored.bindings[30] = stored.bindings[29];
         stored.bindings[29] = (keymap_binding_t)NO_KEY;
     }
+    if (stored.version < 14) {
+        // The backlight key came after v13: give it SK1 + Right unless another action already has them (keymap_set()
+        // would take them from it)
+        const keymap_binding_t backlight = actions[KEYMAP_BACKLIGHT].binding;
+
+        if (binding_used(backlight, KEYMAP_BACKLIGHT)) {
+            stored.bindings[slot_of(KEYMAP_BACKLIGHT)] = (keymap_binding_t)NO_KEY;
+        } else {
+            (void)keymap_set(KEYMAP_BACKLIGHT, backlight);
+        }
+    }
     stored.version = KEYMAP_VERSION;
 }
 
@@ -245,7 +281,7 @@ bool keymap_save(void)
 static keymap_action_t find(uint8_t key, uint8_t modifiers, bool long_press, uint8_t screen)
 {
     for (int i = 1; i < KEYMAP_ACTIONS; i++) {
-        const keymap_binding_t *b = &stored.bindings[i];
+        const keymap_binding_t *b = &stored.bindings[slot_of((keymap_action_t)i)];
 
         if ((actions[i].screens & screen) && (b->key == key) && (b->modifiers == modifiers) &&
             ((b->long_press != 0) == long_press)) {
@@ -275,6 +311,16 @@ keymap_action_t keymap_action(const ui_event_t *ev, uint8_t screen)
         held_released = false;
     }
     return action;
+}
+
+bool keymap_action_owns(keymap_action_t action, const ui_event_t *ev)
+{
+    if ((action <= KEYMAP_NONE) || (action >= KEYMAP_ACTIONS) || (ev->key >= UI_KEY_COUNT)) {
+        return false;
+    }
+    const keymap_binding_t *b = &stored.bindings[slot_of(action)];
+
+    return (b->key == ev->key) && (b->modifiers == press_modifiers[ev->key]);
 }
 
 bool keymap_held(void)
@@ -337,7 +383,10 @@ uint8_t keymap_action_screens(keymap_action_t action)
 
 keymap_binding_t keymap_binding(keymap_action_t action)
 {
-    return stored.bindings[action];
+    if (action == KEYMAP_NONE) {
+        return (keymap_binding_t)NO_KEY;
+    }
+    return stored.bindings[slot_of(action)];
 }
 
 static const char *key_name(uint8_t key)
@@ -381,15 +430,16 @@ keymap_action_t keymap_set(keymap_action_t action, keymap_binding_t binding)
 
     if (binding.key < UI_KEY_COUNT) {
         for (int i = 1; i < KEYMAP_ACTIONS; i++) {
-            const keymap_binding_t *b = &stored.bindings[i];
+            int slot = slot_of((keymap_action_t)i);
+            const keymap_binding_t *b = &stored.bindings[slot];
 
             if ((i != action) && (actions[i].screens & actions[action].screens) && (b->key == binding.key) &&
                 (b->modifiers == binding.modifiers) && ((b->long_press != 0) == (binding.long_press != 0))) {
-                stored.bindings[i] = (keymap_binding_t)NO_KEY;
+                stored.bindings[slot] = (keymap_binding_t)NO_KEY;
                 lost = (keymap_action_t)i;
             }
         }
     }
-    stored.bindings[action] = binding;
+    stored.bindings[slot_of(action)] = binding;
     return lost;
 }

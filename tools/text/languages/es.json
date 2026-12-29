@@ -753,6 +753,7 @@
     "TEXT_GROUP_BEEPS": "Pitidos",
     "TEXT_GROUP_RECEIVE": "Audio recibido",
     "TEXT_GROUP_BEACON": "Baliza",
-    "TEXT_GROUP_SMART": "SmartBeaconing"
+    "TEXT_GROUP_SMART": "SmartBeaconing",
+    "TEXT_KEY_BACKLIGHT": "Luz de fondo sí/no"
   }
 }

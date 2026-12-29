@@ -757,6 +757,7 @@ typedef enum {
     TEXT_GROUP_RECEIVE,
     TEXT_GROUP_BEACON,
     TEXT_GROUP_SMART,
+    TEXT_KEY_BACKLIGHT,
     TEXT_COUNT
 } text_id_t;
 
