@@ -1136,8 +1136,7 @@ bool dmr_soft_voice_on_air(void)
 
 bool dmr_soft_waking(void)
 {
-    return afrx_running(&ops) && (dmr_soft_tx_low_power != 0) && rmo() && afrx_transmitting() && !dmr_soft_wake_failed &&
-           !voice_on_air;
+    return afrx_running(&ops) && rmo() && afrx_transmitting() && !dmr_soft_wake_failed && !voice_on_air;
 }
 
 bool dmr_soft_transmitting(void)
