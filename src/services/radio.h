@@ -111,6 +111,12 @@ radio_result_t radio_result(radio_request_t request);
 // can't transmit on, or with a frame still in progress. The bits stay in use until the result isn't RADIO_PENDING.
 radio_request_t radio_aprs_send(const uint8_t *bits, uint16_t bit_count, bool baud300, uint32_t frequency);
 
+// A POCSAG page (bits from pocsag_build(): MSB first) on an FM channel: baud 512/1200/2400, level 0..100 (the
+// deviation scaling). frequency 0: on the channel; else on that frequency from a channel in any mode, like the APRS
+// beacon. Same rules and results as radio_aprs_send(); the bits stay in use until the result isn't RADIO_PENDING.
+radio_request_t radio_pocsag_send(const uint8_t *bits, uint16_t bit_count, uint16_t baud, uint8_t level,
+                                  uint32_t frequency);
+
 // The APRS receiver (#366, aprs_radio.c) runs on an FM channel whose APRS configuration beacons on the channel itself
 // (its frequency 0 or the channel's receive frequency), and on any FM channel while asked here: who
 // RADIO_APRS_RX_CABLE (the cable's "aprs rx on", in RAM), RADIO_APRS_RX_SATELLITE (the satellite screen: a

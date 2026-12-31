@@ -39,6 +39,8 @@
 #include "trx.h"
 #include "systime.h"
 #include "hotspot.h"
+#include "pocsag.h"
+#include "pocsag_tx.h"
 #include "radio_internal.h"
 
 /* The frame as AFSK, as aprs.c aprsSendPacket() / aprsBitStreamSender() of the main firmware: the FD6818 Tone1
@@ -55,6 +57,9 @@ static const uint8_t *aprs_bits; // the frame asked for (radio_aprs_send())
 static uint16_t aprs_bit_count;
 static bool aprs_baud300;
 static uint32_t aprs_frequency; // 0: on the channel; else the beacon's own frequency
+static bool pocsag_job;         // the burst is a POCSAG page (radio_pocsag_send())
+static uint16_t pocsag_baud;
+static uint8_t pocsag_level;
 static uint32_t aprs_gen;       // the channel's generation when asked: refused once another channel is given
 static volatile bool aprs_asked = false;                  // for the machine (RFSM_BEACON_REQ)
 static volatile radio_result_t aprs_res = RADIO_FAILED;   // of the last request; RADIO_PENDING while it runs
@@ -68,7 +73,8 @@ static codeplug_channel_t saved;
 
 /* The API (radio.h) */
 
-radio_request_t radio_aprs_send(const uint8_t *bits, uint16_t bit_count, bool baud300, uint32_t frequency)
+static radio_request_t queue_burst(const uint8_t *bits, uint16_t bit_count, bool baud300, uint32_t frequency,
+                                   bool pocsag, uint16_t baud, uint8_t level)
 {
     uint32_t gen = rs.channel_gen; // before the channel is read: a change after it refuses the request
     codeplug_channel_t c;
@@ -93,6 +99,9 @@ radio_request_t radio_aprs_send(const uint8_t *bits, uint16_t bit_count, bool ba
         aprs_bit_count = bit_count;
         aprs_baud300 = baud300;
         aprs_frequency = frequency;
+        pocsag_job = pocsag;
+        pocsag_baud = baud;
+        pocsag_level = level;
         aprs_gen = gen;
         aprs_id = (uint16_t)(((aprs_id + 1) & RADIO_ID_MASK) | RADIO_ID_APRS);
         aprs_res = RADIO_PENDING;
@@ -104,6 +113,26 @@ radio_request_t radio_aprs_send(const uint8_t *bits, uint16_t bit_count, bool ba
         radio_wake();
     }
     return id;
+}
+
+radio_request_t radio_aprs_send(const uint8_t *bits, uint16_t bit_count, bool baud300, uint32_t frequency)
+{
+    return queue_burst(bits, bit_count, baud300, frequency, false, 0, 0);
+}
+
+radio_request_t radio_pocsag_send(const uint8_t *bits, uint16_t bit_count, uint16_t baud, uint8_t level,
+                                  uint32_t frequency)
+{
+    if ((bits == NULL) || (bit_count == 0) || (bit_count > POCSAG_MAX_BITS) ||
+        ((baud != 512u) && (baud != 1200u) && (baud != 2400u)) || (level > 100u)) {
+        return 0;
+    }
+    return queue_burst(bits, bit_count, false, frequency, true, baud, level);
+}
+
+bool aprs_pocsag_job(void)
+{
+    return pocsag_job;
 }
 
 /* For the radio task (radio.c) */
@@ -215,6 +244,10 @@ uint32_t aprs_listen_ms(void)
 // The frame, the carrier on already (the machine's transmit entry): APRS_TX_DELAY_MS of carrier, then the bits
 void aprs_frame(void)
 {
+    if (pocsag_job) {
+        (void)pocsag_tx_send(aprs_bits, aprs_bit_count, pocsag_baud, pocsag_level);
+        return;
+    }
     uint32_t baud = aprs_baud300 ? 300 : 1200;
     uint16_t mark = aprs_baud300 ? 1600 : 1200;
     uint16_t space = aprs_baud300 ? 1800 : 2200;

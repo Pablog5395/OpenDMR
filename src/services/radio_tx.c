@@ -578,8 +578,37 @@ static const tx_backend_t TX_YSF = {ysf_voice_available, tx_ysf_start, tx_ysf_st
                                     tx_digital_finished};
 static const tx_backend_t TX_DSTAR = {always, tx_dstar_start, tx_dstar_stop, dstar_radio_transmitting,
                                       tx_digital_finished};
-// The APRS beacon: the FM carrier, the frame sent in it (radio_aprs.c: on the channel or its own frequency)
-static const tx_backend_t TX_BEACON = {aprs_can_start, transmit_on, nothing, never, transmit_off};
+// The APRS beacon and a POCSAG page (radio_aprs.c): the FM carrier and the frame sent in it (on the channel or its own
+// frequency), or the POCSAG page through the physical layer's 4FSK sender (pocsag_tx.c, which keys its own RF).
+static void tx_beacon_start(void)
+{
+    if (aprs_pocsag_job()) {
+        dmr_compat_set_channel(&rs.channel); // the modem's frequency / 4FSK calibration for this FM channel
+        pocsag_rx_stop_for_tx(); // the recording and the page sender can't both own the modem
+        squelch_close();
+        mdc_rx_arm(false);
+        rx_beep_cancel();
+        rs.is_transmitting = true;
+        leds_red(true);
+        post_signal();
+    } else {
+        transmit_on();
+    }
+}
+
+static void tx_beacon_finished(void)
+{
+    if (aprs_pocsag_job()) {
+        rs.is_transmitting = false;
+        leds_red(false);
+        post_signal();
+        pocsag_rx_restart();
+    } else {
+        transmit_off();
+    }
+}
+
+static const tx_backend_t TX_BEACON = {aprs_can_start, tx_beacon_start, nothing, never, tx_beacon_finished};
 static const tx_backend_t TX_DATA = {data_can_start, tx_data_start, nothing, never, tx_data_finished};
 
 const tx_backend_t *tx_backend_beacon(void)

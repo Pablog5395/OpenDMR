@@ -46,6 +46,7 @@
 #include "detect_screen.h"
 #include "fm_radio.h"
 #include "acars_screen.h"
+#include "pocsag_screen.h"
 #include "freq_copy_screen.h"
 #include "gps_screen.h"
 #include "game_tetris.h"
@@ -584,6 +585,17 @@ enum {
     TOOLS_ITEMS
 };
 
+// The data receivers: ACARS and Pager (one Tools icon, the Tools grid is full with nine)
+static const ui_item_t data_rx_items[] = {
+    {TEXT_ACARS, ICONS_TX, UI_ITEM_SCREEN, &acars_screen, NULL},
+    {TEXT_PAGER, ICONS_MAIL, UI_ITEM_SCREEN, &pocsag_screen, NULL},
+};
+static const ui_list_t data_rx_menu = {
+    .title = TEXT_DATA_RX,
+    .items = data_rx_items,
+    .count = 2,
+};
+
 static const ui_item_t tools_items[TOOLS_ITEMS] = {
     [TOOLS_RSSI] = {TEXT_RSSI, ICONS_SIGNAL, UI_ITEM_SCREEN, &rssi_screen, NULL},
     [TOOLS_FREQ_DETECT] = {TEXT_FREQ_DETECT, ICONS_SCAN, UI_ITEM_SCREEN, &detect_screen, (void *)1},
@@ -591,7 +603,7 @@ static const ui_item_t tools_items[TOOLS_ITEMS] = {
     [TOOLS_FREQ_COPY] = {TEXT_FREQ_COPY, ICONS_SCAN, UI_ITEM_SCREEN, &freq_copy_screen, NULL},
     [TOOLS_GPS] = {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
     [TOOLS_SATELLITE] = {TEXT_SATELLITE, ICONS_SATELLITE, UI_ITEM_SCREEN, &satellite_screen, NULL},
-    [TOOLS_ACARS] = {TEXT_ACARS, ICONS_TX, UI_ITEM_SCREEN, &acars_screen, NULL},
+    [TOOLS_ACARS] = {TEXT_DATA_RX, ICONS_TX, UI_ITEM_LIST, &data_rx_menu, NULL},
     [TOOLS_GAMES] = {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_LIST, &games, NULL},
     [TOOLS_WEATHER] = {TEXT_WEATHER, ICONS_FM_RADIO, UI_ITEM_SCREEN, &weather_screen, NULL},
 };

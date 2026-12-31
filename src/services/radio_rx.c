@@ -70,6 +70,7 @@
 #include "ident_radio.h"
 #include "tetra_radio.h"
 #include "acars_radio.h"
+#include "pocsag_radio.h"
 #include "alarm_tone.h"
 #include "tones.h"
 #include "mdc_rx.h"
@@ -294,7 +295,7 @@ static bool aprs_rx_rule(const codeplug_channel_t *c)
 // under a strong packet; the speaker stays quiet, its amplifier off until the squelch opens
 static bool af_out_closed(void)
 {
-    return aprs_low && (is_fm() || rs.acars_running) && !audio_sw_broadcast;
+    return aprs_low && (is_fm() || rs.acars_running || rs.pocsag_running) && !audio_sw_broadcast;
 }
 
 #define APRS_AMP_STOP_MS    20 // the amplifier off: silent after this (BROADCAST_AMP_STOP_MS)
@@ -372,7 +373,8 @@ void aprs_rx_update(void)
     // reception follows the APRS mode and the "RX APRS" option
     bool aprs_want = (aprs_rx_asked != 0) ||
                      (aprs_is_active() && aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF));
-    bool want = is_fm() && !rs.is_transmitting &&
+    bool pocsag = (rs.channel.not_in_codeplug_flag & CODEPLUG_POCSAG) != 0; // its own receiver (pocsag_radio.c)
+    bool want = is_fm() && !rs.is_transmitting && !pocsag &&
                 (alarm_watched || (watched && !aprs_tuned_away() && (cpu_audio || aprs_want)));
 
     if (rs.aprs_running && aprs_radio_denoise_changed()) { // the option, bass or treble changed: again with them
@@ -422,6 +424,43 @@ void aprs_rx_stop(void)
         aprs_path(false);
         if (amp) {
             vTaskDelay(pdMS_TO_TICKS(APRS_PATH_SETTLE_MS)); // on again by the squelch, unless the caller closes it
+        }
+    }
+}
+
+// A POCSAG page going out (radio_tx.c): the receiver off, the recording free for the physical layer's transmitter
+void pocsag_rx_stop_for_tx(void)
+{
+    if (rs.pocsag_running) {
+        bool amp = rs.audio_needs_amp;
+
+        if (amp) {
+            audio_amp(false);
+            vTaskDelay(pdMS_TO_TICKS(APRS_AMP_STOP_MS));
+        }
+        pocsag_radio_stop();
+        rs.pocsag_running = false;
+        aprs_path(false);
+        if (amp) {
+            vTaskDelay(pdMS_TO_TICKS(APRS_PATH_SETTLE_MS));
+        }
+    }
+}
+
+// Back to receiving on the Pager channel after a page went out
+void pocsag_rx_restart(void)
+{
+    if (!rs.pocsag_running && is_fm() && rs.has_channel && (rs.channel.not_in_codeplug_flag & CODEPLUG_POCSAG) != 0) {
+        const factory_cal_t *cal = factory_cal_get();
+
+        // the physical layer transmitter left the FD6818 in its digital receive set up: analog FM again first
+        trx_set_fm(factory_cal_analog_rx_volume());
+        modem_set_frequency_calibration(cal->valid, cal->osc_tune, cal->rx_adjust,
+                                        factory_cal_mod_bias(rs.channel.tx_freq));
+        receive_on();
+        rs.pocsag_running = pocsag_radio_start();
+        if (rs.pocsag_running) {
+            aprs_path(true);
         }
     }
 }
@@ -800,6 +839,11 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         rs.acars_running = false;
         aprs_path(false);
     }
+    if (rs.pocsag_running) {
+        pocsag_radio_stop();
+        rs.pocsag_running = false;
+        aprs_path(false);
+    }
 
     if (valid) {
         if (!rs.has_channel || (next->rx_freq != rs.channel.rx_freq) || (next->mode != rs.channel.mode)) {
@@ -863,6 +907,13 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         if ((rs.channel.not_in_codeplug_flag & CODEPLUG_ACARS) != 0) {
             rs.acars_running = acars_radio_start();
             if (rs.acars_running) {
+                aprs_path(true);
+            }
+        }
+        // POCSAG: the flat FM discriminator audio into the 8 kHz recording, the speaker silent (CODEPLUG_SILENT)
+        if ((rs.channel.not_in_codeplug_flag & CODEPLUG_POCSAG) != 0) {
+            rs.pocsag_running = pocsag_radio_start();
+            if (rs.pocsag_running) {
                 aprs_path(true);
             }
         }

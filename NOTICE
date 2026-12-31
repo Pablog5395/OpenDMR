@@ -86,3 +86,18 @@ README.en.md). NXDN voice is AMBE+2, as the vocoder/ submodule.
 
 The AX.25, APRS, NXDN, P25 and YSF air interfaces and the Yaesu / TIA / TAPR specifications are
 public standards; only their definitions and the facts in the references above were used.
+
+6. DM32Mayhem and WaveX DM-32 (POCSAG references)
+-------------------------------------------------
+
+    https://github.com/SarahRoseLives/DM32Mayhem (MIT)
+    https://github.com/uv32-wavex/wavex-dm32 (GPL-3.0-or-later)
+    https://github.com/donttellmeimcute/DM32-nxdn-p25 (GPL-3.0)
+
+src/services/pocsag.c, pocsag_tx.c, pocsag_radio.c and app/pocsag_screen.c are our own
+implementation, written from the public POCSAG standard (ITU-R M.584): the framing,
+BCH(31,21)+parity and the 2-FSK demodulation are public facts. DM32Mayhem's MIT POCSAG
+core (pocsag.c) was read for its approach and its host test; WaveX DM-32's POCSAG decoder
+(content-based numeric/text choice, a lazily built syndrome table, 8 kHz flat
+discriminator audio) and DM32-nxdn-p25's data-rx notes (RIC filter) were read for ideas
+only; no GPL code was copied. The credit for those ideas is theirs.

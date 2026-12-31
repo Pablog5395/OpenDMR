@@ -285,8 +285,9 @@ static void rf_task_main(void *arg)
             modem_set_frequency_calibration(cal->valid, cal->osc_tune, cal->rx_adjust, factory_cal_mod_bias(rs.channel.tx_freq));
         }
         if (asked & RF_SETUP) {
-            // radioSetTx(): the band of the Tx frequency, the modem's DMR calibration, the mic to the modem (vocoder)
-            trx_set_frequency(rs.channel.tx_freq, false);
+            // radioSetTx(): the band of the Tx frequency, the modem's DMR calibration, the mic to the modem (vocoder).
+            // POCSAG on an FM channel: the wide 25 kHz FM filter, as the other analog transmissions.
+            trx_set_frequency(rs.channel.tx_freq, is_analog() && is_wide());
             trx_transmit_prepare();
             dmr_modem_calibration();
             gpio_output(PIN_MIC_MUT, false);

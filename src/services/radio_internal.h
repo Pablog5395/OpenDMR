@@ -100,6 +100,7 @@ typedef struct {
     bool ident_running;            // the mode identification receiver runs (ident_radio.c)
     bool tetra_running;            // the TETRA receiver runs (tetra_radio.c)
     bool acars_running;            // the ACARS receiver runs, on an AM channel (acars_radio.c)
+    bool pocsag_running;           // the POCSAG receiver runs, on an FM channel (pocsag_radio.c)
     volatile bool is_transmitting;
     // The backend of each kind of transmission: the PTT's is the channel's (apply_channel(), never while
     // transmitting), the beacon's and the data burst's set once (radio_init())
@@ -162,6 +163,8 @@ void broadcast_check(void);
 void squelch_check(void);
 void aprs_rx_update(void);
 void aprs_rx_stop(void);
+void pocsag_rx_stop_for_tx(void); // stop the POCSAG receiver for a page transmission
+void pocsag_rx_restart(void);     // back to receiving after it
 void aprs_bg_update(void);
 void aprs_bg_abort_requests(void);
 void dmr_signal(void);
@@ -198,6 +201,7 @@ bool eco_rx_off(void);
 
 // radio_aprs.c
 void aprs_frame(void);
+bool aprs_pocsag_job(void); // the frame requested is a POCSAG page (not an APRS AFSK beacon)
 bool aprs_take_request(uint16_t *id);
 void aprs_finished(uint16_t id, radio_result_t result);
 radio_result_t aprs_result(uint16_t id);
