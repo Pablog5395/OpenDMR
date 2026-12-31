@@ -368,8 +368,10 @@ void aprs_rx_update(void)
     uint16_t alarm = alarm_of_channel();
     // the alarm tone in the dual watch: from the carrier on, while it waits for the tone
     bool alarm_watched = (alarm != 0) && (watched || (rs.dual_watch && rs.has_carrier));
-    bool aprs_want = aprs_is_active() &&
-                     (aprs_rx_asked || (aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF)));
+    // An explicit request (the satellite screen, the cable) decodes even with beaconing off; the channel's own APRS
+    // reception follows the APRS mode and the "RX APRS" option
+    bool aprs_want = (aprs_rx_asked != 0) ||
+                     (aprs_is_active() && aprs_rx_channel && !extra_option(EXTRA_OPTION_APRS_RX_OFF));
     bool want = is_fm() && !rs.is_transmitting &&
                 (alarm_watched || (watched && !aprs_tuned_away() && (cpu_audio || aprs_want)));
 
