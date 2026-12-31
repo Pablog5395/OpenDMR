@@ -64,7 +64,7 @@
 #define READ_PITCH 21
 #define WIDE     0x02 // codeplug_channel_t flag4: 25 kHz
 #define NO_ECO   0x20 // libre_dmr_flag1
-#define SQL      10
+#define SQL      20
 #define SEND_LEVEL 80 // POCSAG TX deviation scaling (pocsag_tx.c)
 
 // The usual paging frequencies (10 Hz units) and where they are used
@@ -552,6 +552,17 @@ static void tx_send(void)
     if (!pocsag_build(&cfg, tx_bits, (uint16_t)(sizeof(tx_bits) * 8u), &nbits)) {
         ui_key_beep(SOUND_ERROR);
         ui_notify(TEXT_PAGER, TEXT_PAGER_FAILED, UI_NOTICE_ERROR, 2200);
+        return;
+    }
+    radio_tx_check_t why = radio_tx_check();
+    if (why != RADIO_TX_OK) {
+        ui_key_beep(SOUND_ERROR);
+        ui_notify(TEXT_PAGER, (why == RADIO_TX_RX_ONLY)       ? TEXT_RX_ONLY
+                              : (why == RADIO_TX_OUT_OF_BAND) ? TEXT_OUT_OF_BAND
+                              : (why == RADIO_TX_RF_NO_LOCK)  ? TEXT_RF_NO_LOCK
+                              : (why == RADIO_TX_NO_CHANNEL)  ? TEXT_PAGER_FAILED
+                                                              : TEXT_PAGER_FAILED,
+                  UI_NOTICE_ERROR, 2500);
         return;
     }
     tx_request = radio_pocsag_send(tx_bits, nbits, cfg.baud, cfg.level, 0);

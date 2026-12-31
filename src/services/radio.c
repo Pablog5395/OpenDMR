@@ -95,6 +95,9 @@ static bool fsm_on_dmr_channel(void)
 // rx_carrier_busy())
 static bool fsm_channel_busy(void)
 {
+    if (aprs_pocsag_job()) {
+        return false; // a page goes at once: no APRS CSMA / squelch wait on the Pager frequency
+    }
     if (aprs_tuned_away()) {
         return aprs_channel_busy();
     }
