@@ -28,8 +28,9 @@
 
 /*
  * OpenDMR, screen: Tetris game. The seven tetrominoes fall on a 10 x 20 board; lines clear, the pace picks up and the
- * stack ends the game when it reaches the top. Left/Right move, Down drops a row, Up (or 2, or Green) turns, 5 drops
- * the piece, Red (BACK) returns to the menu. Green also starts again after a game over, as does any arrow. Drawn like
+ * stack ends the game when it reaches the top. Left/Right move, Down drops the piece all the way at once, Up (or 2,
+ * or Green) turns, 5 also drops the piece, Red (BACK) returns to the menu. Green also starts again after a game over,
+ * as does any arrow. Drawn like
  * Pac-Man and Snake: black playfield, the status and key bars, a next-piece box and a game over card. Written for this
  * UI from the classic rules (no code from another firmware).
  */
@@ -347,20 +348,6 @@ static void rotate_piece(void)
     }
 }
 
-static void soft_drop(void)
-{
-    if (can_place(piece_type, piece_rot, piece_x, piece_y + 1)) {
-        piece_y++;
-        add_score(1);
-        ui_timer_start(drop_ms());
-        return;
-    }
-    lock_piece();
-    if (state == ST_PLAY) {
-        ui_timer_start(drop_ms());
-    }
-}
-
 static void hard_drop(void)
 {
     while (can_place(piece_type, piece_rot, piece_x, piece_y + 1)) {
@@ -588,7 +575,7 @@ static bool handle(const ui_event_t *ev)
         break;
     case UI_KEY_DOWN:
     case UI_KEY_8:
-        soft_drop();
+        hard_drop();
         break;
     case UI_KEY_UP:
     case UI_KEY_2:
