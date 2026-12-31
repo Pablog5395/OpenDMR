@@ -720,7 +720,7 @@ static void soft_transmit(bool rmo, uint32_t reset_at)
             if (!sound_dmr_air_tone(ambe[nf])) {
                 memcpy(ambe[nf], silence, DMR_AMBE_BYTES);
             }
-        } else if (sound_mic_take(&pcm[80 * halves])) {
+        } else if (sound_voice_take(&pcm[80 * halves])) {
             if (++halves < 2) {
                 continue;
             }
