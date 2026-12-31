@@ -350,7 +350,7 @@ void aprs_rx_update(void)
     bool frames = (aprs_rx_asked || aprs_rx_channel) && !aprs_tuned_away(); // decode the APRS frames too
     // also for the bass and treble (#580) or DTMF receive (#756) on any FM channel: its audio through the CPU, no APRS
     // frames looked for
-    bool cpu_audio = tone_control_on() || extra_options_dtmf_rx();
+    bool cpu_audio = extra_options_dtmf_rx(); // r4: tones bypassed (legacy padding byte)
     bool want = is_fm() && !rs.is_transmitting && watched && !aprs_tuned_away() &&
                 (cpu_audio || (aprs_is_active() &&
                                (aprs_rx_asked ||

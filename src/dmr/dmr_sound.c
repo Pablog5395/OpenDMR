@@ -163,7 +163,7 @@ static bool RAM_CODE refill(void)
     volatile uint8_t *buffer;
     int32_t peak = 0;
     uint8_t agc = settings.dmr_rx_agc;
-    bool tones = (settings.tone_controls != 0);
+    bool tones = false; // r4: tones bypassed
 
     if (wavbuffer_count <= 0) {
         agc_peak_average = AGC_DEFAULT_PEAK * AGC_WINDOW;

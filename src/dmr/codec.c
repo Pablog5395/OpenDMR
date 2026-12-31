@@ -33,9 +33,11 @@
  * Only the start of a call is left here: the voice is coded in the software receiver's task (services/dmr_soft.c).
  */
 
+#include <string.h>
 #include "dmr_compat.h"
 #include "codec.h"
 #include "vocoder.h"
+#include "sound.h"
 
 void codecInit(bool fromVoicePrompts)
 {
@@ -50,4 +52,23 @@ void codecInit(bool fromVoicePrompts)
 	}
 	vocoderReset();
 	soundInit();
+}
+
+void codecDecode(uint8_t *indata_ptr, int numbBlocks)
+{
+	static int16_t pcm[160];
+
+	if (!vocoder_sync()) {
+		return;
+	}
+	for (int idx = 0; idx < numbBlocks; idx++)
+	{
+		vocoderDecodeFrame(indata_ptr + 9 * idx, pcm);
+		for (int half = 0; half < 2; half++)
+		{
+			soundSetupBuffer();
+			memcpy(currentWaveBuffer, &pcm[80 * half], 160);
+			soundStoreBuffer();
+		}
+	}
 }

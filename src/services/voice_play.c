@@ -284,7 +284,8 @@ static bool voice_block(int16_t *x)
     if (cfg.tap) {
         cfg.tap(frame, BLOCK);
     }
-    tone_control_block(&tone, x, BLOCK); // bass and treble, then the AGC levels the result
+    // r4: bass/treble bypassed to rule out a legacy tone_controls byte altering the received voice
+    (void)tone;
     if (cfg.agc) {
         agc_block(x, BLOCK); // after the tap: what it records stays as decoded
     }

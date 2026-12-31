@@ -33,5 +33,6 @@
 
 // The codec calls of the HR_C7000 engine, on our own vocoder (codec.c)
 void codecInit(bool fromVoicePrompts);
+void codecDecode(uint8_t *indata_ptr, int numbBlocks);
 
 #endif

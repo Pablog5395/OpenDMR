@@ -97,12 +97,8 @@
 #define PCM_FRAMES    16  // 320 ms of decoded voice
 #define PLAY_START    3   // frames queued before the playback starts (they come 3 at a time every 60 ms, the
 #define PLAY_START_MS 10  // recording read every 1 ms): the first burst's frames, kept this long (the bursts' jitter)
-// ms without a voice burst on the call's timeslot, no terminator either: the call over. Two superframes: a simplex
-// hotspot whose network packets come late stops between two bursts and goes on with another timing; the voice is found
-// again at the next voice SYNC, up to 360 ms later. With 150 ms the call had ended by then and waited for a whole
-// embedded LC to start again: heard and shown dropping every 1 - 3 s with some callers (#745)
-#define CALL_TIMEOUT  720
-#define DATA_TIMEOUT  150 // ms without the next block of a data packet: given up
+#define CALL_TIMEOUT  400 // ms without a voice burst on the call's timeslot: the call over
+#define LOST_TIMEOUT  150 // ... its voice superframe no longer followed (no terminator came)
 #define TAP_SAMPLES   2048 // the last samples recorded, for tools over the cable (256 ms)
 #define BURST_LOG     32   // the last bursts, for tools over the cable
 #define A_MSE_MAX     77   // an A without its SYNC taken (the sync missed) when its symbols fit under 0.30 level^2
@@ -341,7 +337,7 @@ static void data_burst(int ts, uint8_t dt, const dmr_burst_t *b)
 {
     data_rx_t *d = &data_rx[ts];
     uint8_t info[12];
-    if (d->active && ((xTaskGetTickCount() - d->last) > pdMS_TO_TICKS(DATA_TIMEOUT))) {
+    if (d->active && ((xTaskGetTickCount() - d->last) > pdMS_TO_TICKS(LOST_TIMEOUT))) {
         d->active = false; // its blocks stopped coming
         dmr_soft_stats.data_lost++;
     }
@@ -478,13 +474,8 @@ static void on_burst(void *ctx, const dmr_burst_t *b)
     }
     if (DMR_SYNC_IS_DATA(b->sync)) {
         uint8_t cc, dt, lc[12];
-        bool known = dmr_slot_type(b->bits, &cc, &dt);
-        if (known && (dt == DMR_DT_IDLE) && ((s->cc < 0) || (cc == s->cc))) {
-            return; // a hotspot sends idle in a call while the next voice is late, then goes on where it was in the
-                    // superframe: with the superframe given up here, up to 300 ms of voice more were lost (#745)
-        }
         s->pos = -1;
-        if (!known || !cc_ok(cc)) {
+        if (!dmr_slot_type(b->bits, &cc, &dt) || !cc_ok(cc)) {
             return;
         }
         if ((dt == DMR_DT_CSBK) || (dt == DMR_DT_DATA_HEADER) || (dt == DMR_DT_RATE_12) || (dt == DMR_DT_RATE_34) ||
@@ -606,7 +597,8 @@ static void poll(void)
 {
     TickType_t now = xTaskGetTickCount();
     for (int ts = 0; ts < 2; ts++) {
-        if (slots[ts].active && ((now - slots[ts].last) >= pdMS_TO_TICKS(CALL_TIMEOUT))) {
+        uint32_t timeout = (slots[ts].pos < 0) ? LOST_TIMEOUT : CALL_TIMEOUT;
+        if (slots[ts].active && ((now - slots[ts].last) >= pdMS_TO_TICKS(timeout))) {
             call_end(ts);
         }
     }
