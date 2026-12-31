@@ -608,7 +608,7 @@ While transmitting:
   there is nothing to scan). No boot scan with dual watch on, or when the radio starts on the FM radio. The setting takes effect
   at the next power on.
 - DMR, P25 and NXDN channels take at least 50 ms each; where the signal strength rises over the noise, the scan waits up to
-  0.4 s for the DMR sync (P25: a data unit), then up to 3 s for the audio, so it also stops in the middle of a call.
+  0.4 s for the DMR sync (P25: a data unit), then up to 2 s for the audio, so it also stops in the middle of a call.
 - [TETRA](#tetra-calls): the scan stops on a call that is not encrypted, with TETRA voice on or off, not on a cell or an
   encrypted call. A base station transmits all the time, so each TETRA channel or frequency takes at least 1.2 s to
   find the cell, and 0.6 s more on one found to see a call.
