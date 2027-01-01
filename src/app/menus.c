@@ -582,18 +582,8 @@ enum {
     TOOLS_ACARS,
     TOOLS_GAMES,
     TOOLS_WEATHER,
+    TOOLS_PAGER,
     TOOLS_ITEMS
-};
-
-// The data receivers: ACARS and Pager (one Tools icon, the Tools grid is full with nine)
-static const ui_item_t data_rx_items[] = {
-    {TEXT_ACARS, ICONS_TX, UI_ITEM_SCREEN, &acars_screen, NULL},
-    {TEXT_PAGER, ICONS_MAIL, UI_ITEM_SCREEN, &pocsag_screen, NULL},
-};
-static const ui_list_t data_rx_menu = {
-    .title = TEXT_DATA_RX,
-    .items = data_rx_items,
-    .count = 2,
 };
 
 static const ui_item_t tools_items[TOOLS_ITEMS] = {
@@ -603,9 +593,10 @@ static const ui_item_t tools_items[TOOLS_ITEMS] = {
     [TOOLS_FREQ_COPY] = {TEXT_FREQ_COPY, ICONS_SCAN, UI_ITEM_SCREEN, &freq_copy_screen, NULL},
     [TOOLS_GPS] = {TEXT_GPS, ICONS_LOCATION, UI_ITEM_SCREEN, &gps_screen, NULL},
     [TOOLS_SATELLITE] = {TEXT_SATELLITE, ICONS_SATELLITE, UI_ITEM_SCREEN, &satellite_screen, NULL},
-    [TOOLS_ACARS] = {TEXT_DATA_RX, ICONS_TX, UI_ITEM_LIST, &data_rx_menu, NULL},
+    [TOOLS_ACARS] = {TEXT_ACARS, ICONS_TX, UI_ITEM_SCREEN, &acars_screen, NULL},
     [TOOLS_GAMES] = {TEXT_GAME, ICONS_CHANNEL, UI_ITEM_LIST, &games, NULL},
     [TOOLS_WEATHER] = {TEXT_WEATHER, ICONS_FM_RADIO, UI_ITEM_SCREEN, &weather_screen, NULL},
+    [TOOLS_PAGER] = {TEXT_PAGER, ICONS_BEEPER, UI_ITEM_SCREEN, &pocsag_screen, NULL},
 };
 
 static const uint8_t tools_icons[TOOLS_ITEMS] = {
@@ -618,6 +609,7 @@ static const uint8_t tools_icons[TOOLS_ITEMS] = {
     [TOOLS_ACARS] = ICONS_LARGE_ACARS,
     [TOOLS_GAMES] = ICONS_LARGE_SSTV,
     [TOOLS_WEATHER] = ICONS_LARGE_WEATHER,
+    [TOOLS_PAGER] = ICONS_LARGE_PAGER,
 };
 
 static const ui_list_t tools_menu = {
@@ -684,7 +676,7 @@ static const uint8_t main_menu_icons[MAIN_ITEMS] = {
     [MAIN_OPTIONS] = ICONS_LARGE_OPTIONS,
     [MAIN_ABOUT] = ICONS_LARGE_ABOUT,
 };
-_Static_assert((MAIN_ITEMS <= ICON_GRID_CELLS) && (TOOLS_ITEMS <= ICON_GRID_CELLS), "an icon menu is one page");
+_Static_assert(MAIN_ITEMS <= ICON_GRID_CELLS, "the main menu is one page");
 
 const ui_list_t main_menu = {
     .title = TEXT_MENU,

@@ -273,9 +273,18 @@ def chip(p):
         p.line(30, at, 36, at, width=2)
 
 
+def pager(p):
+    # A pager / beeper: rounded body, screen, speaker line, and two beep waves from its top right
+    p.box(4, 16, 29, 36, 4)
+    p.box(8, 20, 25, 27, 1)
+    p.line(9, 32, 24, 32, width=1.8)
+    p.arc(27, 13, 6, -75, 35)
+    p.arc(27, 13, 11, -75, 35)
+
+
 ICONS = (zone, contacts, last_heard, messages, aprs, fm_radio, tools, options, about, rssi, freq_detect, lockouts, gps,
          satellite, sstv, acars, weather, general, radio, display, sound, keys, language, calibration, freq_cal, contact,
-         contact_add, inbox, outbox, write, presets, beacon, handset, chip)
+         contact_add, inbox, outbox, write, presets, beacon, handset, chip, pager)
 
 
 def drawn(icon):

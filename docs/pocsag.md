@@ -1,11 +1,11 @@
 # Pager (POCSAG)
 
-The **Pager** app (Tools → Data RX → Pager) receives POCSAG pages on FM and sends a page on the same frequency. POCSAG is
+The **Pager** app (Tools → Pager, on the second icon page) receives POCSAG pages on FM and sends a page on the same frequency. POCSAG is
 one-way clear text (ITU-R M.584): no server, no acknowledgement, no encryption.
 
 ## Receive
 
-1. Tools → Data RX → Pager. The radio tunes a temporary FM 25 kHz channel, speaker silent (`CODEPLUG_POCSAG`), and starts the
+1. Tools → Pager (second icon page). The radio tunes a temporary FM 25 kHz channel, speaker silent (`CODEPLUG_POCSAG`), and starts the
    POCSAG receiver through the `afrx` recording at 8 kHz flat discriminator audio (`AFREC_BW_FLAT`). All three bit
    rates (512, 1200 and 2400) and both polarities are tried together; the alphabet (numeric / alphanumeric) is chosen
    from the page content. BCH(31,21) corrects up to two bit errors per codeword.

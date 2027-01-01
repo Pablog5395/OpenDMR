@@ -241,6 +241,13 @@ static const iconArt_t ICONS[ICONS_COUNT] FLASH_CONST = {
       " #    ###         # ", " #   #####    #   # ", " #  #######  ###  # ", " # ######### #### # ",
       " ################## ", " ################## ", "                    ", "                    ",
       "                    ", "                    "}},
+    {// ICONS_BEEPER: pager with a beep wave
+     20,
+     {"                    ", "              ##    ", "            ##      ", "     ########       ",
+      "   ##        ##     ", "  #  #######   #    ", "  #  #     #   #    ", "  #  #######   #    ",
+      "  #            #    ", "  #  ## ## ##  #    ", "  #            #    ", "  #            #    ",
+      "   ##        ##     ", "     ########       ", "                    ", "                    ",
+      "                    ", "                    "}},
 };
 
 int32_t icons_draw(int32_t x, int32_t y, icons_id_t icon, theme_colour_t colour)

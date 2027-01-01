@@ -63,6 +63,7 @@ typedef enum {
     ICONS_SQUELCH,       // signal bars under a threshold line (14 wide)
     ICONS_APRS,          // map pin, filled: an APRS station, the GPS with a fix (ICONS_LOCATION: an outline)
     ICONS_IMAGE,         // a picture: a frame, the sun, a hill (SSTV)
+    ICONS_BEEPER,        // a pager / beeper with a beep wave
     ICONS_COUNT
 } icons_id_t;
 

@@ -837,7 +837,6 @@
     "TEXT_NAME_STAYS": "El nombre se mantiene",
     "TEXT_SIGNAL_DBM": "Señal en dBm",
     "TEXT_SMS_NO_APRS": "Se necesita un canal APRS",
-    "TEXT_DATA_RX": "RX de datos",
     "TEXT_PAGER": "Paginador",
     "TEXT_PAGER_SEND": "Enviar página",
     "TEXT_PAGER_WAITING": "Esperando páginas",

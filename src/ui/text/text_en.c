@@ -836,7 +836,6 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_NAME_STAYS] = "The name stays",
     [TEXT_SIGNAL_DBM] = "Signal in dBm",
     [TEXT_SMS_NO_APRS] = "An APRS channel is needed",
-    [TEXT_DATA_RX] = "Data RX",
     [TEXT_PAGER] = "Pager",
     [TEXT_PAGER_SEND] = "Send page",
     [TEXT_PAGER_WAITING] = "Waiting for pages",

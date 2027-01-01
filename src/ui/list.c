@@ -446,23 +446,32 @@ static void draw_title(text_id_t title, int32_t selected, int count)
 
 // A list shown as icons: the arrows move (held: repeat), a digit opens the item of that place once let go (pressed here
 // too, without a side button: SK2 + digit is a quick key's), else as the rows
+// A menu may have more than one page of icons: ICON_GRID_CELLS a page, the page of the selected item shown
+static int grid_page(int32_t selected)
+{
+    return (int)(selected / ICON_GRID_CELLS);
+}
+
 static bool handle_icons(const ui_event_t *ev, const ui_list_t *l, int32_t *selected)
 {
-    static int8_t pressed = -1; // the item of the digit held
+    static int16_t pressed = -1; // the item of the digit held
     int digit = ui_key_digit(ev->key);
 
     if (digit >= 0) {
+        int target = (grid_page(*selected) * ICON_GRID_CELLS) + digit - 1;
+        bool valid = !ev->modifiers && (digit >= 1) && (target < l->count);
+
         if (ev->type == UI_EVENT_KEY_PRESS) {
-            pressed = (!ev->modifiers && (digit >= 1) && (digit <= l->count)) ? (int8_t)(digit - 1) : -1;
+            pressed = valid ? (int16_t)target : -1;
             if (pressed >= 0) {
                 *selected = pressed;
                 return true;
             }
         } else if (ev->type == UI_EVENT_KEY_RELEASE) {
-            bool open = (pressed == (digit - 1)) && !ev->long_press && !ev->modifiers;
+            bool open = (pressed == target) && !ev->long_press && !ev->modifiers;
 
             pressed = -1;
-            return open && select_item(&l->items[*selected]);
+            return open && select_item(&l->items[target]);
         }
         return false;
     }
@@ -490,7 +499,9 @@ static void draw_icons(const ui_list_t *l, int32_t selected)
     bars_hint_t digits = {BARS_KEY_DIGITS, text(TEXT_UI_DIRECT)};
     bars_hint_t back = {BARS_KEY_BACK, text(TEXT_UI_BACK)};
 
-    for (int i = 0; (i < l->count) && (i < ICON_GRID_CELLS); i++) {
+    int first = grid_page(selected) * ICON_GRID_CELLS;
+
+    for (int i = first; (i < l->count) && (i < (first + ICON_GRID_CELLS)); i++) {
         char value[VALUE_SIZE];
         const char *shown = format_value(&l->items[i], value, sizeof(value));
         icon_grid_cell_t cell = {
@@ -500,7 +511,7 @@ static void draw_icons(const ui_list_t *l, int32_t selected)
             .selected = (i == selected),
         };
 
-        icon_grid_draw_cell(i, &cell);
+        icon_grid_draw_cell(i - first, &cell);
     }
     bars_draw_hints(&menu, &digits, &back);
 }
