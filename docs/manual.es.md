@@ -59,7 +59,7 @@ La barra inferior indica qué hacen las teclas en cada pantalla. En las listas: 
 | `SK2 + ▶` largo | Potencia de usuario | Igual |
 | `SK2 + ▲ / ▼` | Zona + / − (canal); en VFO cambia Rx o Tx | Igual |
 | `SK2` solo | Volver a llamar al último grupo | — |
-| `SK1` solo | Radio FM de difusión | Igual |
+| `SK1` solo | Radio FM de difusión (con teclado bloqueado sin PIN: To VFO en el canal actual) | Igual |
 | `SK1 + #` | Bloquear teclado; de nuevo mientras está bloqueado: desbloquear | Igual |
 | `SK1 + ▶` | Luz de fondo sí/no (modo Manual) | Igual |
 | `SK2 + atrás` | Dual watch on; de nuevo: off (ver [8](#8-doble-escucha-dual-watch)) | Igual |
@@ -270,7 +270,7 @@ En el VFO, el scan usa un **barrido rápido del receptor** (una copia FM solo re
 Se vigilan dos caminos a la vez, cada uno puede ser **cualquier canal o VFO A/B** (incluso el mismo).
 
 - **Encender**: **SK2 + atrás** en la pantalla de canal o VFO, o el mosaico `Dual` de la edición del canal o VFO (perilla a `Sí`, luego retorno). El canal/VFO en uso queda como camino seleccionado arriba; el otro es el último usado (la primera vez VFO A, o VFO B si A está en uso).
-- **Seleccionar**: ▲/▼ eligen el camino superior/inferior, enmarcado en color de acento con la etiqueta roja `TX` a la derecha del encabezado.
+- **Seleccionar**: ▲/▼ eligen el camino superior/inferior, enmarcado en color de acento con la etiqueta roja `TX` a la derecha del encabezado (también con el teclado bloqueado sin PIN, sin desbloquear).
 - **Cambiar el camino seleccionado**: igual que en canal/VFO (perilla, dígitos, ▶◀, `SK1+*`, etc.). La tecla de retorno alterna canal/VFO (mantenida: VFO A ↔ B). Un camino APRS decodifica los paquetes mientras el dual watch permanece en él.
 - **APRS en segundo plano (r4)**: con **Opc. APRS → RX freq** y **RX auto** en On, la radio escucha APRS en el camino sintonizado en RX freq durante 1 s por turno sin modificar los caminos del dual watch. Se pausa mientras un camino recibe; un camino ya sintonizado en RX freq permanece 1 s para completar la trama.
 - Se vigilan por turnos; si un camino tiene señal se mantiene mientras dura y un momento después. Un camino P25 puede ser canal de control de trunking: su tarjeta muestra **CC** mientras se oye el canal de control (HOLD mientras se sigue un grupo) y la señal de ese canal en su barra S, medida la última vez que la radio estuvo en él, también mientras se escucha el otro camino.
@@ -642,6 +642,7 @@ Además de la voz YSF DN/VW (sección 4), la radio incluye pantalla de **WIRES-X
 - En el menú principal, `*` bloquea el teclado y `#` bloquea el PTT (de nuevo: desbloquea el PTT); luego vuelve al inicio.
 - En pantalla principal, `SK1 + #` bloquea el teclado; de nuevo mientras está bloqueado lo desbloquea. En **Opc. teclas**, `Bloquear` y `Desbloquear` son dos filas configurables (por defecto ambas `SK1 + #`).
 - Al bloquear/desbloquear aparece una burbuja con candado; mientras está bloqueado queda un candado ámbar en la barra de estado. Una tecla pulsada estando bloqueado muestra «Bloqueado SK1 + # para desbloquear».
+- Sin PIN de bloqueo, algunas teclas siguen activas mientras está bloqueado, sin desbloquear: en la pantalla de canal, `SK2 + ▲ / ▼` cambia de zona y `SK1` solo pasa al VFO en uso con el canal actual (To VFO; desbloqueado, `SK1` solo abre la radio FM); en dual watch, `▲ / ▼` eligen el camino superior/inferior. El resto de las teclas sigue bloqueado. Con PIN de bloqueo estas excepciones no se aplican: cualquier tecla pide el PIN.
 - **Opc. generales → Bloq. auto** bloquea teclado y PTT tras un tiempo sin uso; con **Bloq. auto PTT** en No solo bloquea el teclado (salvo que haya PIN de bloqueo).
 - Mientras el cable está en uso (CPS/actualización) la radio no se bloquea.
 

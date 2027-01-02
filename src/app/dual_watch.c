@@ -883,7 +883,7 @@ static bool handle(const ui_event_t *ev)
     // UP / DOWN alone: the upper / lower path selected (its press; the rest of the key is ours too)
     if ((ev->type != UI_EVENT_ROTARY) && ((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN)) &&
         !(ev->modifiers & (UI_MODIFIER_SK1 | UI_MODIFIER_SK2)) && (channel_screen_typed() == 0)) {
-        if ((ev->type == UI_EVENT_KEY_PRESS) && !lock_screen_filter(ev)) {
+        if ((ev->type == UI_EVENT_KEY_PRESS) && !lock_screen_filter_dual_path(ev)) {
             select_path((ev->key == UI_KEY_UP) ? 0 : 1);
             return true;
         }

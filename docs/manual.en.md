@@ -62,7 +62,7 @@ All of these can be changed in Options → Key settings (see [12](#12-lock-quick
 | SK2 + ▶ long | User power | Same |
 | SK2 + ▲ / ▼ | Zone + / − (channel mode); which frequency ▲ ▼ and the knob change, RX or TX (VFO) | Same |
 | SK2 alone | Call back the talk group just heard | — |
-| SK1 alone | FM broadcast radio | Same |
+| SK1 alone | FM broadcast radio (with the keypad locked without a Lock PIN: To VFO on the current channel) | Same |
 | SK1 + # | Lock the keypad; again while locked: unlock | Same |
 | SK1 + ▶ | Backlight on / off (Manual mode) | Same |
 | SK2 + back key | Dual watch on; again: off (see [8](#8-dual-watch)) | Same |
@@ -635,7 +635,8 @@ screen with one more path watched: the **selected path** is the home screen's ch
   the selected path, on top; the other path is the other one of the last time (the first time VFO A, or VFO B when
   VFO A is in use).
 - **Select**: ▲ / ▼ select the upper / lower path, framed in the highlight colour, with the red transmit tag at its
-  header's far right; the home screen goes to it too.
+  header's far right; the home screen goes to it too. This also works while the keypad is locked without a Lock PIN,
+  without unlocking.
 - **Change the selected path** as on the channel / VFO screen: the knob steps the channel or the frequency (on a VFO,
   SK2 + ▲ ▼ choose receive or transmit; the one changed has a green or red ^ under the digits its step changes, as on the VFO screen); the digits enter a channel
   number or a frequency; ◀ ▶ talk group or squelch; SK2 + ◀ ▶ power; \*, # and the SK1 / SK2 combinations as there;
@@ -1307,6 +1308,10 @@ The groups: Beacon, SmartBeaconing and Other (Station popup, QR map).
 - Locking and unlocking show a bubble (a closed / open padlock); while locked an amber padlock stays on the status
   bar. A key pressed while locked shows "Locked SK1 + # to unlock" again (the main firmware's SK2 + \* can't
   be pressed on the DM-32: a held SK2 hides the keys 1, 4, 7, \*). With only the keypad locked the PTT still transmits.
+- Without a Lock PIN, a few keys stay active while locked, without unlocking: on the channel screen **SK2 + ▲ / ▼**
+  changes the zone and **SK1** alone goes to the VFO in use with the current channel (To VFO; unlocked, SK1 alone
+  opens the FM radio); in dual watch **▲ / ▼** select the upper / lower path. Every other key stays blocked. With a
+  Lock PIN these exceptions don't apply: any key asks for the PIN.
 - General options → Auto lock: locks the keypad and the PTT after a time without use (Auto lock PTT Off: the keypad
   only, unless a Lock PIN is set).
 - While the cable is in use (CPS, firmware update) the radio doesn't lock, and the auto lock time starts again after

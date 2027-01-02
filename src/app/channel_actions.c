@@ -294,6 +294,11 @@ static void channel_to_vfo(int number_ref)
     vfo_screen_show();
 }
 
+void channel_actions_channel_to_vfo(void)
+{
+    channel_to_vfo(ref());
+}
+
 // The VFO in use into the channel of the channel screen, without its name (validateOverwriteChannel())
 static void vfo_to_channel(int number_ref)
 {

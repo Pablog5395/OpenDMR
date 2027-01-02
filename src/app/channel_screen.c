@@ -1028,6 +1028,10 @@ static bool handle_key(const ui_event_t *ev)
         green_down |= (ev->key == UI_KEY_GREEN);
         red_down |= (ev->key == UI_KEY_RED);
     }
+    if ((ev->key == UI_KEY_SK1) && keymap_side_alone(ev) && lock_screen_is_keypad_locked()) {
+        channel_actions_channel_to_vfo(); // locked: SK1 alone is To VFO (unlocked it is the FM radio)
+        return true;
+    }
     if (action != KEYMAP_NONE) {
         direct_channel = 0;
         green_down = green_down && (ev->key != UI_KEY_GREEN); // the shortcut's key: not the menu or the VFO on its
@@ -1089,7 +1093,7 @@ static bool handle_key(const ui_event_t *ev)
 static bool handle(const ui_event_t *ev)
 {
     scan_on_boot_input(ev);
-    if (lock_screen_filter(ev)) {
+    if (lock_screen_filter_channel(ev)) {
         return false;
     }
     if (has_channel) {

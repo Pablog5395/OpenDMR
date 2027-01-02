@@ -60,4 +60,7 @@ void channel_actions_close(void); // the grid left: the settings saved when they
 // Talkaround of the channel screen (not kept over power off, as the main firmware's uiDataGlobal.talkaround)
 bool channel_actions_talkaround(void);
 
+// The channel screen's channel into the VFO in use (the "To VFO" action), then shows the VFO screen
+void channel_actions_channel_to_vfo(void);
+
 #endif
