@@ -46,9 +46,11 @@ bool lock_screen_refuses_tx(void);    // a transmission outside the home screens
 // First thing in the handle() of the home screens (channel, VFO): true when the lock takes the event (return false
 // then). A key while locked shows "Locked / SK1 + # to unlock"; SK1 + # unlocks (with the lock PIN: any key asks for it).
 // Without the lock PIN the channel home keeps its zone shortcut (keymap KEYMAP_ZONE_UP / DOWN) and SK1 alone (the
-// channel screen turns it into To VFO); the dual watch keeps plain UP / DOWN path selection. The lock stays on.
+// channel screen turns it into To VFO); the VFO home keeps SK1 alone (the VFO screen returns to the channel screen);
+// the dual watch keeps plain UP / DOWN path selection. The lock stays on.
 bool lock_screen_filter(const ui_event_t *ev);
 bool lock_screen_filter_channel(const ui_event_t *ev);
+bool lock_screen_filter_vfo(const ui_event_t *ev);
 bool lock_screen_filter_dual_path(const ui_event_t *ev);
 
 #endif

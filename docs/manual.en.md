@@ -62,7 +62,7 @@ All of these can be changed in Options → Key settings (see [12](#12-lock-quick
 | SK2 + ▶ long | User power | Same |
 | SK2 + ▲ / ▼ | Zone + / − (channel mode); which frequency ▲ ▼ and the knob change, RX or TX (VFO) | Same |
 | SK2 alone | Call back the talk group just heard | — |
-| SK1 alone | FM broadcast radio (with the keypad locked without a Lock PIN: To VFO on the current channel) | Same |
+| SK1 alone | FM broadcast radio (with the keypad locked without a Lock PIN: To VFO on the current channel; again: back to the channel) | Same |
 | SK1 + # | Lock the keypad; again while locked: unlock | Same |
 | SK1 + ▶ | Backlight on / off (Manual mode) | Same |
 | SK2 + back key | Dual watch on; again: off (see [8](#8-dual-watch)) | Same |
@@ -1310,7 +1310,8 @@ The groups: Beacon, SmartBeaconing and Other (Station popup, QR map).
   be pressed on the DM-32: a held SK2 hides the keys 1, 4, 7, \*). With only the keypad locked the PTT still transmits.
 - Without a Lock PIN, a few keys stay active while locked, without unlocking: on the channel screen **SK2 + ▲ / ▼**
   changes the zone and **SK1** alone goes to the VFO in use with the current channel (To VFO; unlocked, SK1 alone
-  opens the FM radio); in dual watch **▲ / ▼** select the upper / lower path. Every other key stays blocked. With a
+  opens the FM radio); on the VFO, **SK1** alone returns to the channel screen; in dual watch **▲ / ▼** select the
+  upper / lower path. Every other key stays blocked. With a
   Lock PIN these exceptions don't apply: any key asks for the PIN.
 - General options → Auto lock: locks the keypad and the PTT after a time without use (Auto lock PTT Off: the keypad
   only, unless a Lock PIN is set).

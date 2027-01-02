@@ -34,9 +34,9 @@
  * keypad is locked every key, the side buttons and the rotary are taken; a key press shows the lock page a moment,
  * the unlock keys (key settings, SK1 + # by default; not SK2 + * of the main firmware: on the DM-32 a held SK2 hides
  * the column of *, keys.c) unlock both. Without the lock PIN a few home-screen keys stay active without unlocking
- * (the filters: the channel's zone shortcut and SK1 alone To VFO, the dual watch's path selection); with the lock PIN
- * every key is taken. The PTT still works unless the PTT is locked too. The page takes the keys
- * itself, so the unlock works while it shows. The auto lock: idle.c asks the home screens (UI_DATA_AUTOLOCK). TODO:
+ * (the filters: the channel's zone shortcut and SK1 alone To VFO, SK1 alone back from the VFO, the dual watch's path
+ * selection); with the lock PIN every key is taken. The PTT still works unless the PTT is locked too. The page takes
+ * the keys itself, so the unlock works while it shows. The auto lock: idle.c asks the home screens (UI_DATA_AUTOLOCK). TODO:
  * the voice prompts. With the lock PIN (security.h) the lock takes the PTT too, the unlock keys ask for the PIN
  * (pin_screen.c), and the radio starts locked (unless the power-on PIN was asked); the reception goes on. Then any key
  * (not the PTT, not a side key) asks for the PIN, a digit as its first one. Then the lock page stays as the lock
@@ -177,7 +177,7 @@ static bool is_key(const ui_event_t *ev)
            (ev->type == UI_EVENT_KEY_RELEASE);
 }
 
-static bool filter(const ui_event_t *ev, bool channel, bool dual_path)
+static bool filter(const ui_event_t *ev, bool channel, bool vfo, bool dual_path)
 {
     if (ev->type == UI_EVENT_ROTARY) {
         return keypad_locked;
@@ -205,7 +205,8 @@ static bool filter(const ui_event_t *ev, bool channel, bool dual_path)
         return true;
     }
     // The exceptions while locked without the lock PIN: the channel home keeps its zone shortcut and SK1 alone (the
-    // channel screen turns it into To VFO); the dual watch keeps plain UP / DOWN path selection. They don't unlock.
+    // channel screen turns it into To VFO); the VFO home keeps SK1 alone (back to the channel screen); the dual watch
+    // keeps plain UP / DOWN path selection. They don't unlock.
     if (!lock_screen_stays()) {
         if (channel) {
             keymap_action_t action = keymap_action(ev, KEYMAP_SCREEN_CHANNEL);
@@ -213,11 +214,12 @@ static bool filter(const ui_event_t *ev, bool channel, bool dual_path)
             if ((action == KEYMAP_ZONE_UP) || (action == KEYMAP_ZONE_DOWN)) {
                 return false;
             }
-            if ((ev->key == UI_KEY_SK1) && keymap_side_alone(ev)) {
-                return false;
-            }
-        } else if (dual_path && ((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN)) &&
-                   !(ev->modifiers & (UI_MODIFIER_SK1 | UI_MODIFIER_SK2))) {
+        }
+        if ((channel || vfo) && (ev->key == UI_KEY_SK1) && keymap_side_alone(ev)) {
+            return false;
+        }
+        if (dual_path && ((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN)) &&
+            !(ev->modifiers & (UI_MODIFIER_SK1 | UI_MODIFIER_SK2))) {
             return false;
         }
     }
@@ -234,17 +236,22 @@ static bool filter(const ui_event_t *ev, bool channel, bool dual_path)
 
 bool lock_screen_filter(const ui_event_t *ev)
 {
-    return filter(ev, false, false);
+    return filter(ev, false, false, false);
 }
 
 bool lock_screen_filter_channel(const ui_event_t *ev)
 {
-    return filter(ev, true, false);
+    return filter(ev, true, false, false);
+}
+
+bool lock_screen_filter_vfo(const ui_event_t *ev)
+{
+    return filter(ev, false, true, false);
 }
 
 bool lock_screen_filter_dual_path(const ui_event_t *ev)
 {
-    return filter(ev, false, true);
+    return filter(ev, false, false, true);
 }
 
 static void page_enter(void *arg)

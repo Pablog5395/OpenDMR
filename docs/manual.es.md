@@ -59,7 +59,7 @@ La barra inferior indica qué hacen las teclas en cada pantalla. En las listas: 
 | `SK2 + ▶` largo | Potencia de usuario | Igual |
 | `SK2 + ▲ / ▼` | Zona + / − (canal); en VFO cambia Rx o Tx | Igual |
 | `SK2` solo | Volver a llamar al último grupo | — |
-| `SK1` solo | Radio FM de difusión (con teclado bloqueado sin PIN: To VFO en el canal actual) | Igual |
+| `SK1` solo | Radio FM de difusión (con teclado bloqueado sin PIN: To VFO en el canal actual; de nuevo: vuelve al canal) | Igual |
 | `SK1 + #` | Bloquear teclado; de nuevo mientras está bloqueado: desbloquear | Igual |
 | `SK1 + ▶` | Luz de fondo sí/no (modo Manual) | Igual |
 | `SK2 + atrás` | Dual watch on; de nuevo: off (ver [8](#8-doble-escucha-dual-watch)) | Igual |
@@ -642,7 +642,7 @@ Además de la voz YSF DN/VW (sección 4), la radio incluye pantalla de **WIRES-X
 - En el menú principal, `*` bloquea el teclado y `#` bloquea el PTT (de nuevo: desbloquea el PTT); luego vuelve al inicio.
 - En pantalla principal, `SK1 + #` bloquea el teclado; de nuevo mientras está bloqueado lo desbloquea. En **Opc. teclas**, `Bloquear` y `Desbloquear` son dos filas configurables (por defecto ambas `SK1 + #`).
 - Al bloquear/desbloquear aparece una burbuja con candado; mientras está bloqueado queda un candado ámbar en la barra de estado. Una tecla pulsada estando bloqueado muestra «Bloqueado SK1 + # para desbloquear».
-- Sin PIN de bloqueo, algunas teclas siguen activas mientras está bloqueado, sin desbloquear: en la pantalla de canal, `SK2 + ▲ / ▼` cambia de zona y `SK1` solo pasa al VFO en uso con el canal actual (To VFO; desbloqueado, `SK1` solo abre la radio FM); en dual watch, `▲ / ▼` eligen el camino superior/inferior. El resto de las teclas sigue bloqueado. Con PIN de bloqueo estas excepciones no se aplican: cualquier tecla pide el PIN.
+- Sin PIN de bloqueo, algunas teclas siguen activas mientras está bloqueado, sin desbloquear: en la pantalla de canal, `SK2 + ▲ / ▼` cambia de zona y `SK1` solo pasa al VFO en uso con el canal actual (To VFO; desbloqueado, `SK1` solo abre la radio FM); en el VFO, `SK1` solo vuelve a la pantalla de canal; en dual watch, `▲ / ▼` eligen el camino superior/inferior. El resto de las teclas sigue bloqueado. Con PIN de bloqueo estas excepciones no se aplican: cualquier tecla pide el PIN.
 - **Opc. generales → Bloq. auto** bloquea teclado y PTT tras un tiempo sin uso; con **Bloq. auto PTT** en No solo bloquea el teclado (salvo que haya PIN de bloqueo).
 - Mientras el cable está en uso (CPS/actualización) la radio no se bloquea.
 

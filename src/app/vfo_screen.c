@@ -1117,6 +1117,10 @@ static bool handle_key(const ui_event_t *ev)
     if (handle_entry(ev)) {
         return true;
     }
+    if ((ev->key == UI_KEY_SK1) && keymap_side_alone(ev) && lock_screen_is_keypad_locked()) {
+        vfo_screen_leave(); // locked: SK1 alone goes back to the channel screen (To VFO's way back)
+        return true;
+    }
     if (action != KEYMAP_NONE) {
         green_down = green_down && (ev->key != UI_KEY_GREEN); // the shortcut's key: not the menu or leaving on its
         red_down = red_down && (ev->key != UI_KEY_RED);       // release (SK2 + the right key)
@@ -1529,7 +1533,7 @@ static bool handle(const ui_event_t *ev)
     bool redraw;
 
     scan_on_boot_input(ev);
-    if (lock_screen_filter(ev)) {
+    if (lock_screen_filter_vfo(ev)) {
         return false;
     }
     {
