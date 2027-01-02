@@ -637,12 +637,13 @@ screen with one more path watched: the **selected path** is the home screen's ch
   VFO A is in use).
 - **Select**: ▲ / ▼ select the upper / lower path, framed in the highlight colour, with the red transmit tag at its
   header's far right; the home screen goes to it too. While the keypad is locked without a Lock PIN plain arrows are
-  locked too; only SK2 + ▲ / ▼ changes the zone when the selected path is a channel. In `Dual hold`, changing the path
-  tunes and listens to the new one at once.
+  locked too; SK2 + ▲ / ▼ select the upper / lower path without unlocking. In `Dual hold`, changing the path tunes and
+  listens to the new one at once.
 - **Dual hold (manual)**: hold the menu key on the channel or VFO screen and set the `Dual hold` tile (shown only
   while the dual watch is on) to `On`. The radio listens **only to the selected path** and does not alternate; ▲ / ▼
-  switch paths and listen to the other one at once, to interleave the two by hand. `Hold` shows in the status bar.
-  Turning the dual watch off clears it (the next time it watches both in turn).
+  switch paths and listen to the other one at once, to interleave the two by hand (locked without a Lock PIN, SK2 + ▲ / ▼
+  switch paths too). `Hold` shows in the status bar. Turning the dual watch off clears it (the next time it watches both
+  in turn).
 - **Change the selected path** as on the channel / VFO screen: the knob steps the channel or the frequency (on a VFO,
   SK2 + ▲ ▼ choose receive or transmit; the one changed has a green or red ^ under the digits its step changes, as on the VFO screen); the digits enter a channel
   number or a frequency; ◀ ▶ talk group or squelch; SK2 + ◀ ▶ power; \*, # and the SK1 / SK2 combinations as there;
@@ -1317,8 +1318,7 @@ The groups: Beacon, SmartBeaconing and Other (Station popup, QR map).
 - Without a Lock PIN, a few keys stay active while locked, without unlocking: on the channel screen **SK2 + ▲ / ▼**
   changes the zone and **SK1** alone goes to the VFO in use with the current channel (To VFO; unlocked, SK1 alone
   opens the FM radio); on the VFO, **SK1** alone returns to the channel screen; in dual watch **SK2 + ▲ / ▼**
-  changes the zone when the selected path is a channel (plain arrows stay locked there too). Every other key stays
-  blocked. With a
+  select the upper / lower path (plain arrows stay locked there too). Every other key stays blocked. With a
   Lock PIN these exceptions don't apply: any key asks for the PIN.
 - General options → Auto lock: locks the keypad and the PTT after a time without use (Auto lock PTT Off: the keypad
   only, unless a Lock PIN is set).
