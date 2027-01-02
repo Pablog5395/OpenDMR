@@ -880,10 +880,12 @@ static bool handle(const ui_event_t *ev)
         ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_RELEASE))) {
         sk2_held = (ev->type == UI_EVENT_KEY_PRESS); // and the key goes on to the home screen
     }
-    // UP / DOWN alone: the upper / lower path selected (its press; the rest of the key is ours too)
+    // UP / DOWN alone: the upper / lower path selected (its press; the rest of the key is ours too). Locked, plain
+    // arrows stay locked (lock_screen_filter() shows the lock notice); SK2 + UP / DOWN goes on to the home screen's
+    // zone shortcut on its channel path.
     if ((ev->type != UI_EVENT_ROTARY) && ((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN)) &&
         !(ev->modifiers & (UI_MODIFIER_SK1 | UI_MODIFIER_SK2)) && (channel_screen_typed() == 0)) {
-        if ((ev->type == UI_EVENT_KEY_PRESS) && !lock_screen_filter_dual_path(ev)) {
+        if ((ev->type == UI_EVENT_KEY_PRESS) && !lock_screen_filter(ev)) {
             select_path((ev->key == UI_KEY_UP) ? 0 : 1);
             return true;
         }
@@ -1269,9 +1271,10 @@ static void draw(void)
         bars_draw_keys(text(TEXT_UI_OK), text(TEXT_UI_DELETE)); // as on the home screens
     } else {
         // The right key: where it goes (the selected path to the VFO or back to its channel); SK2 held, when SK2 +
-        // the right key is the dual watch key: Close
+        // the right key is the dual watch key: Close (not while locked: the close key is locked too)
         keymap_binding_t close = keymap_binding(KEYMAP_DUAL_WATCH);
-        bool closes = sk2_held && (close.key == UI_KEY_RED) && (close.modifiers == UI_MODIFIER_SK2) && !close.long_press;
+        bool closes = sk2_held && !lock_screen_is_keypad_locked() && (close.key == UI_KEY_RED) &&
+                      (close.modifiers == UI_MODIFIER_SK2) && !close.long_press;
         const char *right = closes ? text(TEXT_UI_CLOSE) : (vfo_screen_is_home() ? text(TEXT_APRS_CHANNEL) : "VFO");
 
         bars_draw_keys(text(TEXT_MENU), right);

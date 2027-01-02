@@ -635,7 +635,8 @@ screen with one more path watched: the **selected path** is the home screen's ch
   the selected path, on top; the other path is the other one of the last time (the first time VFO A, or VFO B when
   VFO A is in use).
 - **Select**: ▲ / ▼ select the upper / lower path, framed in the highlight colour, with the red transmit tag at its
-  header's far right; the home screen goes to it too. This also works while the keypad is locked without a Lock PIN,
+  header's far right; the home screen goes to it too. While the keypad is locked without a Lock PIN plain arrows are
+  locked too; only SK2 + ▲ / ▼ changes the zone when the selected path is a channel.
   without unlocking.
 - **Change the selected path** as on the channel / VFO screen: the knob steps the channel or the frequency (on a VFO,
   SK2 + ▲ ▼ choose receive or transmit; the one changed has a green or red ^ under the digits its step changes, as on the VFO screen); the digits enter a channel
@@ -1310,8 +1311,9 @@ The groups: Beacon, SmartBeaconing and Other (Station popup, QR map).
   be pressed on the DM-32: a held SK2 hides the keys 1, 4, 7, \*). With only the keypad locked the PTT still transmits.
 - Without a Lock PIN, a few keys stay active while locked, without unlocking: on the channel screen **SK2 + ▲ / ▼**
   changes the zone and **SK1** alone goes to the VFO in use with the current channel (To VFO; unlocked, SK1 alone
-  opens the FM radio); on the VFO, **SK1** alone returns to the channel screen; in dual watch **▲ / ▼** select the
-  upper / lower path. Every other key stays blocked. With a
+  opens the FM radio); on the VFO, **SK1** alone returns to the channel screen; in dual watch **SK2 + ▲ / ▼**
+  changes the zone when the selected path is a channel (plain arrows stay locked there too). Every other key stays
+  blocked. With a
   Lock PIN these exceptions don't apply: any key asks for the PIN.
 - General options → Auto lock: locks the keypad and the PTT after a time without use (Auto lock PTT Off: the keypad
   only, unless a Lock PIN is set).
