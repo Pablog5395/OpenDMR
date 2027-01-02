@@ -919,19 +919,24 @@ static bool handle(const ui_event_t *ev)
         }
         return false;
     }
+    // Locked without the lock PIN: SK2 alone switches the upper / lower path (the lock stays on), as the manual
+    // switch of Dual hold; with the lock PIN every key stays strict. The keymap saw the key above (a modifier press
+    // sets side_combined), so only a release with no other key pressed switches.
+    if ((ev->type != UI_EVENT_ROTARY) && (ev->key == UI_KEY_SK2) &&
+        lock_screen_is_keypad_locked() && !security_lock_pin_on()) {
+        if (ev->type == UI_EVENT_KEY_PRESS) {
+            sk2_held = true;
+        } else if (ev->type == UI_EVENT_KEY_RELEASE) {
+            sk2_held = false;
+            if (keymap_side_alone(ev)) {
+                select_path(1 - selected());
+            }
+        }
+        return true;
+    }
     if ((ev->type != UI_EVENT_ROTARY) && (ev->key == UI_KEY_SK2) &&
         ((ev->type == UI_EVENT_KEY_PRESS) || (ev->type == UI_EVENT_KEY_RELEASE))) {
         sk2_held = (ev->type == UI_EVENT_KEY_PRESS); // and the key goes on to the home screen
-    }
-    // Locked without the lock PIN: SK2 + UP / DOWN select the upper / lower path (plain UP / DOWN stay locked), as the
-    // manual switch of Dual hold; the lock stays on. With the lock PIN every key stays strict.
-    if ((ev->type != UI_EVENT_ROTARY) && ((ev->key == UI_KEY_UP) || (ev->key == UI_KEY_DOWN)) &&
-        (ev->modifiers & UI_MODIFIER_SK2) && !(ev->modifiers & UI_MODIFIER_SK1) &&
-        lock_screen_is_keypad_locked() && !security_lock_pin_on()) {
-        if (ev->type == UI_EVENT_KEY_PRESS) {
-            select_path((ev->key == UI_KEY_UP) ? 0 : 1);
-        }
-        return true;
     }
     // UP / DOWN alone: the upper / lower path selected (its press; the rest of the key is ours too). Locked, plain
     // arrows stay locked (lock_screen_filter() shows the lock notice); SK2 + UP / DOWN goes on to the home screen's

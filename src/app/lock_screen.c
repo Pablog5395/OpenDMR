@@ -35,7 +35,7 @@
  * the unlock keys (key settings, SK1 + # by default; not SK2 + * of the main firmware: on the DM-32 a held SK2 hides
  * the column of *, keys.c) unlock both. Without the lock PIN a few home-screen keys stay active without unlocking
  * (the filters: the channel's zone shortcut and SK1 alone To VFO, SK1 alone back from the VFO; dual_watch.c keeps
- * SK2 + UP / DOWN selecting the upper / lower path); plain arrows stay locked. With the lock PIN every key is taken.
+ * SK2 alone switching the upper / lower path); plain arrows stay locked. With the lock PIN every key is taken.
  * The PTT
  * still works unless the PTT is locked too. The page takes
  * the keys itself, so the unlock works while it shows. The auto lock: idle.c asks the home screens (UI_DATA_AUTOLOCK). TODO:
@@ -208,8 +208,7 @@ static bool filter(const ui_event_t *ev, bool channel, bool vfo)
     }
     // The exceptions while locked without the lock PIN: the channel home keeps its zone shortcut and SK1 alone (the
     // channel screen turns it into To VFO); the VFO home keeps SK1 alone (back to the channel screen). In dual watch
-    // dual_watch.c takes SK2 + UP / DOWN for the upper / lower path before this filter (the home screen's zone
-    // shortcut is not reached there); plain UP / DOWN stay locked. They don't unlock.
+    // dual_watch.c takes SK2 alone for the upper / lower path; plain UP / DOWN stay locked. They don't unlock.
     if (!lock_screen_stays()) {
         if (channel) {
             keymap_action_t action = keymap_action(ev, KEYMAP_SCREEN_CHANNEL);
