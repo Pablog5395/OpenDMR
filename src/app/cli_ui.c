@@ -235,6 +235,7 @@ static void state_dual(cli_out_t *out)
 
     dual_watch_info(&info);
     cli_put(out, "dual", "%s", info.on ? "on" : "off");
+    cli_put(out, "dual_hold", "%s", info.hold ? "on" : "off");
     put_path(out, "dual_path1", info.path[0]);
     put_path(out, "dual_path2", info.path[1]);
     cli_put(out, "dual_selected", "%d", info.selected + 1);

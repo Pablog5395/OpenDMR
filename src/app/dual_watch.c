@@ -93,6 +93,7 @@
 #include "tetra_radio.h"
 
 #define BIT_DUAL_WATCH    (1UL << 10) // BIT_DUAL_WATCH (BIT_UNUSED_1)
+#define BIT_DW_HOLD       SETTINGS_BIT_DUAL_HOLD // only the selected path listened (manual switching)
 #define BIT_DW_TX_1       (1UL << 25) // the selected path: the first (neither, older settings: the first too)
 #define BIT_DW_TX_2       (1UL << 26) // the second
 
@@ -192,6 +193,11 @@ bool dual_watch_is_on(void)
     return ((settings.bitfield_options & BIT_DUAL_WATCH) != 0) && !scan_paused;
 }
 
+bool dual_watch_hold(void)
+{
+    return (settings.bitfield_options & BIT_DW_HOLD) != 0;
+}
+
 void dual_watch_set(bool on)
 {
     scan_paused = false; // turned on or off (the quick menu) during a scan: as asked
@@ -199,6 +205,9 @@ void dual_watch_set(bool on)
     if (on != dual_watch_is_on()) {
         memset(kept, 0, sizeof(kept)); // on or off: the channels' squelch as they have it
         memset(last_call, 0, sizeof(last_call));
+    }
+    if (!on) {
+        settings_set_option(BIT_DW_HOLD, false); // off: the next time both paths in turn again
     }
     settings_set_option(BIT_DUAL_WATCH, on);
     settings_changed(); // kept over power off (#176)
@@ -421,6 +430,26 @@ static void tune_path(int i, uint32_t now)
     path_target(i);
 }
 
+// The hold mode (only the selected path listened) changed: if the dual watch is on screen, tune the selected path
+void dual_watch_set_hold(bool on)
+{
+    if (on == dual_watch_hold()) {
+        return;
+    }
+    settings_set_option(BIT_DW_HOLD, on);
+    settings_changed();
+    if (dual_watch_is_on() && (ui_top_screen() == &dual_watch_screen)) {
+        uint32_t now = systime_get_ms();
+
+        if (current != selected()) {
+            tune_path(selected(), now);
+        }
+        state = STATE_WATCHING;
+        state_ms = now;
+        ui_redraw();
+    }
+}
+
 static bool dmr(void)
 {
     return paths[current].channel.mode == CODEPLUG_MODE_DMR;
@@ -621,8 +650,16 @@ static bool last_calls_changed(void)
 // Every DW_TICK_MS (uiDualWatch.c watch()); true: redraw
 static bool watch(uint32_t now)
 {
-    uint32_t elapsed = now - state_ms;
     state_t was = state;
+    bool retuned = false;
+
+    // Hold: only the selected path listened; UP / DOWN select the other one (manual switching)
+    if (dual_watch_hold() && (current != selected())) {
+        tune_path(selected(), now);
+        state = STATE_WATCHING;
+        retuned = true;
+    }
+    uint32_t elapsed = retuned ? 0 : (now - state_ms);
     bool trunk_changed = trunk_watch(now, elapsed);
 
     // The APRS background window is on the air on the APRS listening frequency: hold the paths and their timers
@@ -650,7 +687,7 @@ static bool watch(uint32_t now)
             } else if (signal_seen()) {
                 state = STATE_CHECKING;
                 state_ms = now;
-            } else if ((elapsed >= dwell_ms()) && !paths_same()) {
+            } else if ((elapsed >= dwell_ms()) && !paths_same() && !dual_watch_hold()) {
                 tune_path(1 - current, now);
             }
             break;
@@ -660,7 +697,7 @@ static bool watch(uint32_t now)
                 signal_ms = now;
             } else if (check_over(elapsed)) {
                 state = STATE_WATCHING; // nothing for us: go on
-                if (!paths_same()) {
+                if (!paths_same() && !dual_watch_hold()) {
                     tune_path(1 - current, now);
                 }
             }
@@ -751,7 +788,8 @@ static void resume(void)
     memcpy(&before, &paths[sel].channel, sizeof(before));
     paths_from_home();
     load_paths();
-    if ((path_ref(sel) != ref) || (memcmp(&before, &paths[sel].channel, sizeof(before)) != 0)) {
+    if ((path_ref(sel) != ref) || (memcmp(&before, &paths[sel].channel, sizeof(before)) != 0) ||
+        (dual_watch_hold() && (current != sel))) {
         tune_path(sel, systime_get_ms());
         state = STATE_WATCHING;
     } else if (current == sel) {
@@ -808,6 +846,10 @@ static void select_path(int i)
             channel_screen_set_squelch(kept[i].sql); // the home screen on that channel again, with its squelch
         }
         resume();
+    }
+    if (dual_watch_hold() && (current != i)) {
+        tune_path(i, systime_get_ms()); // hold: the newly selected path listened at once
+        state = STATE_WATCHING;
     }
 }
 
@@ -1264,6 +1306,10 @@ static void draw(void)
     bool typing = vfo_screen_is_home() ? vfo_screen_typing() : (channel_screen_typed() > 0);
 
     status.state = frame_receiving() ? BARS_RECEIVING : BARS_IDLE;
+    if (dual_watch_hold()) {
+        status.item1 = text(TEXT_HOLD); // only the selected path listened
+        status.item1_bold = true;
+    }
     bars_draw_status(&status);
     draw_panel(0, selected());
     draw_panel(1, selected());
@@ -1294,6 +1340,7 @@ void dual_watch_info(dual_watch_info_t *info)
     static const char *const STATES[] = {"watching", "checking", "receiving", "hang"};
 
     info->on = dual_watch_is_on();
+    info->hold = dual_watch_hold();
     info->path[0] = path_ref(0);
     info->path[1] = path_ref(1);
     info->selected = selected();

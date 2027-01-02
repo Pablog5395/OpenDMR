@@ -116,7 +116,7 @@ bool settings_valid(void); // the magic number is right
 #define SETTINGS_BIT_AUTO_NIGHT         (1UL << 15)
 #define SETTINGS_BIT_SECONDARY_LANGUAGE (1UL << 19) // Chinese, without the language block (language.c)
 #define SETTINGS_BIT_EXTENDED_RX        (1UL << 22) // our own: the receive only bands of codeplug.c, off by default
-#define SETTINGS_BIT_FORCE_10W          (1UL << 24) // BIT_FORCE_10W_RADIO: unused, the levels go to 10 W anyway
+#define SETTINGS_BIT_DUAL_HOLD          (1UL << 24) // dual_watch.c: only the selected path listened (manual switch)
 
 // The backlight modes (backlight_mode)
 enum {

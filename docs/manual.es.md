@@ -121,7 +121,7 @@ Las pantallas principales muestran solo el canal; **mantener la tecla de menú**
 - **Tecla de menú**: abre la **página de valor** del mosaico (valor grande y valores anterior/siguiente; la perilla o ◀ ▶ cambian; menú confirma y vuelve; retorno restaura y vuelve). En mosaicos con `›` ejecuta la acción.
 - **Tecla de retorno**: vuelve; mantenida: inicio.
 - Frecuencias: la perilla sobre RX la sintoniza (TX se desplaza con el mismo offset); sobre TX elige el siguiente shift de repetidor; los dígitos (o menú) permiten escribir la frecuencia (se fija a los 8 dígitos o con menú; ◀ borra; retorno cancela).
-- Mosaicos: potencia, modo, squelch, ancho de banda, Tono, Tono(TX), timeslot, código color, contacto, lista TG… y luego: Dual, Filter, DMR filt, CC Scan, TS Filter, Lockout, Direct, Dist sort, Add zone `›`, To VFO `›`, Write ch `›`, Details `›`.
+- Mosaicos: potencia, modo, squelch, ancho de banda, Tono, Tono(TX), timeslot, código color, contacto, lista TG… y luego: Dual, Dual fijo, Filter, DMR filt, CC Scan, TS Filter, Lockout, Direct, Dist sort, Add zone `›`, To VFO `›`, Write ch `›`, Details `›`.
 - **Details `›`** abre la pantalla completa de detalles del canal.
 
 ### Detalles del canal
@@ -270,13 +270,14 @@ En el VFO, el scan usa un **barrido rápido del receptor** (una copia FM solo re
 Se vigilan dos caminos a la vez, cada uno puede ser **cualquier canal o VFO A/B** (incluso el mismo).
 
 - **Encender**: **SK2 + atrás** en la pantalla de canal o VFO, o el mosaico `Dual` de la edición del canal o VFO (perilla a `Sí`, luego retorno). El canal/VFO en uso queda como camino seleccionado arriba; el otro es el último usado (la primera vez VFO A, o VFO B si A está en uso).
-- **Seleccionar**: ▲/▼ eligen el camino superior/inferior, enmarcado en color de acento con la etiqueta roja `TX` a la derecha del encabezado (con el teclado bloqueado sin PIN las flechas simples quedan bloqueadas; solo `SK2 + ▲/▼` cambia de zona si el camino seleccionado es un canal).
+- **Seleccionar**: ▲/▼ eligen el camino superior/inferior, enmarcado en color de acento con la etiqueta roja `TX` a la derecha del encabezado (con el teclado bloqueado sin PIN las flechas simples quedan bloqueadas; solo `SK2 + ▲/▼` cambia de zona si el camino seleccionado es un canal). En modo `Dual fijo`, al cambiar de camino la radio escucha el nuevo al instante.
+- **Dual fijo (manual)**: mantener la tecla de menú en la pantalla de canal o VFO y poner el mosaico `Dual fijo` (solo aparece con el doble escucha encendido) en `Sí`. La radio escucha **solo el camino seleccionado** y no alterna; `▲/▼` cambian de camino y pasan a escuchar el otro al instante, para intercalar las dos escuchas a mano. En la barra de estado aparece `Mantener`. Al apagar el doble escucha vuelve a alternar.
 - **Cambiar el camino seleccionado**: igual que en canal/VFO (perilla, dígitos, ▶◀, `SK1+*`, etc.). La tecla de retorno alterna canal/VFO (mantenida: VFO A ↔ B). Un camino APRS decodifica los paquetes mientras el dual watch permanece en él.
 - **APRS en segundo plano (r4)**: con **Opc. APRS → RX freq** y **RX auto** en On, la radio escucha APRS en el camino sintonizado en RX freq durante 1 s por turno sin modificar los caminos del dual watch. Se pausa mientras un camino recibe; un camino ya sintonizado en RX freq permanece 1 s para completar la trama.
-- Se vigilan por turnos; si un camino tiene señal se mantiene mientras dura y un momento después. Un camino P25 puede ser canal de control de trunking: su tarjeta muestra **CC** mientras se oye el canal de control (HOLD mientras se sigue un grupo) y la señal de ese canal en su barra S, medida la última vez que la radio estuvo en él, también mientras se escucha el otro camino.
+- Sin `Dual fijo`, se vigilan por turnos; si un camino tiene señal se mantiene mientras dura y un momento después. Un camino P25 puede ser canal de control de trunking: su tarjeta muestra **CC** mientras se oye el canal de control (HOLD mientras se sigue un grupo) y la señal de ese canal en su barra S, medida la última vez que la radio estuvo en él, también mientras se escucha el otro camino.
 - Tarjetas: número de canal o VFO, modo y potencia, nombre, RX/TX, timeslot/color/grupo o tono/squelch y barra S. En P25 muestra el grupo (el nombre de su contacto; durante una llamada, el de la llamada). En una recepción sin contacto pero con lista TG, la línea muestra el nombre de la lista y TG None. Con señal: borde verde, tarjeta tenue verde, otro atenuado; en DMR el indicativo reemplaza al nombre y el ID va a la derecha.
 - **Transmitir**: por el camino seleccionado; dentro de los 10 s posteriores a una señal en el otro camino, el PTT responde en ese camino (etiqueta `TX`).
-- **Apagar**: `SK2 +` tecla de retorno, o mosaico `Dual` a `No`; iniciar un scan lo pausa: vuelve al detenerlo, en el canal donde paró (la opción sigue encendida). Se conserva al apagar la radio.
+- **Apagar**: `SK2 +` tecla de retorno, o mosaico `Dual` a `No`; iniciar un scan lo pausa: vuelve al detenerlo, en el canal donde paró (la opción sigue encendida). Al apagar el doble escucha, `Dual fijo` vuelve a `No` (al encenderlo de nuevo alterna). Se conserva al apagar la radio.
 
 ---
 

@@ -181,6 +181,7 @@ TG list ... (only those of use in the channel's mode), then:
 | Tile | What it does |
 |---|---|
 | Dual | Dual watch on / off (see [8](#8-dual-watch)) |
+| Dual hold | Dual watch on: only the selected path is listened, ▲ / ▼ switch paths manually; also in the selected path's editing screen (see [8](#8-dual-watch)) |
 | TETRA voice | TETRA only: a call's speech played (see [TETRA](#tetra-calls)); off at every power on, never saved |
 | Filter | Analogue tone filter: `Tone` hears only signals with the right tone, `None` hears all |
 | DMR filt | None / this talk group / this contact / the talk groups of the RX group list; also which calls P25 trunk following takes ([P25 trunk following](#p25-trunk-following)) |
@@ -636,8 +637,12 @@ screen with one more path watched: the **selected path** is the home screen's ch
   VFO A is in use).
 - **Select**: ▲ / ▼ select the upper / lower path, framed in the highlight colour, with the red transmit tag at its
   header's far right; the home screen goes to it too. While the keypad is locked without a Lock PIN plain arrows are
-  locked too; only SK2 + ▲ / ▼ changes the zone when the selected path is a channel.
-  without unlocking.
+  locked too; only SK2 + ▲ / ▼ changes the zone when the selected path is a channel. In `Dual hold`, changing the path
+  tunes and listens to the new one at once.
+- **Dual hold (manual)**: hold the menu key on the channel or VFO screen and set the `Dual hold` tile (shown only
+  while the dual watch is on) to `On`. The radio listens **only to the selected path** and does not alternate; ▲ / ▼
+  switch paths and listen to the other one at once, to interleave the two by hand. `Hold` shows in the status bar.
+  Turning the dual watch off clears it (the next time it watches both in turn).
 - **Change the selected path** as on the channel / VFO screen: the knob steps the channel or the frequency (on a VFO,
   SK2 + ▲ ▼ choose receive or transmit; the one changed has a green or red ^ under the digits its step changes, as on the VFO screen); the digits enter a channel
   number or a frequency; ◀ ▶ talk group or squelch; SK2 + ◀ ▶ power; \*, # and the SK1 / SK2 combinations as there;
@@ -645,8 +650,8 @@ screen with one more path watched: the **selected path** is the home screen's ch
   and change it there.
 - Both paths the same: both panels shown, the same, one path watched; a change shows on both.
 - A path on an APRS channel decodes the packets while the dual watch stays on it (its signal and the moment after).
-- The paths are watched in turn; a path with a signal is kept while the signal lasts and a moment after (for the
-  answer).
+- Without `Dual hold`, the paths are watched in turn; a path with a signal is kept while the signal lasts and a
+  moment after (for the answer).
 - A TETRA path is kept by a call that is not encrypted (TETRA voice on or off), not by the cell. It is watched 1.2 s at
   a time, 1.8 s with its cell found, so the other path is away that long.
 - A P25 path can be a trunked system's control channel ([P25 trunk following](#p25-trunk-following)): a grant it
@@ -667,9 +672,9 @@ screen with one more path watched: the **selected path** is the home screen's ch
   change it. To answer on the other path, select it with ▲ / ▼ first, also while it receives.
 - Bottom bar: Menu on the left; on the right where the back key goes (VFO or Channel), Close while SK2 is held.
 - **Switch it off**: **SK2 + back key** again, or the Dual tile of the selected path's editing screen (hold the menu
-  key); starting a scan (SK1 + ▲ ▼) pauses it: it comes back when the scan stops, on the channel
-  the scan stopped on (the option stays on). Off: back on the selected path's home screen. Menu key
-  (short): the main menu. Kept over power off.
+  key); turning it off clears `Dual hold`; starting a scan (SK1 + ▲ ▼) pauses it: it comes back when the scan stops, on
+  the channel the scan stopped on (the option stays on). Off: back on the selected path's home screen. Menu key
+  (short): the main menu. Kept over power off (except `Dual hold`, cleared when the dual watch is turned off).
 
 ---
 

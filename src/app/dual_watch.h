@@ -38,6 +38,9 @@ extern const ui_screen_t dual_watch_screen;
 
 bool dual_watch_is_on(void);
 void dual_watch_set(bool on);
+// Only the selected path listened (manual switching with UP / DOWN), instead of watching both in turn
+bool dual_watch_hold(void);
+void dual_watch_set_hold(bool on);
 bool dual_watch_show(void); // from the enter of the channel / VFO screen: pushed when on; true: pushed
 void dual_watch_scan_ended(void); // scan_stop(): the dual watch paused by the scan is back
 
@@ -47,6 +50,7 @@ void dual_watch_scan_ended(void); // scan_stop(): the dual watch paused by the s
 // selected one (0 / 1), the one on the radio now, the PTT's, its state (watching, checking, receiving, hang)
 typedef struct {
     bool on;
+    bool hold;
     int16_t path[2];
     int selected;
     int current;

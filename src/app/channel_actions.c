@@ -69,6 +69,7 @@
 
 enum {
     A_DUAL_WATCH = CHANNEL_ACTIONS_FIRST,
+    A_DUAL_HOLD,
     A_FILTER,
     A_DMR_FILTER,
     A_CC_SCAN,
@@ -96,12 +97,12 @@ enum {
 
 // Their order on the grid, after the channel's own tiles: first the ones a channel and a VFO share, in the same
 // places on both, then the channel's or the VFO's own settings, then the actions
-static const uint8_t channel_items[] = {A_DUAL_WATCH,     A_TETRA_VOICE,    A_FILTER,       A_DMR_FILTER,  A_CC_SCAN,
-                                        A_TS_FILTER,      A_LOCKOUT,        A_TALKAROUND,   A_DISTANCE_SORT,
+static const uint8_t channel_items[] = {A_DUAL_WATCH,     A_DUAL_HOLD,      A_TETRA_VOICE,    A_FILTER,       A_DMR_FILTER,  A_CC_SCAN,
+                                        A_TS_FILTER,      A_LOCKOUT,        A_TALKAROUND,     A_DISTANCE_SORT,
                                         A_ADD_TO_ZONE,    A_CHANNEL_TO_VFO, A_VFO_TO_CHANNEL, A_WIRESX, A_DETAILS};
-static const uint8_t vfo_items[] = {A_DUAL_WATCH, A_TETRA_VOICE, A_FILTER,    A_DMR_FILTER, A_CC_SCAN,    A_TS_FILTER,
-                                    A_LOCKOUT,    A_VFO_AB,      A_TONE_SCAN, A_SCAN_LOW,   A_SCAN_HIGH,  A_SWAP,
-                                    A_RX_TO_TX,   A_TX_TO_RX,    A_IDENTIFY,  A_VFO_TO_NEW, A_WIRESX, A_DETAILS};
+static const uint8_t vfo_items[] = {A_DUAL_WATCH, A_DUAL_HOLD, A_TETRA_VOICE, A_FILTER,    A_DMR_FILTER, A_CC_SCAN,    A_TS_FILTER,
+                                    A_LOCKOUT,    A_VFO_AB,    A_TONE_SCAN,   A_SCAN_LOW,   A_SCAN_HIGH,  A_SWAP,
+                                    A_RX_TO_TX,   A_TX_TO_RX,  A_IDENTIFY,    A_VFO_TO_NEW, A_WIRESX, A_DETAILS};
 
 static const char *const dmr_filter_names[DMR_FILTERS] = {NULL, "TG", "Ct", "TGL"};
 static const char *const tone_scan_names[TONE_SCAN_TYPES] = {NULL, "CTCSS", "DCS", "iDCS"};
@@ -239,6 +240,11 @@ void channel_actions_change(int item, int direction)
         case A_DUAL_WATCH: // shown when the home screen is back on top
             if (on != dual_watch_is_on()) {
                 dual_watch_set(on);
+            }
+            return;
+        case A_DUAL_HOLD: // only the selected path listened, UP / DOWN switch manually
+            if (on != dual_watch_hold()) {
+                dual_watch_set_hold(on);
             }
             return;
         case A_VFO_AB:
@@ -418,8 +424,8 @@ static const char *on_off(bool on)
 
 bool channel_actions_is_bool(int item)
 {
-    return (item == A_CC_SCAN) || (item == A_TS_FILTER) || (item == A_DUAL_WATCH) || (item == A_TALKAROUND) ||
-           (item == A_DISTANCE_SORT) || (item == A_TETRA_VOICE) || (item == A_WIRESX);
+    return (item == A_CC_SCAN) || (item == A_TS_FILTER) || (item == A_DUAL_WATCH) || (item == A_DUAL_HOLD) ||
+           (item == A_TALKAROUND) || (item == A_DISTANCE_SORT) || (item == A_TETRA_VOICE) || (item == A_WIRESX);
 }
 
 void channel_actions_format(int item, char *label, size_t label_size, char *value, size_t value_size)
@@ -428,7 +434,8 @@ void channel_actions_format(int item, char *label, size_t label_size, char *valu
         uint8_t item;
         text_id_t label;
     } labels[] = {
-        {A_DUAL_WATCH, TEXT_TILE_DUAL_WATCH},       {A_FILTER, TEXT_FILTER},
+        {A_DUAL_WATCH, TEXT_TILE_DUAL_WATCH},       {A_DUAL_HOLD, TEXT_TILE_DUAL_HOLD},
+        {A_FILTER, TEXT_FILTER},
         {A_DMR_FILTER, TEXT_DMR_FILTER},       {A_CC_SCAN, TEXT_DMR_CC_SCAN},
         {A_TS_FILTER, TEXT_DMR_TS_FILTER},     {A_TALKAROUND, TEXT_TALKAROUND},
         {A_DISTANCE_SORT, TEXT_DISTANCE_SORT}, {A_LOCKOUT, TEXT_SCAN_LOCKOUT},
@@ -487,6 +494,9 @@ void channel_actions_format(int item, char *label, size_t label_size, char *valu
         case A_DUAL_WATCH:
             shown = on_off(dual_watch_is_on());
             break;
+        case A_DUAL_HOLD:
+            shown = on_off(dual_watch_hold());
+            break;
         case A_TETRA_VOICE:
             shown = on_off(tetra_radio_voice());
             break;
@@ -524,7 +534,8 @@ int channel_actions_items(uint8_t *items, int max)
         return 0;
     }
     for (size_t i = 0; (i < size) && (count < max); i++) {
-        bool of_use = ((list[i] != A_TALKAROUND) || talkaround_possible()) &&
+        bool of_use = ((list[i] != A_DUAL_HOLD) || dual_watch_is_on()) &&
+                      ((list[i] != A_TALKAROUND) || talkaround_possible()) &&
                       ((list[i] != A_DISTANCE_SORT) || !in_all_channels()) &&
                       ((list[i] != A_TONE_SCAN) || tone_scan_possible()) &&
                       ((list[i] != A_TETRA_VOICE) || tetra_here()) &&
@@ -581,6 +592,10 @@ void channel_actions_preview(int item, int steps, char *value, size_t value_size
     }
     if (item == A_DUAL_WATCH) {
         snprintf(value, value_size, "%s", on_off((steps == 0) ? dual_watch_is_on() : (steps > 0)));
+        return;
+    }
+    if (item == A_DUAL_HOLD) {
+        snprintf(value, value_size, "%s", on_off((steps == 0) ? dual_watch_hold() : (steps > 0)));
         return;
     }
     if (item == A_TETRA_VOICE) {

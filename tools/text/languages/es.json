@@ -353,6 +353,7 @@
     "TEXT_UI_MOVE": "Mover",
     "TEXT_UI_UNDO": "Deshacer",
     "TEXT_TILE_DUAL_WATCH": "Dual",
+    "TEXT_TILE_DUAL_HOLD": "Dual fijo",
     "TEXT_TILE_ADD_TO_ZONE": "Añadir zona",
     "TEXT_TILE_DETAILS": "Detalles",
     "TEXT_UI_QK_OPEN": "OK: abrir",

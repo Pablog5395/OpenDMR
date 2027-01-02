@@ -360,6 +360,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_UI_MOVE] = "Move",
     [TEXT_UI_UNDO] = "Undo",
     [TEXT_TILE_DUAL_WATCH] = "Dual",
+    [TEXT_TILE_DUAL_HOLD] = "Dual hold",
     [TEXT_TILE_ADD_TO_ZONE] = "Add zone",
     [TEXT_TILE_DETAILS] = "Details",
     [TEXT_UI_QK_OPEN] = "OK: open",
