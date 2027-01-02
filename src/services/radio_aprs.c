@@ -90,7 +90,7 @@ static radio_request_t queue_burst(const uint8_t *bits, uint16_t bit_count, bool
         if (!tx_frequency_ok(frequency)) {
             return 0;
         }
-    } else if ((c.mode != CODEPLUG_MODE_FM) || !tx_frequency_ok(c.tx_freq)) {
+    } else if ((c.mode != CODEPLUG_MODE_FM) || !tx_frequency_ok_channel(&c)) {
         return 0;
     }
     taskENTER_CRITICAL();

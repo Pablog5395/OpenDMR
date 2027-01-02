@@ -659,10 +659,23 @@ static bool in_band_limits(uint32_t frequency)
     return false;
 }
 
+// The Pager app's temporary FM channel: its presets (DAPNET 70 cm, US VHF paging) and typed frequencies only need the
+// radio's hardware band, not the band limits setting
+static bool pager_frequency(const codeplug_channel_t *c)
+{
+    return (c->not_in_codeplug_flag & CODEPLUG_POCSAG) != 0;
+}
+
 // A frequency the radio may transmit on (the hardware's bands and the band limits of the settings)
 bool tx_frequency_ok(uint32_t frequency)
 {
     return trx_locked() && codeplug_frequency_can_transmit(frequency) && in_band_limits(frequency);
+}
+
+bool tx_frequency_ok_channel(const codeplug_channel_t *c)
+{
+    return trx_locked() && codeplug_frequency_can_transmit(c->tx_freq) &&
+           (pager_frequency(c) || in_band_limits(c->tx_freq));
 }
 
 radio_tx_check_t tx_check(const codeplug_channel_t *c, bool valid)
@@ -682,7 +695,7 @@ radio_tx_check_t tx_check(const codeplug_channel_t *c, bool valid)
     if (!fwdata_ok() && (c->mode != CODEPLUG_MODE_FM) && !codeplug_mode_is_ssb(c->mode)) {
         return RADIO_TX_NO_FWDATA;
     }
-    if (!codeplug_frequency_can_transmit(c->tx_freq) || !in_band_limits(c->tx_freq)) {
+    if (!codeplug_frequency_can_transmit(c->tx_freq) || (!pager_frequency(c) && !in_band_limits(c->tx_freq))) {
         return RADIO_TX_OUT_OF_BAND;
     }
     if ((c->mode == CODEPLUG_MODE_M17) || (c->mode == CODEPLUG_MODE_YSF) || (c->mode == CODEPLUG_MODE_DSTAR)) {

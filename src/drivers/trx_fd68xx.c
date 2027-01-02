@@ -47,6 +47,8 @@
 #define REG_CSS_MODE  0x51
 #define REG_SIGNAL    0x67
 #define REG_NOISE     0x65
+#define REG_FILTERS   0x2B
+#define FM_RX_FLAT    0x0700 // 0x2B bits 10:8: the Rx 300 Hz HPF, 3 kHz LPF and de-emphasis off
 
 #define CONTROL_TONE 0xC3FA // transmitting a tone: the mic ADC off (bit 2), the AF DAC on (bit 9), as the stock firmware
 #define REG_TONES    0x70   // bit 15 Tone1 on, 14:8 its gain; bit 7 Tone2 on, 6:0 its gain
@@ -305,6 +307,13 @@ void fd68xx_set_demod(trx_demod_t new_demod)
     fd68xx_am_gain_reset();
 }
 
+// POCSAG (pocsag_radio.c) decodes the FM discriminator itself: the chip's Rx 300 Hz high pass, 3 kHz low pass and
+// de-emphasis off (0x2B bits 10:8; the DMR table has the same three bits), until trx_set_fm() / trx_set_demod()
+void fd68xx_fm_flat(void)
+{
+    trx_spi_write(REG_FILTERS, FM_RX_FLAT);
+}
+
 // ACARS (#759): 1200 and 2400 Hz tones, which the 1.7 kHz filter AM had then bent: a bit's level depended on the bits
 // beside it by +-10 %, with this one by 2 % (measured 2026-12-26: 16.9 and 26 dB of a strong signal's
 // bits over their spread, 11 and 12.4 dB of a weak one's)
@@ -546,7 +555,6 @@ void fd68xx_tx_baseband(bool on)
 /* FFSK (MDC1200): the FSK modem as BK4819_send_MDC1200() of the UV-K5 firmware (OneOfEleven) */
 
 #define REG_DEVIATION  0x40 // 11:0 the FM deviation
-#define REG_FILTERS    0x2B
 #define REG_FSK_MODE   0x58
 #define REG_FSK        0x59
 #define REG_FSK_SYNC01 0x5A

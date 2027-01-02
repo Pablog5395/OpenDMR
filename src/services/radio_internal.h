@@ -177,6 +177,7 @@ const tx_backend_t *tx_backend_of(const codeplug_channel_t *c, bool valid);
 const tx_backend_t *tx_backend_beacon(void);
 const tx_backend_t *tx_backend_data(void);
 bool tx_frequency_ok(uint32_t frequency);
+bool tx_frequency_ok_channel(const codeplug_channel_t *c);
 uint16_t level_drive(uint32_t frequency, int level);
 uint16_t pa_drive(uint32_t frequency);
 void transmit_on(void);

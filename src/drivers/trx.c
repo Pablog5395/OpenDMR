@@ -169,6 +169,11 @@ void trx_am_wide(void)
     drv->am_wide();
 }
 
+void trx_set_fm_flat(void)
+{
+    drv->fm_flat();
+}
+
 int8_t trx_am_gain_step(void)
 {
     return drv->am_gain_step();

@@ -455,6 +455,7 @@ void pocsag_rx_restart(void)
 
         // the physical layer transmitter left the FD6818 in its digital receive set up: analog FM again first
         trx_set_fm(factory_cal_analog_rx_volume());
+        trx_set_fm_flat();
         modem_set_frequency_calibration(cal->valid, cal->osc_tune, cal->rx_adjust,
                                         factory_cal_mod_bias(rs.channel.tx_freq));
         receive_on();
@@ -912,6 +913,7 @@ void tune_channel(const codeplug_channel_t *next, bool valid)
         }
         // POCSAG: the flat FM discriminator audio into the 8 kHz recording, the speaker silent (CODEPLUG_SILENT)
         if ((rs.channel.not_in_codeplug_flag & CODEPLUG_POCSAG) != 0) {
+            trx_set_fm_flat();
             rs.pocsag_running = pocsag_radio_start();
             if (rs.pocsag_running) {
                 aprs_path(true);

@@ -75,6 +75,7 @@ typedef struct {
     void (*am_gain_reset)(void);
     int8_t (*am_gain_step)(void);
     void (*am_wide)(void);
+    void (*fm_flat)(void);
 
     /* Frequency, receive, transmit */
     void (*idle)(void); // neither receive nor transmit, the audio muted

@@ -280,6 +280,7 @@ trx_driver_t trx_fd6818b = {
     .am_gain_reset = fd68xx_am_gain_reset,
     .am_gain_step = am_gain_step,
     .am_wide = fd68xx_am_wide,
+    .fm_flat = fd68xx_fm_flat,
 
     .idle = fd68xx_idle,
     .set_band = set_band,

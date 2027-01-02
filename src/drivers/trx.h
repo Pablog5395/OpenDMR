@@ -58,6 +58,7 @@ typedef enum {
 void trx_set_demod(trx_demod_t demod);
 void trx_am_gain_reset(void);   // AM: the gain from the top again (a retune)
 void trx_am_wide(void);         // AM of data (ACARS): the tones to 2400 Hz let through, until another demodulator
+void trx_set_fm_flat(void);     // FM discriminator audio flat (no 300 Hz HPF, 3 kHz LPF nor de-emphasis), for POCSAG
 // AM, every 25 ms: the gain set from the RSSI; returns the dB it is under FM's (negative: over; 0 outside AM)
 int8_t trx_am_gain_step(void);
 
