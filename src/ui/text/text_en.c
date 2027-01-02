@@ -840,6 +840,7 @@ const char *const text_en[TEXT_COUNT] = {
     [TEXT_PAGER_SEND] = "Send page",
     [TEXT_PAGER_WAITING] = "Waiting for pages",
     [TEXT_PAGER_RX] = "Receiving",
+    [TEXT_PAGER_CLEAR] = "Clear pages",
     [TEXT_PAGER_CLEAR_QM] = "Clear pages?",
     [TEXT_PAGER_TONE_ONLY] = "(tone only)",
     [TEXT_PAGER_RIC] = "RIC",

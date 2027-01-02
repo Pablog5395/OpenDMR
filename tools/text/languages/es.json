@@ -841,6 +841,7 @@
     "TEXT_PAGER_SEND": "Enviar página",
     "TEXT_PAGER_WAITING": "Esperando páginas",
     "TEXT_PAGER_RX": "Recibiendo",
+    "TEXT_PAGER_CLEAR": "Borrar páginas",
     "TEXT_PAGER_CLEAR_QM": "¿Borrar páginas?",
     "TEXT_PAGER_TONE_ONLY": "(solo tono)",
     "TEXT_PAGER_RIC": "RIC",

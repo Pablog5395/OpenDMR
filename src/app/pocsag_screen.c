@@ -192,10 +192,13 @@ static bool poll(int *added)
     return changed;
 }
 
+static void clamp(int32_t *selected);
+
 static void cleared(bool yes)
 {
     if (yes) {
         pocsag_radio_clear();
+        clamp(ui_state());
     }
 }
 
@@ -214,9 +217,15 @@ static void ask_clear_really(void)
 
 /* ---- the list ---- */
 
+// Index 0: Send page; 1 .. count: the pages (newest first); count + 1: Clear pages
+static int list_total(void)
+{
+    return 2 + pocsag_radio_count();
+}
+
 static void clamp(int32_t *selected)
 {
-    int total = 1 + pocsag_radio_count();
+    int total = list_total();
 
     *selected = CLAMP(*selected, 0, MAX(total - 1, 0));
     first = CLAMP(first, (int)*selected - (ROWS - 1), (int)*selected);
@@ -290,9 +299,11 @@ static bool handle(const ui_event_t *ev)
     if (press && (ev->key == UI_KEY_GREEN)) {
         if (*selected == 0) {
             ui_push(&tx_screen, NULL);
-        } else if (sk2_held) {
-            ask_clear_really();
-        } else if (count > 0) {
+        } else if (sk2_held || (*selected > count)) {
+            if (count > 0) {
+                ask_clear_really();
+            }
+        } else {
             read_index = (int)*selected - 1;
             reading = true;
             ui_push(&read_screen, NULL);
@@ -329,7 +340,7 @@ static void draw(void)
     char name[32], sub[48], when[8], line[32];
     int selected = (int)*ui_state();
     int count = pocsag_radio_count();
-    int total = 1 + count;
+    int total = list_total();
 
     snprintf(line, sizeof(line), "%d/%d", selected + 1, total);
     bars_draw_title(text(TEXT_PAGER), line);
@@ -344,19 +355,25 @@ static void draw(void)
             row.name = text(TEXT_PAGER_SEND);
             row.sub = (count == 0) ? text(TEXT_PAGER_WAITING) : "";
             row.value = "";
-        } else if (pocsag_radio_get(index - 1, &record)) {
-            snprintf(name, sizeof(name), "RIC %lu", (unsigned long)record.capcode);
-            text_ago(record.time, when, sizeof(when));
-            snprintf(sub, sizeof(sub), "%s %s  %.32s", record.alpha ? "A" : "N",
-                     (record.baud_idx == 0) ? "512" : ((record.baud_idx == 1) ? "1200" : "2400"),
-                     record.tone_only ? text(TEXT_PAGER_TONE_ONLY) : record.text);
-            row.name = name;
-            row.sub = sub;
-            row.value = when;
+        } else if (index <= count) {
+            if (pocsag_radio_get(index - 1, &record)) {
+                snprintf(name, sizeof(name), "RIC %lu", (unsigned long)record.capcode);
+                text_ago(record.time, when, sizeof(when));
+                snprintf(sub, sizeof(sub), "%s %s  %.32s", record.alpha ? "A" : "N",
+                         (record.baud_idx == 0) ? "512" : ((record.baud_idx == 1) ? "1200" : "2400"),
+                         record.tone_only ? text(TEXT_PAGER_TONE_ONLY) : record.text);
+                row.name = name;
+                row.sub = sub;
+                row.value = when;
+            }
+        } else {
+            row.name = text(TEXT_PAGER_CLEAR);
+            row.dimmed = (count == 0);
         }
         list_view_draw_row2(ROWS_Y + (r * list_view_row2_height_shown()), &row);
     }
-    bars_hint_t left = {BARS_KEY_MENU, text(sk2_held ? TEXT_UI_DELETE : ((selected == 0) ? TEXT_PAGER_SEND : TEXT_SMS_READ)), 0};
+    bool on_clear = (selected > count);
+    bars_hint_t left = {BARS_KEY_MENU, text(sk2_held ? TEXT_UI_DELETE : ((selected == 0) ? TEXT_PAGER_SEND : (on_clear ? TEXT_UI_DELETE : TEXT_SMS_READ))), 0};
     bars_hint_t middle = {BARS_KEY_ARROWS_KNOB, "MHz", BARS_ARROW_LEFT | BARS_ARROW_RIGHT};
     bars_hint_t right = {BARS_KEY_BACK, text(TEXT_UI_BACK), 0};
 

@@ -14,9 +14,10 @@ one-way clear text (ITU-R M.584): no server, no acknowledgement, no encryption.
 2. LEFT / RIGHT or the knob step the preset frequencies; the digits type any frequency (`freq_entry`). Presets:
    439.9875 MHz DAPNET (amateur paging), 152.0075 / 152.2400 / 157.4500 / 158.1000 / 163.2500 MHz (common US
    paging channels; local fire/EMS paging assignments vary — check your local allocation).
-3. The page list keeps the newest eight pages in RAM (RIC, type, baud, text, age). UP / DOWN select, the left key
-   opens a page (UP / DOWN scroll, LEFT / RIGHT step pages), SK2 + left empties the list. A new page beeps with the
-   message melody. POCSAG TX repeats within 2.5 s are shown once.
+3. The page list keeps the newest eight pages in RAM (RIC, type, baud, text, age): the ninth drops the oldest and
+   powering off empties it. UP / DOWN select, the left key opens a page (UP / DOWN scroll, LEFT / RIGHT step pages).
+   The last row, **Clear pages**, empties the list after confirmation (SK2 + left also does). A new page beeps with
+   the message melody. POCSAG TX repeats within 2.5 s are shown once.
 4. Leaving the app restores the previous channel.
 
 ## Send
