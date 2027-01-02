@@ -584,6 +584,7 @@ static void compose_enter(void *arg)
         entry_to.set = TEXT_ENTRY_UPPER;
     }
     text_entry_start(&entry_text, compose.text, ENTRY_MAX, false);
+    text_entry_letter_sets(&entry_text); // 0 a space first, * cycles abc / ABC / 123
     bool has_to = compose_dmr ? (compose.id != 0) : ((compose.mode == SMS_MODE_APRS) ? (compose.peer[0] != 0) : true);
     focus = (compose.text[0] || has_to) ? 1 : 0;
 }
@@ -699,7 +700,7 @@ static void compose_draw(void)
     int units = dmr_sms_units(compose.text);
     int maxchars = (compose.mode == SMS_MODE_APRS) ? APRS_MSG_TEXT_MAX : SMS_CHARS;
 
-    snprintf(title, sizeof(title), "%d/%d", units, maxchars);
+    snprintf(title, sizeof(title), "%s  %d/%d", text_entry_set_name(&entry_text), units, maxchars);
     bars_draw_title(text(TEXT_SMS_COMPOSE), title);
     bars_draw_keys(text(TEXT_SMS_SEND),
                    text((strlen((focus ? &entry_text : &entry_to)->text) > 0) ? TEXT_UI_DELETE : TEXT_UI_BACK));

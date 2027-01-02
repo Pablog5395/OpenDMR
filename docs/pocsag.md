@@ -32,7 +32,7 @@ The first row of the list (**Send page**) opens the composer:
 | Type | Alphanumeric (7-bit) or Numeric (4-bit) |
 | Baud | 512, 1200 or 2400 |
 | Repeat | 1–4 |
-| Message | up to 80 characters (keypad multi-tap; `*` punctuation) |
+| Message | up to 80 characters (keypad multi-tap; `*` cycles abc → ABC → 123, in abc / ABC `0` gives a space first and `1` the symbols) |
 | Send page | left key sends (works from any row) |
 
 The page is built by `pocsag_build()` (preamble 576 bits, sync `0x7CD215D8`, batches of sixteen 32-bit codewords with

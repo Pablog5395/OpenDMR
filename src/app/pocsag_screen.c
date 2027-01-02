@@ -597,6 +597,7 @@ static void tx_enter(void *arg)
     (void)arg;
     text_entry_start(&entry_cap, tx_cap, 7, true);
     text_entry_start(&entry_msg, tx_msg, POCSAG_TEXT_MAX, false);
+    text_entry_letter_sets(&entry_msg); // 0 a space first, * cycles abc / ABC / 123
     if (tx_sending) {
         ui_timer_start(POLL_MS);
     }
@@ -710,7 +711,8 @@ static void tx_draw(void)
     if (first > (TX_ROWS - shown)) {
         first = MAX(TX_ROWS - shown, 0);
     }
-    bars_draw_title(text(TEXT_PAGER), text(TEXT_PAGER_SEND));
+    bars_draw_title(text(TEXT_PAGER),
+                    (selected == TX_MSG) ? text_entry_set_name(&entry_msg) : text(TEXT_PAGER_SEND));
     for (int r = 0; r < shown; r++) {
         int index = first + r;
         list_view_row_t row = {.icon = ICONS_COUNT, .selected = (index == selected)};
